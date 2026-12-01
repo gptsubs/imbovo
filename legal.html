@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Документы — Имбово</title>
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Unbounded:wght@700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<script src="theme.js"></script>
+<style>
+  .doc{max-width:760px;margin:0 auto;padding:32px max(16px,env(safe-area-inset-right,0px)) 80px max(16px,env(safe-area-inset-left,0px))}
+  .doc .brand{margin-bottom:32px}
+  .doc h1{font:800 clamp(28px,5vw,40px)/1.05 var(--display);letter-spacing:-.04em}
+  .doc h2{font:700 22px var(--display);letter-spacing:-.03em;margin:48px 0 12px;scroll-margin-top:24px}
+  .doc p,.doc li{line-height:1.65;color:var(--ink-2);margin-top:10px}
+  .doc ul{padding-left:20px}
+  .doc .todo{background:var(--lime);color:var(--lime-ink);padding:0 4px;border-radius:4px;font-weight:600}
+  .doc nav{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}
+  .doc nav a{background:var(--chip);padding:8px 14px;border-radius:12px;font-weight:600;font-size:14px}
+</style>
+</head>
+<body>
+<main class="doc">
+  <a class="brand" href="./"><img src="assets/icon.svg" alt=""><span>Имбово</span></a>
+  <h1>Документы</h1>
+  <p>Редакция от <span class="todo">[дата]</span>. Выделенные места заполняет владелец магазина перед запуском.</p>
+  <nav><a href="#offer">Оферта</a><a href="#privacy">Персональные данные</a><a href="#cookies">Cookie</a><a href="#refund">Возврат</a></nav>
+
+  <h2 id="offer">Публичная оферта</h2>
+  <p>Продавец: <span class="todo">[ИП / ООО, ФИО или название]</span>, ИНН <span class="todo">[ИНН]</span>, ОГРН(ИП) <span class="todo">[ОГРН]</span>, адрес <span class="todo">[адрес]</span>, email <span class="todo">[email поддержки]</span>.</p>
+  <p>Продавец оказывает услуги по пополнению игровых аккаунтов и сервисов, указанных на сайте. Оплачивая заказ, покупатель принимает условия этой оферты.</p>
+  <ul>
+    <li>Покупатель сам указывает данные для зачисления (ID, ник, логин, email) и отвечает за их правильность.</li>
+    <li>Услуга считается оказанной с момента зачисления товара на указанный аккаунт. Статус заказа виден в разделе «Мои покупки».</li>
+    <li>Сроки выдачи обычно 1–5 минут, но не более 24 часов с момента оплаты.</li>
+    <li>Товарные знаки игр и сервисов принадлежат их правообладателям. Продавец не является представителем правообладателей.</li>
+  </ul>
+
+  <h2 id="privacy">Политика обработки персональных данных</h2>
+  <p>Оператор: <span class="todo">[ИП / ООО]</span>. Политика составлена по Федеральному закону № 152-ФЗ «О персональных данных».</p>
+  <ul>
+    <li>Что обрабатываем: имя или ник, email, данные игрового аккаунта для зачисления, история заказов, технические данные (IP-адрес, cookie).</li>
+    <li>Зачем: регистрация и вход, выполнение заказов, поддержка, выполнение требований закона.</li>
+    <li>Платёжные данные карт обрабатывает платёжный сервис <span class="todo">[ЮKassa]</span>, магазин их не получает и не хранит.</li>
+    <li>Данные хранятся на серверах в России <span class="todo">[хостинг, город]</span> до удаления аккаунта или отзыва согласия.</li>
+    <li>Отозвать согласие или удалить аккаунт можно письмом на <span class="todo">[email]</span>.</li>
+  </ul>
+
+  <h2 id="cookies">Политика cookie</h2>
+  <p>Cookie — небольшие файлы, которые сайт сохраняет в браузере.</p>
+  <ul>
+    <li><b>Обязательные:</b> cookie сессии <code>sid</code> для входа в аккаунт, а также настройки темы и выбор по cookie в localStorage. Без них сайт не работает.</li>
+    <li><b>Аналитические:</b> <span class="todo">[Яндекс Метрика]</span>, только если вы нажали «Принять все».</li>
+  </ul>
+  <p>Изменить выбор можно кнопкой «Настройки cookie» внизу любой страницы.</p>
+
+  <h2 id="refund">Возврат средств</h2>
+  <ul>
+    <li>Если товар не был зачислен, деньги возвращаются полностью в течение 10 рабочих дней тем же способом оплаты.</li>
+    <li>Если товар зачислен на аккаунт, указанный покупателем, возврат невозможен, в том числе при ошибке в данных.</li>
+    <li>Для возврата напишите в поддержку <span class="todo">[email / Telegram]</span> с номером заказа.</li>
+  </ul>
+</main>
+</body>
+</html>

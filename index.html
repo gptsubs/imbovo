@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Имбово — донат в игры</title>
+<meta name="description" content="Имбово: пополнение Roblox, Steam, Brawl Stars, PUBG Mobile, Genshin Impact и других игр. Моментальная выдача, оплата СБП и картами РФ.">
+<meta name="theme-color" content="#0b0b0c">
+<meta property="og:title" content="Имбово — донат в игры">
+<meta property="og:description" content="Робуксы, гемы, UC, пополнение Steam и подписки. Выдача за пару минут.">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Unbounded:wght@500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<script src="theme.js"></script>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></symbol>
+  <symbol id="i-bag" viewBox="0 0 24 24"><path d="M5 8h14l-1 12H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></symbol>
+  <symbol id="i-gift" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="5" rx="1"/><path d="M5 13v8h14v-8M12 8v13M12 8S10.5 3 8 4s0 4 4 4zm0 0s1.5-5 4-4 0 4-4 4z"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></symbol>
+  <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="m21 3-9.5 18-2-8-8-2z"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-logout" viewBox="0 0 24 24"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/></symbol>
+</svg>
+
+<div class="demo-bar" id="demoBar" hidden>Демо-режим: аккаунты и заказы хранятся только в этом браузере, оплата тестовая.</div>
+
+<!-- ───────── Сайдбар ───────── -->
+<aside class="side" id="side">
+  <div class="side-head">
+    <a class="brand" href="#/"><img src="assets/icon.svg" alt=""><span>Имбово</span></a>
+    <button class="icon-btn collapse-btn" id="collapse" title="Свернуть панель" aria-label="Свернуть панель"><svg class="i"><use href="#i-panel"/></svg></button>
+  </div>
+  <a class="new-btn" href="#/game/steam"><span class="plus"><svg class="i" style="width:15px;height:15px;stroke-width:2.4"><use href="#i-plus"/></svg></span><span class="lbl">Пополнить Steam</span></a>
+  <nav class="nav" id="nav">
+    <a href="#/" data-nav="home"><svg class="i"><use href="#i-home"/></svg><span class="lbl">Главная</span></a>
+    <a href="#/" data-scroll="games"><svg class="i"><use href="#i-grid"/></svg><span class="lbl">Каталог игр</span></a>
+    <a href="#/account" data-nav="account"><svg class="i"><use href="#i-bag"/></svg><span class="lbl">Мои покупки</span></a>
+    <a href="#/" data-scroll="subs"><svg class="i"><use href="#i-sparkle"/></svg><span class="lbl">Нейросети</span><span class="badge">NEW</span></a>
+    <a href="#/" data-scroll="reviews"><svg class="i"><use href="#i-star"/></svg><span class="lbl">Отзывы</span></a>
+  </nav>
+  <div class="side-label">Недавние</div>
+  <div class="recent" id="recent"></div>
+  <div class="side-foot">
+    <nav class="nav" style="margin-bottom:4px"><a href="#/" data-scroll="faq"><svg class="i"><use href="#i-help"/></svg><span class="lbl">Поддержка 24/7</span></a></nav>
+    <button class="me" id="meBtn" type="button">
+      <span class="ava" id="meAva">?</span>
+      <div><b id="meName">Гость</b><small id="meSub">Войти или создать аккаунт</small></div>
+    </button>
+  </div>
+</aside>
+<div class="scrim" id="scrim"></div>
+
+<main class="main">
+<div class="wrap">
+
+  <header class="top">
+    <button class="mobile-menu" id="openMenu" aria-label="Открыть меню"><svg class="i"><use href="#i-menu"/></svg></button>
+    <div class="search">
+      <a class="catalog-btn" href="#/" data-scroll="games"><svg class="i"><use href="#i-grid"/></svg><span class="lbl">Каталог</span></a>
+      <input id="q" type="search" placeholder="Найти игру или сервис" autocomplete="off" aria-label="Поиск по играм">
+      <span class="kbd">/</span>
+      <svg class="i" style="width:22px;height:22px"><use href="#i-search"/></svg>
+      <div class="suggest" id="suggest" hidden></div>
+    </div>
+    <div class="top-actions">
+      <button class="sq opt" id="themeBtn" title="Сменить тему" aria-label="Сменить тему"><svg class="i theme-light-ico"><use href="#i-moon"/></svg><svg class="i theme-dark-ico"><use href="#i-sun"/></svg></button>
+      <a class="sq opt" href="#/account" title="Мои покупки" aria-label="Мои покупки"><svg class="i"><use href="#i-bag"/></svg><span class="n" id="ordersDot" hidden></span></a>
+      <button class="sq" id="userBtn" title="Аккаунт" aria-label="Аккаунт"><svg class="i"><use href="#i-user"/></svg></button>
+    </div>
+  </header>
+
+  <!-- ───────── Главная ───────── -->
+  <div id="view-home">
+    <div class="chips" id="chips"></div>
+
+    <section class="hero" id="hero" aria-roledescription="карусель">
+      <div class="slide on">
+        <div>
+          <h1>Робуксы <em>на&nbsp;аккаунт</em> за&nbsp;5&nbsp;минут</h1>
+          <p>Пополняем Roblox по нику. Без ожидания 5 дней и без скрытых комиссий.</p>
+          <a class="cta" href="#/game/roblox">Купить робуксы <svg class="i"><use href="#i-arrow"/></svg></a>
+        </div>
+        <div class="art">
+          <div class="rays"></div><div class="glow"></div>
+          <img class="gem logo" src="assets/games/roblox.webp" alt="" width="150" height="150" style="right:22%;top:14%">
+          <svg class="gem g2" style="right:6%;top:50%" width="80" height="80" viewBox="0 0 64 64"><rect x="10" y="10" width="44" height="44" rx="10" fill="#1d1d20" stroke="#c8ff2e" stroke-width="3" transform="rotate(14 32 32)"/><text x="32" y="40" text-anchor="middle" font-family="Unbounded" font-weight="800" font-size="20" fill="#c8ff2e">R$</text></svg>
+          <svg class="gem g3" style="right:50%;top:60%" width="64" height="64" viewBox="0 0 64 64"><circle cx="32" cy="32" r="24" fill="#c8ff2e"/><circle cx="32" cy="32" r="17" fill="none" stroke="#0b0b0c" stroke-width="3" opacity=".4"/></svg>
+        </div>
+      </div>
+      <div class="slide">
+        <div>
+          <h2>Steam без&nbsp;комиссии <em>до&nbsp;31&nbsp;декабря</em></h2>
+          <p>Пополнение Steam из России по логину. Деньги на балансе через пару минут, успеешь к зимней распродаже.</p>
+          <a class="cta" href="#/game/steam">Пополнить Steam <svg class="i"><use href="#i-arrow"/></svg></a>
+        </div>
+        <div class="art"><div class="glow"></div><div class="big-num">0%<small>комиссия</small></div></div>
+      </div>
+      <div class="slide">
+        <div>
+          <h2>Раздаём <em>10&nbsp;000</em> гемов каждую пятницу</h2>
+          <p>Подпишись на наш Telegram и участвуй в раздаче Brawl Stars, Clash Royale и Standoff 2.</p>
+          <a class="cta" href="#/game/brawl-stars">Купить гемы <svg class="i"><use href="#i-arrow"/></svg></a>
+        </div>
+        <div class="art"><div class="rays"></div><div class="glow"></div>
+          <img class="gem logo" src="assets/games/brawl-stars.webp" alt="" width="160" height="160" style="right:20%;top:14%">
+          <img class="gem logo g2" src="assets/games/clash-royale.webp" alt="" width="90" height="90" style="right:4%;top:52%">
+          <img class="gem logo g3" src="assets/games/standoff2.webp" alt="" width="76" height="76" style="right:50%;top:58%">
+        </div>
+      </div>
+      <div class="slide">
+        <div>
+          <h2>Нейросети <em>без&nbsp;зарубежной карты</em></h2>
+          <p>ChatGPT Plus, Claude Pro, ElevenLabs и другие подписки. Оплата картой РФ или через СБП.</p>
+          <a class="cta" href="#/" data-scroll="subs">Смотреть подписки <svg class="i"><use href="#i-arrow"/></svg></a>
+        </div>
+        <div class="art"><div class="rays"></div><div class="glow"></div>
+          <img class="gem logo" src="assets/games/chatgpt.webp" alt="" width="130" height="130" style="right:26%;top:12%">
+          <img class="gem logo g2" src="assets/games/claude.webp" alt="" width="104" height="104" style="right:5%;top:46%">
+          <img class="gem logo g3" src="assets/games/elevenlabs.webp" alt="" width="72" height="72" style="right:48%;top:60%">
+        </div>
+      </div>
+      <div class="dots" id="dots"></div>
+    </section>
+
+    <section class="sec" id="games">
+      <div class="games-row">
+        <div>
+          <div class="sec-head">
+            <h2 class="h2" id="gamesTitle">Популярное</h2>
+          </div>
+          <div class="grid" id="popular"></div>
+        </div>
+        <aside class="new-panel" id="freshPanel">
+          <h2 class="h2">Новинки<span class="tag">свежак</span></h2>
+          <div class="grid" id="fresh"></div>
+        </aside>
+      </div>
+    </section>
+
+    <section class="sec" id="why">
+      <div class="sec-head"><h2 class="h2">Почему у нас имбово</h2></div>
+      <div class="bento">
+        <form class="card dark b-topup topup" id="steamForm" novalidate>
+          <h3>Быстрое пополнение Steam</h3>
+          <p>Только для аккаунтов с регионом Россия. Комиссия 0% до 31 декабря.</p>
+          <label class="field"><span>Логин Steam</span><input id="steamLogin" placeholder="логин, а не ник" autocomplete="off"></label>
+          <label class="field"><span>Сумма зачисления, ₽</span><input id="steamAmt" inputmode="numeric" value="1000"></label>
+          <div class="quick" id="quick"><button type="button">500</button><button type="button">1 000</button><button type="button">2 500</button><button type="button">5 000</button></div>
+          <div class="sum"><span>К оплате</span><b id="steamPay">1 000 ₽</b></div>
+          <p class="err" id="steamErr" hidden></p>
+          <button class="cta" type="submit">Оплатить через СБП <svg class="i"><use href="#i-bolt"/></svg></button>
+        </form>
+        <div class="card lime b-stat"><div class="stat">~2<small> мин</small></div><p>среднее время выдачи заказа</p></div>
+        <div class="card b-stat"><div class="stat" id="statCount">30<small>+</small></div><p>игр и сервисов: от Roblox до ChatGPT</p></div>
+        <div class="card b-wide">
+          <h3>Как это работает</h3>
+          <div class="steps">
+            <div class="step"><i>1</i><b>Выбери игру</b><p>и нужное количество валюты</p></div>
+            <div class="step"><i>2</i><b>Оплати</b><p>СБП, картой РФ или SberPay</p></div>
+            <div class="step"><i>3</i><b>Забери</b><p>донат придёт на аккаунт сам</p></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="marquee" aria-hidden="true"><div class="mq" id="mq"></div></div>
+
+    <section class="sec" id="subs">
+      <div class="sec-head"><h2 class="h2">Нейросети и подписки<span class="tag">без зарубежной карты</span></h2></div>
+      <div class="subs" id="subsList"></div>
+    </section>
+
+    <section class="sec" id="reviews">
+      <div class="sec-head"><h2 class="h2">Отзывы<span class="tag">4.9 ★</span></h2></div>
+      <div class="reviews">
+        <div class="rv"><div class="stars">★★★★★</div><p>Закинул 800 робуксов, пришли минуты через три. Думал, развод, а нет, реально имбово.</p><div class="who"><span class="ava">М</span><div><b>Максим</b><small>Roblox · 2 дня назад</small></div></div></div>
+        <div class="rv"><div class="stars">★★★★★</div><p>Пополняю Steam тут уже полгода, курс лучше, чем у всех, кого пробовал. Поддержка отвечает даже ночью.</p><div class="who"><span class="ava">А</span><div><b>Алина</b><small>Steam · неделю назад</small></div></div></div>
+        <div class="rv"><div class="stars">★★★★★</div><p>Выиграл гемы в пятничной раздаче. Теперь беру Brawl Pass только здесь.</p><div class="who"><span class="ava">Д</span><div><b>Даня</b><small>Brawl Stars · 3 дня назад</small></div></div></div>
+      </div>
+    </section>
+
+    <section class="sec faq" id="faq">
+      <div>
+        <h2 class="h2" style="margin-bottom:20px">Частые вопросы</h2>
+        <div class="help-card">
+          <h3 class="h2" style="font-size:22px">Не нашёл ответ?</h3>
+          <p>Пиши в поддержку. Отвечаем 24/7, обычно за пару минут.</p>
+          <a class="cta" href="https://t.me/" target="_blank" rel="noopener">Написать в Telegram <svg class="i"><use href="#i-send"/></svg></a>
+        </div>
+      </div>
+      <div>
+        <details open><summary>Это безопасно для моего аккаунта?</summary><p>Да. Мы пополняем только официальными способами: через магазин игры, подарочные коды или зачисление по ID. Пароль от аккаунта мы никогда не спрашиваем.</p></details>
+        <details><summary>Сколько ждать выдачу?</summary><p>Большинство заказов выдаётся за 1–5 минут после оплаты. Статус заказа виден в разделе «Мои покупки».</p></details>
+        <details><summary>Какие способы оплаты есть?</summary><p>СБП, карты «Мир», Visa и Mastercard российских банков, SberPay и ЮMoney.</p></details>
+        <details><summary>Что если донат не пришёл?</summary><p>Напиши в поддержку с номером заказа. Проверим и довыдадим или вернём деньги полностью.</p></details>
+        <details><summary>Можно купить в подарок другу?</summary><p>Конечно: при оформлении укажи ID или ник друга.</p></details>
+      </div>
+    </section>
+  </div>
+
+  <!-- ───────── Страница игры ───────── -->
+  <div id="view-game" hidden></div>
+
+  <!-- ───────── Кабинет ───────── -->
+  <div id="view-account" hidden></div>
+
+</div>
+
+<footer>
+  <div class="f-top">
+    <div class="f-brand">
+      <a class="brand" href="#/"><img src="assets/icon.svg" alt=""><span>Имбово</span></a>
+      <p>Донат в игры и сервисы. Моментальная выдача, честный курс и поддержка, которая не спит.</p>
+      <div class="pays"><span>СБП</span><span>Мир</span><span>SberPay</span><span>Visa</span><span>Mastercard</span><span>ЮMoney</span></div>
+    </div>
+    <div><h4>Магазин</h4><a href="#/" data-scroll="games">Каталог игр</a><a href="#/game/steam">Пополнение Steam</a><a href="#/" data-scroll="subs">Нейросети</a><a href="#/account">Мои покупки</a></div>
+    <div><h4>Документы</h4><a href="legal.html#offer">Публичная оферта</a><a href="legal.html#privacy">Политика конфиденциальности</a><a href="legal.html#cookies">Политика cookie</a><a href="legal.html#refund">Возврат средств</a></div>
+    <div><h4>Мы в соцсетях</h4><a href="https://t.me/" target="_blank" rel="noopener">Telegram</a><a href="https://vk.com/" target="_blank" rel="noopener">ВКонтакте</a><a href="https://www.tiktok.com/" target="_blank" rel="noopener">TikTok</a><a href="https://www.youtube.com/" target="_blank" rel="noopener">YouTube</a></div>
+  </div>
+  <div class="f-big" aria-hidden="true">имбово<em>.</em></div>
+  <div class="f-bot"><span>© 2026 Имбово. Товарные знаки и логотипы игр принадлежат их правообладателям.</span><button type="button" class="legal-link" id="cookieSettings">Настройки cookie</button></div>
+</footer>
+</main>
+
+<!-- ───────── Модалка входа ───────── -->
+<div class="modal" id="authModal" hidden>
+  <form class="dialog" id="authForm" novalidate>
+    <button type="button" class="icon-btn x" data-close aria-label="Закрыть"><svg class="i"><use href="#i-x"/></svg></button>
+    <h2 id="authTitle">Вход в Имбово</h2>
+    <p class="sub-t" id="authSub">Чтобы видеть заказы и получать донат быстрее.</p>
+    <div class="tabs" role="tablist">
+      <button type="button" class="on" data-mode="login">Вход</button>
+      <button type="button" data-mode="register">Регистрация</button>
+    </div>
+    <label class="field" id="nameField" hidden><span>Имя или ник</span><input id="authName" autocomplete="nickname" maxlength="40"></label>
+    <label class="field"><span>Email</span><input id="authEmail" type="email" autocomplete="email" required></label>
+    <label class="field"><span>Пароль</span><input id="authPass" type="password" autocomplete="current-password" minlength="8" required></label>
+    <label class="check" id="consentRow" hidden><input type="checkbox" id="authConsent"><span>Принимаю <a href="legal.html#offer" target="_blank">оферту</a>, даю согласие на обработку персональных данных по <a href="legal.html#privacy" target="_blank">политике конфиденциальности</a> и на использование <a href="legal.html#cookies" target="_blank">cookie</a></span></label>
+    <p class="err" id="authErr" hidden></p>
+    <button class="cta" type="submit" id="authSubmit">Войти</button>
+  </form>
+</div>
+
+<!-- ───────── Модалка оплаты ───────── -->
+<div class="modal" id="payModal" hidden>
+  <div class="dialog" id="payBody"></div>
+</div>
+
+<!-- ───────── Cookie ───────── -->
+<div class="cookie" id="cookie" hidden role="dialog" aria-label="Согласие на cookie">
+  <p><b>Мы используем cookie.</b> Обязательные нужны для входа в аккаунт и корзины, аналитические помогают делать сайт лучше. Подробнее в <a href="legal.html#cookies">политике cookie</a>.</p>
+  <div class="btns">
+    <button class="cta" id="cookieAll" type="button">Принять все</button>
+    <button class="cta ghost" id="cookieMin" type="button">Только обязательные</button>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script src="api.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
