@@ -1,0 +1,391 @@
+(async function () {
+  const $ = s => document.querySelector(s);
+  const $$ = s => [...document.querySelectorAll(s)];
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const rub = n => Number(n).toLocaleString('ru-RU') + ' ₽';
+  const icon = g => 'assets/games/' + g.icon;
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+  };
+
+  const catalog = await (await fetch('catalog.json')).json();
+  const games = catalog.games;
+  const byId = Object.fromEntries(games.map(g => [g.id, g]));
+  const minPrice = g => g.custom ? `от ${g.custom.min} ₽` : 'от ' + rub(Math.min(...g.packages.map(p => p.price)));
+  let user = null;
+
+  if (await API.isDemo()) $('#demoBar').hidden = false;
+
+  // ───────── Тосты ─────────
+  let toastT;
+  function toast(text) {
+    const t = $('#toast'); t.textContent = text; t.hidden = false;
+    clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), 2800);
+  }
+
+  // ───────── Тема ─────────
+  $('#themeBtn').onclick = () => {
+    const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    window.__setTheme(next);
+  };
+
+  // ───────── Cookie ─────────
+  const consent = store.get('imbovo-cookies', null);
+  if (!consent) $('#cookie').hidden = false;
+  function setConsent(level) {
+    store.set('imbovo-cookies', { level, at: new Date().toISOString() });
+    $('#cookie').hidden = true;
+    // Аналитику (Яндекс Метрику) подключайте только при level === 'all'.
+  }
+  $('#cookieAll').onclick = () => setConsent('all');
+  $('#cookieMin').onclick = () => setConsent('necessary');
+  $('#cookieSettings').onclick = () => ($('#cookie').hidden = false);
+
+  // ───────── Плитки ─────────
+  const tile = g => `<a class="game" href="#/game/${g.id}">
+    <div class="tile"><img src="${icon(g)}" alt="${esc(g.name)}" loading="lazy" width="128" height="128"><span class="cur">${esc(g.cur)}</span></div>
+    <span class="nm">${esc(g.name)}</span><span class="pr">${g.custom ? '0% комиссии' : minPrice(g)}</span></a>`;
+
+  const popular = games.filter(g => g.popular);
+  const fresh = games.filter(g => g.fresh);
+  const subs = games.filter(g => g.sub);
+  $('#fresh').innerHTML = fresh.map(tile).join('');
+  $('#subsList').innerHTML = subs.map(g => `<a class="sub" href="#/game/${g.id}"><img src="${icon(g)}" alt="" loading="lazy" width="52" height="52"><span><b>${esc(g.name)}</b><small>${esc(g.cur)}</small></span><span class="p">${minPrice(g)}</span></a>`).join('');
+  $('#statCount').innerHTML = `${games.length}<small>+</small>`;
+  const words = ['Робуксы', 'Гемы', 'UC', 'В-баксы', 'Steam', 'Кристаллы', 'VP', 'Алмазы', 'Telegram Stars', 'Голда', 'Nitro', 'ChatGPT'];
+  $('#mq').innerHTML = [...words, ...words].map(w => `<span>${w}</span>`).join('');
+
+  // Чипсы категорий фильтруют сетку «Популярное».
+  let activeCat = 'all';
+  const counts = c => games.filter(g => g.cat === c).length;
+  $('#chips').innerHTML = `<button class="chip on" data-cat="all">Все <span>${games.length}</span></button>` +
+    catalog.categories.map(c => `<button class="chip" data-cat="${c.id}">${esc(c.name)} <span>${counts(c.id)}</span></button>`).join('');
+  function renderGrid() {
+    const list = activeCat === 'all' ? popular : games.filter(g => g.cat === activeCat);
+    $('#popular').innerHTML = list.map(tile).join('') || '<p class="empty">Здесь пока пусто.</p>';
+    $('#gamesTitle').textContent = activeCat === 'all' ? 'Популярное' : catalog.categories.find(c => c.id === activeCat).name;
+    $('#freshPanel').hidden = activeCat !== 'all';
+  }
+  $('#chips').addEventListener('click', e => {
+    const b = e.target.closest('.chip'); if (!b) return;
+    activeCat = b.dataset.cat;
+    $$('.chip').forEach(c => c.classList.toggle('on', c === b));
+    renderGrid();
+    if (activeCat !== 'all') $('#games').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  renderGrid();
+
+  // Недавние в сайдбаре.
+  function renderRecent() {
+    const ids = store.get('imbovo-recent', []).filter(id => byId[id]);
+    const list = (ids.length ? ids.map(id => byId[id]) : popular.slice(0, 6)).slice(0, 8);
+    $('#recent').innerHTML = list.map(g => `<a href="#/game/${g.id}"><img src="${icon(g)}" alt="" width="22" height="22"><span class="lbl">${esc(g.name)}</span></a>`).join('');
+  }
+  renderRecent();
+
+  // ───────── Поиск ─────────
+  const q = $('#q'), sug = $('#suggest');
+  let hl = -1;
+  function search() {
+    const v = q.value.trim().toLowerCase();
+    if (!v) { sug.hidden = true; return; }
+    const found = games.filter(g => (g.name + ' ' + g.cur).toLowerCase().includes(v)).slice(0, 8);
+    hl = -1;
+    sug.innerHTML = found.length
+      ? found.map(g => `<a href="#/game/${g.id}"><img src="${icon(g)}" alt="" width="36" height="36"><span>${esc(g.name)}<small>${esc(g.cur)} · ${minPrice(g)}</small></span></a>`).join('')
+      : '<p>Ничего не нашли. Попробуйте «Roblox» или «Steam».</p>';
+    sug.hidden = false;
+  }
+  q.addEventListener('input', search);
+  q.addEventListener('focus', search);
+  q.addEventListener('keydown', e => {
+    const items = [...sug.querySelectorAll('a')];
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault(); if (!items.length) return;
+      hl = (hl + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      items.forEach((a, i) => a.classList.toggle('hl', i === hl));
+    } else if (e.key === 'Enter') {
+      const a = items[hl] || items[0]; if (a) location.hash = a.getAttribute('href');
+    } else if (e.key === 'Escape') { q.blur(); sug.hidden = true; }
+  });
+  document.addEventListener('click', e => { if (!e.target.closest('.search')) sug.hidden = true; });
+  document.addEventListener('keydown', e => {
+    if (e.key === '/' && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); q.focus(); }
+  });
+
+  // ───────── Карусель ─────────
+  const slides = $$('.slide');
+  const dots = $('#dots');
+  let cur = 0, timer;
+  slides.forEach((_, i) => { const d = document.createElement('button'); d.setAttribute('aria-label', 'Слайд ' + (i + 1)); d.onclick = () => go(i, true); dots.appendChild(d); });
+  function go(i, byUser) {
+    cur = i;
+    slides.forEach((s, j) => s.classList.toggle('on', j === i));
+    [...dots.children].forEach((d, j) => d.classList.toggle('on', j === i));
+    if (byUser) restart();
+  }
+  function restart() { clearInterval(timer); timer = setInterval(() => go((cur + 1) % slides.length), 6000); }
+  go(0); restart();
+
+  // ───────── Быстрое пополнение Steam ─────────
+  const amt = $('#steamAmt');
+  const steamSum = () => parseInt(amt.value.replace(/\D/g, ''), 10) || 0;
+  const calc = () => ($('#steamPay').textContent = rub(Math.round(steamSum() * (1 + byId.steam.custom.fee))));
+  amt.addEventListener('input', calc);
+  $('#quick').addEventListener('click', e => { if (e.target.tagName === 'BUTTON') { amt.value = e.target.textContent.replace(/\s/g, ''); calc(); } });
+  $('#steamForm').addEventListener('submit', e => {
+    e.preventDefault();
+    checkout({ gameId: 'steam', amount: steamSum(), account: $('#steamLogin').value }, $('#steamErr'));
+  });
+
+  // ───────── Сайдбар ─────────
+  const body = document.body;
+  if (store.get('imbovo-collapsed', false)) body.classList.add('collapsed');
+  $('#collapse').onclick = () => { body.classList.toggle('collapsed'); store.set('imbovo-collapsed', body.classList.contains('collapsed')); };
+  $('#openMenu').onclick = () => body.classList.add('menu-open');
+  $('#scrim').onclick = () => body.classList.remove('menu-open');
+  $('#side').addEventListener('click', e => { if (e.target.closest('a')) body.classList.remove('menu-open'); });
+
+  // Ссылки «к разделу на главной».
+  document.addEventListener('click', e => {
+    const a = e.target.closest('[data-scroll]'); if (!a) return;
+    e.preventDefault();
+    const id = a.dataset.scroll;
+    if (location.hash !== '#/' && location.hash !== '') { location.hash = '#/'; setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }), 60); }
+    else document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
+  });
+
+  // ───────── Аккаунт ─────────
+  function renderUser() {
+    $('#meAva').textContent = user ? user.name[0].toUpperCase() : '?';
+    $('#meName').textContent = user ? user.name : 'Гость';
+    $('#meSub').textContent = user ? user.email : 'Войти или создать аккаунт';
+  }
+  const openAccount = () => (user ? (location.hash = '#/account') : openAuth());
+  $('#meBtn').onclick = openAccount;
+  $('#userBtn').onclick = openAccount;
+
+  let authMode = 'login', afterAuth = null;
+  function openAuth(reason, then) {
+    afterAuth = then || null;
+    $('#authSub').textContent = reason || 'Чтобы видеть заказы и получать донат быстрее.';
+    setMode(authMode);
+    $('#authErr').hidden = true;
+    $('#authModal').hidden = false;
+    setTimeout(() => (authMode === 'register' ? $('#authName') : $('#authEmail')).focus(), 30);
+  }
+  function setMode(m) {
+    authMode = m;
+    $$('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
+    const reg = m === 'register';
+    $('#nameField').hidden = !reg;
+    $('#consentRow').hidden = !reg;
+    $('#authTitle').textContent = reg ? 'Регистрация' : 'Вход в Имбово';
+    $('#authSubmit').textContent = reg ? 'Создать аккаунт' : 'Войти';
+    $('#authPass').autocomplete = reg ? 'new-password' : 'current-password';
+  }
+  $$('.tabs button').forEach(b => (b.onclick = () => setMode(b.dataset.mode)));
+  $$('.modal').forEach(m => m.addEventListener('click', e => {
+    if (e.target === m || e.target.closest('[data-close]')) m.hidden = true;
+  }));
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') $$('.modal').forEach(m => (m.hidden = true)); });
+
+  $('#authForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const btn = $('#authSubmit'), err = $('#authErr');
+    err.hidden = true;
+    const data = { email: $('#authEmail').value, password: $('#authPass').value, name: $('#authName').value, consent: $('#authConsent').checked };
+    if (authMode === 'register' && !data.consent) { err.textContent = 'Отметьте согласие с офертой, политикой и cookie.'; err.hidden = false; return; }
+    btn.disabled = true;
+    try {
+      const r = await (authMode === 'register' ? API.register(data) : API.login(data));
+      user = r.user;
+      // Регистрация включает согласие на cookie, поэтому баннер больше не показываем.
+      if (authMode === 'register' && !store.get('imbovo-cookies', null)) setConsent('necessary');
+      $('#authModal').hidden = true;
+      $('#authPass').value = '';
+      renderUser();
+      toast(authMode === 'register' ? `Добро пожаловать, ${user.name}!` : `С возвращением, ${user.name}!`);
+      if (afterAuth) { const f = afterAuth; afterAuth = null; f(); } else route();
+    } catch (ex) { err.textContent = ex.message; err.hidden = false; }
+    btn.disabled = false;
+  });
+
+  // ───────── Оформление и оплата ─────────
+  async function checkout(payload, errEl) {
+    errEl.hidden = true;
+    if (!user) return openAuth('Войдите, чтобы оформить заказ. Это займёт полминуты.', () => checkout(payload, errEl));
+    try {
+      const { order } = await API.createOrder(payload);
+      showPay(order);
+    } catch (ex) { errEl.textContent = ex.message; errEl.hidden = false; }
+  }
+
+  function showPay(order) {
+    const g = byId[order.gameId];
+    $('#payBody').innerHTML = `
+      <button type="button" class="icon-btn x" data-close aria-label="Закрыть"><svg class="i"><use href="#i-x"/></svg></button>
+      <h2>Оплата заказа</h2>
+      <p class="sub-t">${esc(order.title)}<br>Получатель: <b>${esc(order.account)}</b></p>
+      <div class="pay-sum">${rub(order.amount)}</div>
+      <div class="pay-box">Заказ <b>${esc(order.id)}</b>. После оплаты донат придёт на аккаунт автоматически, статус будет в разделе «Мои покупки».</div>
+      <p class="err" id="payErr" hidden></p>
+      <button class="cta" id="payBtn" type="button">Оплатить ${rub(order.amount)} <svg class="i"><use href="#i-bolt"/></svg></button>`;
+    $('#payModal').hidden = false;
+    $('#payBtn').onclick = async () => {
+      const btn = $('#payBtn'); btn.disabled = true;
+      try {
+        const r = await API.pay(order.id);
+        if (r.confirmationUrl) { location.href = r.confirmationUrl; return; }
+        paid(r.order, g);
+      } catch (ex) { $('#payErr').textContent = ex.message; $('#payErr').hidden = false; btn.disabled = false; }
+    };
+  }
+
+  function paid(order, g) {
+    $('#payBody').innerHTML = `
+      <div class="big-ok"><svg class="i"><use href="#i-check"/></svg></div>
+      <h2>Оплачено!</h2>
+      <p class="sub-t">${esc(order.title)} для <b>${esc(order.account)}</b>.</p>
+      <div class="pay-box" id="payStatus"><span class="spinner"></span>Выдаём донат, обычно это занимает пару минут.</div>
+      <a class="cta" href="#/account" data-close>Мои покупки</a>`;
+    const poll = setInterval(async () => {
+      if ($('#payModal').hidden) return clearInterval(poll);
+      try {
+        const { orders } = await API.orders();
+        const o = orders.find(x => x.id === order.id);
+        if (o && o.status === 'done') { clearInterval(poll); $('#payStatus').innerHTML = '✅ Готово! Донат уже на аккаунте.'; }
+      } catch (e) {}
+    }, 1500);
+  }
+
+  // ───────── Страница игры ─────────
+  function renderGame(g) {
+    const recent = [g.id, ...store.get('imbovo-recent', []).filter(x => x !== g.id)].slice(0, 8);
+    store.set('imbovo-recent', recent); renderRecent();
+    const cat = catalog.categories.find(c => c.id === g.cat);
+    const custom = !!g.custom;
+    $('#view-game').innerHTML = `
+      <nav class="crumbs"><a href="#/">Главная</a><span>/</span><span>${esc(cat.name)}</span><span>/</span><span>${esc(g.name)}</span></nav>
+      <div class="g-head"><img src="${icon(g)}" alt="" width="112" height="112"><div><h1>${esc(g.name)}</h1><p>${esc(g.cur)} · выдача за 1–5 минут · без пароля от аккаунта</p></div></div>
+      <div class="g-body">
+        <div>
+          <div class="g-block">
+            <div class="step-title"><i>1</i>${custom ? 'Сумма пополнения' : 'Выберите пакет'}</div>
+            ${custom
+              ? `<div class="quick" id="gQuick" style="margin:0 0 4px">${[500, 1000, 2500, 5000, 10000].map(v => `<button type="button" class="pack" data-v="${v}" style="padding:12px 16px"><b>${rub(v)}</b></button>`).join('')}</div>
+                 <label class="field"><span>Своя сумма, от ${g.custom.min} до ${rub(g.custom.max)}</span><input id="gAmount" inputmode="numeric" value="1000"></label>`
+              : `<div class="packs">${g.packages.map((p, i) => `<button type="button" class="pack${i === 0 ? ' on' : ''}" data-id="${p.id}"><b>${esc(p.title)}</b><span>${rub(p.price)}</span></button>`).join('')}</div>`}
+          </div>
+          <div class="g-block">
+            <div class="step-title"><i>2</i>Куда зачислить</div>
+            <label class="field"><span>${esc(g.field.label)}</span><input id="gAccount" placeholder="${esc(g.field.placeholder)}" autocomplete="off"></label>
+            <p class="note">Проверьте данные перед оплатой. Пароль от игрового аккаунта мы не спрашиваем никогда.</p>
+          </div>
+        </div>
+        <aside class="card dark summary">
+          <h3>Ваш заказ</h3>
+          <div style="margin-top:14px">
+            <div class="row"><span>Игра</span><b>${esc(g.name)}</b></div>
+            <div class="row"><span>Товар</span><b id="sItem">—</b></div>
+            <div class="row"><span>Комиссия</span><b>0 ₽</b></div>
+          </div>
+          <div class="sum"><span>К оплате</span><b id="sTotal">—</b></div>
+          <p class="err" id="gErr" hidden></p>
+          <button class="cta" id="gBuy" type="button" style="width:100%;margin-top:18px">Перейти к оплате <svg class="i"><use href="#i-arrow"/></svg></button>
+          <p class="note">Оплата: СБП, карты РФ, SberPay. Нажимая кнопку, вы принимаете <a class="legal-link" href="legal.html#offer" target="_blank">оферту</a>.</p>
+        </aside>
+      </div>`;
+
+    let pkg = g.packages[0];
+    const update = () => {
+      if (custom) {
+        const v = parseInt($('#gAmount').value.replace(/\D/g, ''), 10) || 0;
+        $('#sItem').textContent = 'Пополнение на ' + rub(v);
+        $('#sTotal').textContent = rub(Math.round(v * (1 + g.custom.fee)));
+      } else {
+        $('#sItem').textContent = pkg.title;
+        $('#sTotal').textContent = rub(pkg.price);
+      }
+    };
+    if (custom) {
+      $('#gAmount').addEventListener('input', update);
+      $('#gQuick').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) { $('#gAmount').value = b.dataset.v; update(); } });
+    } else {
+      $('#view-game .packs').addEventListener('click', e => {
+        const b = e.target.closest('.pack'); if (!b) return;
+        pkg = g.packages.find(p => p.id === b.dataset.id);
+        $$('#view-game .pack').forEach(x => x.classList.toggle('on', x === b));
+        update();
+      });
+    }
+    update();
+    $('#gBuy').onclick = () => checkout({
+      gameId: g.id,
+      packageId: pkg && pkg.id,
+      amount: custom ? parseInt($('#gAmount').value.replace(/\D/g, ''), 10) : undefined,
+      account: $('#gAccount').value,
+    }, $('#gErr'));
+  }
+
+  // ───────── Мои покупки ─────────
+  const ST = { pending: 'Ждёт оплаты', paid: 'Оплачен', processing: 'Выдаётся', done: 'Выполнен', canceled: 'Отменён' };
+  let accPoll;
+  async function renderAccount() {
+    const v = $('#view-account');
+    clearInterval(accPoll);
+    if (!user) {
+      v.innerHTML = `<div class="blank" style="margin-top:32px"><h2 class="h2">Мои покупки</h2><p style="margin-top:8px">Войдите, чтобы видеть свои заказы.</p><button class="cta" id="accLogin" type="button">Войти</button></div>`;
+      $('#accLogin').onclick = () => openAuth();
+      return;
+    }
+    let orders = [];
+    try { orders = (await API.orders()).orders; } catch (e) { toast(e.message); }
+    v.innerHTML = `
+      <div class="acc-head">
+        <div class="acc-who"><span class="ava">${esc(user.name[0].toUpperCase())}</span><div><h1>${esc(user.name)}</h1><p>${esc(user.email)}</p></div></div>
+        <button class="btn-line" id="logout" type="button"><svg class="i" style="vertical-align:-4px;margin-right:6px"><use href="#i-logout"/></svg>Выйти</button>
+      </div>
+      <section class="sec" style="margin-top:36px">
+        <h2 class="h2">Мои покупки</h2>
+        <div class="orders">${orders.length ? orders.map(o => {
+          const g = byId[o.gameId];
+          return `<div class="order">
+            <img src="${g ? icon(g) : 'assets/icon.svg'}" alt="" width="52" height="52">
+            <div><b>${esc(o.title)}</b><small>${esc(o.id)} · ${esc(o.account)} · ${new Date(o.createdAt.replace(' ', 'T') + (o.createdAt.includes('Z') || o.createdAt.includes('+') ? '' : 'Z')).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</small></div>
+            <span class="sumo">${rub(o.amount)}</span>
+            <span class="st ${o.status}">${ST[o.status] || o.status}</span>
+            ${o.status === 'pending' ? `<div class="act"><button class="btn-line" data-pay="${esc(o.id)}" type="button">Оплатить</button></div>` : ''}
+          </div>`;
+        }).join('') : `<div class="blank">Заказов пока нет.<br><a class="cta" href="#/">Выбрать игру</a></div>`}</div>
+      </section>`;
+    $('#logout').onclick = async () => { await API.logout().catch(() => {}); user = null; renderUser(); toast('Вы вышли из аккаунта'); location.hash = '#/'; };
+    v.querySelectorAll('[data-pay]').forEach(b => (b.onclick = () => showPay(orders.find(o => o.id === b.dataset.pay))));
+    if (orders.some(o => o.status === 'paid' || o.status === 'processing' || o.status === 'pending')) {
+      accPoll = setInterval(() => { if (location.hash === '#/account' && $('#payModal').hidden) renderAccount(); }, 5000);
+    }
+  }
+
+  // ───────── Роутинг ─────────
+  function route() {
+    const h = location.hash || '#/';
+    const m = h.match(/^#\/game\/([\w-]+)/);
+    const view = m && byId[m[1]] ? 'game' : h.startsWith('#/account') ? 'account' : 'home';
+    $('#view-home').hidden = view !== 'home';
+    $('#view-game').hidden = view !== 'game';
+    $('#view-account').hidden = view !== 'account';
+    $$('#nav a[data-nav]').forEach(a => a.classList.toggle('active', a.dataset.nav === view));
+    if (view !== 'account') clearInterval(accPoll);
+    if (view === 'game') renderGame(byId[m[1]]);
+    if (view === 'account') renderAccount();
+    sug.hidden = true; q.blur();
+    if (view !== 'home' || h === '#/') window.scrollTo(0, 0);
+    document.title = view === 'game' ? `${byId[m[1]].name}: купить ${byId[m[1]].cur.toLowerCase()} — Имбово` : view === 'account' ? 'Мои покупки — Имбово' : 'Имбово — донат в игры';
+  }
+  window.addEventListener('hashchange', route);
+
+  try { user = (await API.me()).user; } catch (e) {}
+  renderUser();
+  route();
+})();

@@ -1,0 +1,12 @@
+{
+  "name": "imbovo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Имбово — магазин доната в игры",
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server.js",
+    "dev": "node --watch --disable-warning=ExperimentalWarning server.js"
+  }
+}
