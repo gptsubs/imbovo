@@ -1,0 +1,607 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Имбово — донат в игры</title>
+<meta name="description" content="Имбово — пополнение игр и сервисов: Roblox, Steam, Brawl Stars, PUBG Mobile, Genshin Impact и ещё 300+ игр. Моментальная выдача, оплата СБП и картами РФ.">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Unbounded:wght@500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#ffffff;
+  --side:#f6f6f3;
+  --side-hover:#ebebe6;
+  --ink:#0b0b0c;
+  --ink-2:#3a3a3e;
+  --muted:#8a8a90;
+  --line:#e9e9e4;
+  --chip:#f1f1ee;
+  --lime:#c8ff2e;
+  --lime-2:#a6e800;
+  --dark:#0b0b0c;
+  --dark-2:#161618;
+  --radius:28px;
+  --side-w:264px;
+  --display:'Unbounded',system-ui,sans-serif;
+  --body:'Onest',system-ui,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{font-family:var(--body);background:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased;overflow-x:hidden}
+a{color:inherit;text-decoration:none}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+/* ───────── Sidebar (Claude-style) ───────── */
+.side{position:fixed;inset:0 auto 0 0;width:var(--side-w);background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:12px;z-index:40;transition:width .25s ease,transform .25s ease}
+.side-head{display:flex;align-items:center;justify-content:space-between;padding:4px 4px 12px}
+.brand{display:flex;align-items:center;gap:10px;font-family:var(--display);font-weight:700;font-size:19px;letter-spacing:-.02em;white-space:nowrap}
+.brand img{width:34px;height:34px;border-radius:10px}
+.icon-btn{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;color:var(--ink-2)}
+.icon-btn:hover{background:var(--side-hover)}
+.new-btn{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;font-weight:600;font-size:14.5px;margin-bottom:8px;white-space:nowrap}
+.new-btn .plus{width:26px;height:26px;border-radius:50%;background:var(--ink);color:var(--lime);display:grid;place-items:center}
+.new-btn:hover{background:var(--side-hover)}
+.nav{display:flex;flex-direction:column;gap:2px}
+.nav a{display:flex;align-items:center;gap:12px;padding:9px 12px;border-radius:10px;font-size:14.5px;color:var(--ink-2);white-space:nowrap}
+.nav a:hover{background:var(--side-hover);color:var(--ink)}
+.nav a.active{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.06),0 0 0 1px var(--line)}
+.nav a .badge{margin-left:auto;font-size:11px;font-weight:700;background:var(--lime);color:var(--ink);padding:2px 7px;border-radius:99px}
+.side-label{font-size:12px;color:var(--muted);padding:18px 12px 6px;white-space:nowrap}
+.recent{display:flex;flex-direction:column;gap:1px;overflow:auto;flex:1;min-height:0}
+.recent a{display:flex;align-items:center;gap:10px;padding:7px 12px;border-radius:10px;font-size:14px;color:var(--ink-2);white-space:nowrap}
+.recent a:hover{background:var(--side-hover)}
+.recent .dot{width:22px;height:22px;border-radius:7px;flex:none;display:grid;place-items:center;font:700 10px var(--display);color:#fff}
+.side-foot{border-top:1px solid var(--line);padding-top:10px;margin-top:8px}
+.me{display:flex;align-items:center;gap:10px;padding:8px;border-radius:12px}
+.me:hover{background:var(--side-hover)}
+.ava{width:32px;height:32px;border-radius:50%;background:var(--ink);color:var(--lime);display:grid;place-items:center;font:700 13px var(--display);flex:none}
+.me b{display:block;font-size:14px;font-weight:600}
+.me small{font-size:12px;color:var(--muted)}
+.me .bal{margin-left:auto;font-size:12.5px;font-weight:600;background:#fff;border:1px solid var(--line);padding:4px 8px;border-radius:8px;white-space:nowrap}
+
+/* collapsed */
+body.collapsed{--side-w:68px}
+body.collapsed .side .lbl,body.collapsed .side-label,body.collapsed .recent,body.collapsed .brand span,body.collapsed .nav .badge,body.collapsed .me div,body.collapsed .me .bal{display:none}
+body.collapsed .side-head{flex-direction:column;gap:8px}
+body.collapsed .nav a,body.collapsed .new-btn{justify-content:center;padding:9px 0}
+body.collapsed .me{justify-content:center}
+
+/* ───────── Main ───────── */
+.main{margin-left:var(--side-w);transition:margin .25s ease;min-width:0}
+.wrap{max-width:1360px;margin:0 auto;padding:24px 40px 0}
+
+.top{display:flex;gap:12px;align-items:center;position:sticky;top:0;z-index:30;background:rgba(255,255,255,.86);backdrop-filter:blur(14px);padding:14px 0;margin-top:-14px}
+.mobile-menu{display:none}
+.search{flex:1;min-width:0;display:flex;align-items:center;gap:8px;background:var(--chip);border-radius:18px;padding:6px 16px 6px 6px;height:56px;border:1px solid transparent;transition:border-color .2s,background .2s}
+.search:focus-within{background:#fff;border-color:var(--ink)}
+.catalog-btn{display:flex;align-items:center;gap:8px;background:var(--ink);color:#fff;font-weight:600;padding:0 18px;height:44px;border-radius:13px;white-space:nowrap}
+.search input{flex:1;min-width:0;border:0;background:none;outline:0;font:500 16px var(--body);color:var(--ink)}
+.search input::placeholder{color:#76767c}
+.kbd{font-size:12px;color:var(--muted);border:1px solid #dcdcd6;border-radius:6px;padding:2px 7px;background:#fff}
+.top-actions{display:flex;gap:8px}
+.sq{width:56px;height:56px;border-radius:18px;background:var(--ink);color:#fff;display:grid;place-items:center;position:relative;transition:transform .15s}
+.sq:hover{transform:translateY(-2px)}
+.sq svg.i{width:21px;height:21px}
+.sq .n{position:absolute;top:10px;right:10px;width:9px;height:9px;border-radius:50%;background:var(--lime);box-shadow:0 0 0 2px var(--ink)}
+
+.chips{display:flex;gap:8px;overflow-x:auto;padding:6px 0 4px;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;background:var(--chip);border-radius:12px;padding:10px 16px;font-size:14px;font-weight:600;display:flex;gap:8px;align-items:center;transition:background .15s}
+.chip span{color:var(--muted);font-weight:500;font-size:13px}
+.chip:hover{background:#e6e6e1}
+.chip.on{background:var(--ink);color:#fff}
+.chip.on span{color:var(--lime)}
+
+/* ───────── Hero ───────── */
+.hero{position:relative;margin-top:22px;border-radius:var(--radius);background:var(--dark);color:#fff;overflow:hidden;min-height:360px;isolation:isolate}
+.hero::after{content:"";position:absolute;inset:0;z-index:-1;opacity:.18;pointer-events:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
+.slide{position:absolute;inset:0;display:grid;grid-template-columns:1.1fr .9fr;align-items:center;padding:56px 56px 64px;opacity:0;transform:translateY(12px);transition:opacity .6s,transform .6s;pointer-events:none}
+.slide.on{opacity:1;transform:none;pointer-events:auto}
+.slide h1,.slide h2{font-family:var(--display);font-weight:800;font-size:clamp(30px,3.6vw,52px);line-height:1.02;letter-spacing:-.035em;text-transform:uppercase}
+.slide h1 em,.slide h2 em{font-style:normal;color:var(--lime)}
+.slide p{margin-top:16px;font-size:17px;color:#c9c9cf;max-width:460px;line-height:1.5}
+.cta{margin-top:28px;display:inline-flex;align-items:center;gap:10px;background:var(--lime);color:var(--ink);font-weight:700;padding:15px 24px;border-radius:16px;transition:transform .15s,box-shadow .2s}
+.cta:hover{transform:translateY(-2px);box-shadow:0 10px 30px -8px rgba(200,255,46,.6)}
+.cta.ghost{background:#26262a;color:#fff;margin-left:8px}
+.cta.ghost:hover{box-shadow:none;background:#303035}
+.slide>div:first-child{position:relative;z-index:2}
+.art{position:relative;height:100%;min-height:240px;z-index:0;pointer-events:none}
+.glow{position:absolute;right:-10%;top:50%;width:520px;height:520px;transform:translateY(-50%);background:radial-gradient(circle,rgba(200,255,46,.55),rgba(200,255,46,0) 62%);filter:blur(10px)}
+.rays{position:absolute;inset:-40%;background:repeating-conic-gradient(from 0deg at 62% 50%,rgba(200,255,46,.14) 0 4deg,transparent 4deg 16deg);mask:radial-gradient(circle at 62% 50%,#000 10%,transparent 60%);-webkit-mask:radial-gradient(circle at 62% 50%,#000 10%,transparent 60%)}
+.gem{position:absolute;filter:drop-shadow(0 20px 40px rgba(0,0,0,.5));animation:float 6s ease-in-out infinite}
+.gem.g2{animation-delay:-2s}.gem.g3{animation-delay:-4s}
+@keyframes float{50%{transform:translateY(-14px) rotate(4deg)}}
+.big-num{position:absolute;right:8%;top:50%;transform:translateY(-50%);font:800 clamp(80px,11vw,170px)/1 var(--display);letter-spacing:-.06em;color:var(--lime);text-shadow:0 0 60px rgba(200,255,46,.45)}
+.big-num small{display:block;font-size:.18em;letter-spacing:0;color:#fff;text-align:right;margin-top:6px}
+.dots{position:absolute;left:56px;bottom:26px;display:flex;gap:8px;z-index:2}
+.dots button{width:8px;height:8px;border-radius:99px;background:#4a4a50;transition:width .3s,background .3s}
+.dots button.on{width:28px;background:var(--lime)}
+
+/* ───────── Section heads ───────── */
+.sec{margin-top:56px}
+.sec-head{display:flex;align-items:end;justify-content:space-between;gap:16px;margin-bottom:22px}
+.h2{font-family:var(--display);font-weight:700;font-size:clamp(24px,2.4vw,32px);letter-spacing:-.03em;line-height:1.05}
+.h2 .tag{display:inline-block;vertical-align:middle;font:600 12px var(--body);letter-spacing:0;background:var(--lime);padding:5px 10px;border-radius:99px;margin-left:8px;transform:translateY(-3px)}
+.more{display:inline-flex;align-items:center;gap:10px;border:1px solid var(--line);padding:13px 20px;border-radius:16px;font-weight:600;transition:background .15s}
+.more:hover{background:var(--chip)}
+
+/* games */
+.games-row{display:grid;grid-template-columns:1fr 400px;gap:28px;align-items:start}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:22px 14px}
+.game{display:flex;flex-direction:column;align-items:center;gap:9px;text-align:center}
+.tile{width:100%;aspect-ratio:1;border-radius:24px;position:relative;overflow:hidden;display:grid;place-items:center;transition:transform .25s cubic-bezier(.2,.8,.2,1),box-shadow .25s;box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)}
+.tile::before{content:"";position:absolute;inset:0;background:radial-gradient(120% 80% at 30% 0%,rgba(255,255,255,.35),transparent 55%)}
+.tile::after{content:"";position:absolute;width:140%;height:60%;bottom:-30%;left:-20%;background:rgba(0,0,0,.18);border-radius:50%;transform:rotate(-12deg)}
+.tile b{position:relative;z-index:1;font:800 26px var(--display);color:#fff;letter-spacing:-.04em;text-shadow:0 2px 12px rgba(0,0,0,.25)}
+.tile .cur{position:absolute;z-index:2;left:8px;bottom:8px;font-size:10.5px;font-weight:700;background:rgba(0,0,0,.55);backdrop-filter:blur(6px);color:#fff;padding:3px 7px;border-radius:8px}
+.game:hover .tile{transform:translateY(-4px) scale(1.03);box-shadow:0 18px 30px -14px rgba(0,0,0,.5)}
+.game .nm{font-size:14px;font-weight:600;line-height:1.2;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.game .pr{font-size:12.5px;color:var(--muted);margin-top:-5px}
+.empty{grid-column:1/-1;color:var(--muted);padding:30px 0}
+
+.new-panel{background:var(--dark);color:#fff;border-radius:var(--radius);padding:28px 28px 30px;position:relative;overflow:hidden}
+.new-panel::before{content:"";position:absolute;width:300px;height:300px;right:-120px;top:-120px;background:radial-gradient(circle,rgba(200,255,46,.25),transparent 65%)}
+.new-panel .h2{font-size:26px;margin-bottom:22px;position:relative}
+.new-panel .grid{grid-template-columns:repeat(3,1fr);gap:20px 14px}
+.new-panel .game .nm{font-size:13px}
+.new-panel .game .pr{color:#8f8f96}
+
+/* ───────── Bento ───────── */
+.bento{display:grid;grid-template-columns:repeat(12,1fr);gap:14px}
+.card{border-radius:var(--radius);background:var(--chip);padding:28px;position:relative;overflow:hidden}
+.card.dark{background:var(--dark);color:#fff}
+.card.lime{background:var(--lime)}
+.b-topup{grid-column:span 6;grid-row:span 2}
+.b-stat{grid-column:span 3}
+.b-wide{grid-column:span 6}
+.card h3{font-family:var(--display);font-weight:700;font-size:22px;letter-spacing:-.03em;line-height:1.1}
+.card p{color:var(--ink-2);margin-top:8px;line-height:1.5;font-size:15px}
+.card.dark p{color:#a9a9b0}
+.stat{font:800 54px/1 var(--display);letter-spacing:-.05em}
+.stat small{font-size:20px;letter-spacing:-.02em}
+
+.topup .seg{display:inline-flex;background:#232327;border-radius:12px;padding:4px;margin-top:20px}
+.topup .seg button{padding:8px 14px;border-radius:9px;font-size:14px;font-weight:600;color:#a9a9b0}
+.topup .seg button.on{background:#fff;color:var(--ink)}
+.field{margin-top:14px}
+.field label{display:block;font-size:13px;color:#8f8f96;margin-bottom:6px}
+.field input{width:100%;height:54px;border-radius:14px;border:1px solid #2c2c31;background:#18181b;color:#fff;font:600 17px var(--body);padding:0 16px;outline:0;transition:border-color .2s}
+.field input:focus{border-color:var(--lime)}
+.quick{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.quick button{background:#1f1f23;border:1px solid #2c2c31;padding:8px 12px;border-radius:10px;font-size:14px;font-weight:600;color:#ddd}
+.quick button:hover{border-color:var(--lime);color:var(--lime)}
+.sum{display:flex;justify-content:space-between;align-items:end;margin-top:22px;padding-top:18px;border-top:1px dashed #2f2f34}
+.sum span{color:#8f8f96;font-size:14px}
+.sum b{font:800 34px var(--display);letter-spacing:-.04em;color:var(--lime)}
+.topup .cta{width:100%;justify-content:center;margin-top:18px}
+
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:20px}
+.step{background:#fff;border-radius:18px;padding:18px}
+.step i{font:800 13px var(--display);font-style:normal;width:30px;height:30px;border-radius:9px;background:var(--ink);color:var(--lime);display:grid;place-items:center;margin-bottom:12px}
+.step b{font-size:15px}
+.step p{font-size:13.5px;margin-top:4px}
+
+/* marquee */
+.marquee{margin-top:56px;border-block:1px solid var(--line);overflow:hidden;padding:18px 0;mask:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent);-webkit-mask:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent)}
+.mq{display:flex;gap:40px;width:max-content;animation:mq 40s linear infinite}
+.marquee:hover .mq{animation-play-state:paused}
+.mq span{font:700 22px var(--display);letter-spacing:-.03em;white-space:nowrap;display:flex;align-items:center;gap:40px}
+.mq span::after{content:"✦";color:var(--lime-2);font-size:16px}
+@keyframes mq{to{transform:translateX(-50%)}}
+
+/* subs */
+.subs{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
+.sub{border:1px solid var(--line);border-radius:22px;padding:20px;display:flex;gap:14px;align-items:center;transition:border-color .2s,transform .2s,box-shadow .2s;background:#fff}
+.sub:hover{border-color:var(--ink);transform:translateY(-2px);box-shadow:0 12px 30px -18px rgba(0,0,0,.4)}
+.sub .lg{width:48px;height:48px;border-radius:14px;display:grid;place-items:center;font:800 15px var(--display);color:#fff;flex:none}
+.sub b{display:block;font-size:15.5px}
+.sub small{color:var(--muted);font-size:13px}
+.sub .p{margin-left:auto;font-weight:700;font-size:14px;white-space:nowrap}
+
+/* reviews */
+.reviews{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.rv{background:var(--chip);border-radius:24px;padding:24px;display:flex;flex-direction:column;gap:14px}
+.rv .stars{color:#111;letter-spacing:2px}
+.rv p{line-height:1.55;font-size:15.5px}
+.rv .who{display:flex;align-items:center;gap:10px;margin-top:auto;font-size:14px}
+.rv .who .ava{width:36px;height:36px}
+.rv .who small{display:block;color:var(--muted);font-size:12.5px}
+
+/* faq */
+.faq{display:grid;grid-template-columns:1fr 1.6fr;gap:40px}
+.faq details{border-bottom:1px solid var(--line);padding:20px 0}
+.faq summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;gap:20px;font-weight:600;font-size:17px}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary::after{content:"+";font:500 24px/1 var(--body);transition:transform .2s;flex:none}
+.faq details[open] summary::after{transform:rotate(45deg)}
+.faq details p{color:var(--ink-2);margin-top:12px;line-height:1.6;max-width:640px}
+.help-card{background:var(--dark);color:#fff;border-radius:var(--radius);padding:30px;align-self:start;position:sticky;top:110px}
+.help-card p{color:#a9a9b0;margin:10px 0 22px;line-height:1.5}
+
+/* footer */
+footer{margin-top:72px;background:var(--dark);color:#fff;border-radius:var(--radius) var(--radius) 0 0;padding:48px 40px 28px}
+.f-top{display:grid;grid-template-columns:1.4fr repeat(3,1fr);gap:30px}
+.f-top h4{font-size:13px;color:#8f8f96;font-weight:600;margin-bottom:14px}
+.f-top a{display:block;color:#d6d6db;padding:5px 0;font-size:15px}
+.f-top a:hover{color:var(--lime)}
+.f-brand p{color:#8f8f96;margin-top:14px;line-height:1.55;max-width:320px;font-size:14.5px}
+.pays{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}
+.pays span{border:1px solid #2c2c31;border-radius:10px;padding:7px 11px;font-size:13px;font-weight:600;color:#cfcfd4}
+.f-big{font:800 clamp(60px,14vw,220px)/.85 var(--display);letter-spacing:-.07em;color:#1a1a1d;margin-top:40px;user-select:none;white-space:nowrap;overflow:hidden}
+.f-big em{font-style:normal;color:var(--lime)}
+.f-bot{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;color:#6f6f76;font-size:13px;margin-top:14px}
+
+.scrim{display:none}
+
+/* ───────── Responsive ───────── */
+@media (max-width:1180px){
+  .games-row{grid-template-columns:1fr}
+  .new-panel .grid{grid-template-columns:repeat(auto-fill,minmax(112px,1fr))}
+  .b-topup{grid-column:span 12}
+  .b-stat{grid-column:span 6}
+  .b-wide{grid-column:span 12}
+}
+@media (max-width:900px){
+  body,body.collapsed{--side-w:0px}
+  .side{width:280px;transform:translateX(-100%);box-shadow:0 20px 60px rgba(0,0,0,.25)}
+  body.menu-open .side{transform:none}
+  body.menu-open .scrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:35}
+  body.collapsed .side .lbl,body.collapsed .side-label,body.collapsed .recent,body.collapsed .brand span,body.collapsed .me div,body.collapsed .me .bal{display:revert}
+  .collapse-btn{display:none}
+  .mobile-menu{display:grid;width:56px;height:56px;border-radius:18px;background:var(--chip)}
+  .wrap{padding:16px 16px 0}
+  .top-actions .sq:not(.cart){display:none}
+  .catalog-btn .lbl,.kbd{display:none}
+  .catalog-btn{padding:0 13px}
+  .slide{grid-template-columns:1fr;padding:32px 24px 56px;align-content:start}
+  .hero{min-height:440px}
+  .art{position:absolute;inset:auto 0 0 0;height:200px;opacity:.6}
+  .big-num{font-size:84px;top:auto;bottom:24px;transform:none}
+  .dots{left:24px}
+  .steps,.reviews,.faq,.f-top{grid-template-columns:1fr}
+  .b-stat{grid-column:span 12}
+  .new-panel .grid{grid-template-columns:repeat(3,1fr)}
+  .art{z-index:0}
+  footer{padding:36px 20px 24px}
+  .help-card{position:static}
+  .cta.ghost{margin-left:0;margin-top:10px}
+}
+@media (max-width:480px){
+  .grid{grid-template-columns:repeat(3,1fr);gap:18px 10px}
+  .tile{border-radius:18px}
+  .tile b{font-size:20px}
+  .search{height:52px}
+  .mobile-menu,.sq{width:52px;height:52px}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></symbol>
+  <symbol id="i-bag" viewBox="0 0 24 24"><path d="M5 8h14l-1 12H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></symbol>
+  <symbol id="i-gift" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="5" rx="1"/><path d="M5 13v8h14v-8M12 8v13M12 8S10.5 3 8 4s0 4 4 4zm0 0s1.5-5 4-4 0 4-4 4z"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></symbol>
+  <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></symbol>
+  <symbol id="i-cart" viewBox="0 0 24 24"><path d="M3 4h2l2.4 11h11L21 7H6.2"/><circle cx="9" cy="20" r="1.3"/><circle cx="18" cy="20" r="1.3"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7a4.3 4.3 0 0 1 7.5 3c0 5.4-7.5 10-7.5 10z"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="m21 3-9.5 18-2-8-8-2z"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol>
+</svg>
+
+<!-- ───────── Sidebar ───────── -->
+<aside class="side" id="side">
+  <div class="side-head">
+    <a class="brand" href="#"><img src="assets/icon.svg" alt=""><span>Имбово</span></a>
+    <button class="icon-btn collapse-btn" id="collapse" title="Свернуть панель" aria-label="Свернуть панель"><svg class="i"><use href="#i-panel"/></svg></button>
+  </div>
+
+  <a class="new-btn" href="#topup"><span class="plus"><svg class="i" style="width:15px;height:15px;stroke-width:2.4"><use href="#i-plus"/></svg></span><span class="lbl">Пополнить игру</span></a>
+
+  <nav class="nav">
+    <a class="active" href="#"><svg class="i"><use href="#i-home"/></svg><span class="lbl">Главная</span></a>
+    <a href="#games"><svg class="i"><use href="#i-grid"/></svg><span class="lbl">Каталог игр</span></a>
+    <a href="#"><svg class="i"><use href="#i-bag"/></svg><span class="lbl">Мои покупки</span></a>
+    <a href="#"><svg class="i"><use href="#i-gift"/></svg><span class="lbl">Раздачи</span><span class="badge">NEW</span></a>
+    <a href="#reviews"><svg class="i"><use href="#i-star"/></svg><span class="lbl">Отзывы</span></a>
+    <a href="#subs"><svg class="i"><use href="#i-sparkle"/></svg><span class="lbl">Нейросети</span></a>
+  </nav>
+
+  <div class="side-label">Недавние</div>
+  <div class="recent" id="recent"></div>
+
+  <div class="side-foot">
+    <nav class="nav" style="margin-bottom:4px"><a href="#faq"><svg class="i"><use href="#i-help"/></svg><span class="lbl">Поддержка 24/7</span></a></nav>
+    <a class="me" href="#">
+      <span class="ava">Г</span>
+      <div><b>Гость</b><small>Войти через Telegram</small></div>
+      <span class="bal">0 ₽</span>
+    </a>
+  </div>
+</aside>
+<div class="scrim" id="scrim"></div>
+
+<!-- ───────── Main ───────── -->
+<main class="main">
+<div class="wrap">
+
+  <header class="top">
+    <button class="mobile-menu" id="openMenu" aria-label="Меню"><svg class="i" style="margin:auto"><use href="#i-menu"/></svg></button>
+    <label class="search">
+      <a class="catalog-btn" href="#games"><svg class="i"><use href="#i-grid"/></svg><span class="lbl">Каталог</span></a>
+      <input id="q" type="search" placeholder="Найти среди 300+ игр и сервисов" autocomplete="off">
+      <span class="kbd">/</span>
+      <svg class="i" style="width:22px;height:22px"><use href="#i-search"/></svg>
+    </label>
+    <div class="top-actions">
+      <a class="sq" href="#" title="Избранное"><svg class="i"><use href="#i-heart"/></svg></a>
+      <a class="sq" href="#" title="Уведомления"><svg class="i"><use href="#i-bell"/></svg><span class="n"></span></a>
+      <a class="sq cart" href="#" title="Корзина"><svg class="i"><use href="#i-cart"/></svg></a>
+    </div>
+  </header>
+
+  <div class="chips" id="chips">
+    <button class="chip on" data-cat="all">Все <span>312</span></button>
+    <button class="chip" data-cat="cur">Игровая валюта <span>184</span></button>
+    <button class="chip" data-cat="steam">Steam <span>3</span></button>
+    <button class="chip" data-cat="sub">Подписки <span>41</span></button>
+    <button class="chip" data-cat="ai">Нейросети <span>58</span></button>
+    <button class="chip" data-cat="keys">Ключи игр <span>1 240</span></button>
+    <button class="chip" data-cat="cards">Подарочные карты <span>26</span></button>
+    <button class="chip" data-cat="tg">Telegram <span>4</span></button>
+  </div>
+
+  <!-- Hero -->
+  <section class="hero" id="hero" aria-roledescription="карусель">
+    <div class="slide on">
+      <div>
+        <h1>Робуксы <em>по&nbsp;входу</em> — за&nbsp;5&nbsp;минут</h1>
+        <p>Пополняем Roblox напрямую на аккаунт. Без ожидания 5 дней, без кринжовых комиссий.</p>
+        <a class="cta" href="#games">Закинуть робуксы <svg class="i"><use href="#i-arrow"/></svg></a>
+      </div>
+      <div class="art">
+        <div class="rays"></div><div class="glow"></div>
+        <svg class="gem" style="right:24%;top:16%" width="150" height="150" viewBox="0 0 64 64"><path d="M32 6 54 22 32 58 10 22Z" fill="#c8ff2e"/><path d="M10 22h44L32 58Z" fill="#9fe01a"/><path d="M22 22 32 6l10 16-10 36Z" fill="#f0ffb8" opacity=".6"/></svg>
+        <svg class="gem g2" style="right:6%;top:46%" width="80" height="80" viewBox="0 0 64 64"><rect x="10" y="10" width="44" height="44" rx="10" fill="#1d1d20" stroke="#c8ff2e" stroke-width="3" transform="rotate(14 32 32)"/><text x="32" y="40" text-anchor="middle" font-family="Unbounded" font-weight="800" font-size="20" fill="#c8ff2e">R$</text></svg>
+        <svg class="gem g3" style="right:48%;top:58%" width="64" height="64" viewBox="0 0 64 64"><circle cx="32" cy="32" r="24" fill="#c8ff2e"/><circle cx="32" cy="32" r="17" fill="none" stroke="#0b0b0c" stroke-width="3" opacity=".4"/></svg>
+      </div>
+    </div>
+    <div class="slide">
+      <div>
+        <h2>Steam без&nbsp;комиссии <em>до&nbsp;31&nbsp;декабря</em></h2>
+        <p>Пополнение Steam из России по логину. Деньги на балансе через пару минут — успеешь к зимней распродаже.</p>
+        <a class="cta" href="#topup">Пополнить Steam <svg class="i"><use href="#i-arrow"/></svg></a>
+      </div>
+      <div class="art"><div class="glow"></div><div class="big-num">0%<small>комиссия</small></div></div>
+    </div>
+    <div class="slide">
+      <div>
+        <h2>Раздаём <em>10&nbsp;000</em> гемов каждую пятницу</h2>
+        <p>Подпишись на наш Telegram и участвуй в раздаче Brawl Stars, Clash Royale и Standoff 2.</p>
+        <a class="cta" href="#">Участвовать <svg class="i"><use href="#i-send"/></svg></a>
+        <a class="cta ghost" href="#">Правила</a>
+      </div>
+      <div class="art"><div class="rays"></div><div class="glow"></div>
+        <svg class="gem" style="right:20%;top:14%" width="170" height="170" viewBox="0 0 64 64"><path d="M14 26h36v26a4 4 0 0 1-4 4H18a4 4 0 0 1-4-4z" fill="#c8ff2e"/><rect x="10" y="18" width="44" height="10" rx="3" fill="#e4ff8a"/><path d="M32 18v38" stroke="#0b0b0c" stroke-width="4"/><path d="M32 18c-4-10-14-8-10-2 2 3 10 2 10 2zm0 0c4-10 14-8 10-2-2 3-10 2-10 2z" fill="#9fe01a"/></svg>
+      </div>
+    </div>
+    <div class="slide">
+      <div>
+        <h2>Приводи друзей — <em>получай 5%</em> с&nbsp;их&nbsp;донатов</h2>
+        <p>Делись ссылкой, друзья получают скидку на первый заказ, а ты — бонусы на баланс навсегда.</p>
+        <a class="cta" href="#">Получить ссылку <svg class="i"><use href="#i-arrow"/></svg></a>
+      </div>
+      <div class="art"><div class="glow"></div><div class="big-num">5%<small>с каждого заказа</small></div></div>
+    </div>
+    <div class="dots" id="dots"></div>
+  </section>
+
+  <!-- Games -->
+  <section class="sec" id="games">
+    <div class="games-row">
+      <div>
+        <div class="sec-head">
+          <h2 class="h2">Популярное</h2>
+          <a class="more" href="#">Все игры <svg class="i"><use href="#i-arrow"/></svg></a>
+        </div>
+        <div class="grid" id="popular"></div>
+      </div>
+      <aside class="new-panel">
+        <h2 class="h2">Новинки<span class="tag" style="color:var(--ink)">свежак</span></h2>
+        <div class="grid" id="fresh"></div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- Bento: top-up + stats -->
+  <section class="sec" id="topup">
+    <div class="sec-head"><h2 class="h2">Почему у нас имбово</h2></div>
+    <div class="bento">
+      <div class="card dark b-topup topup">
+        <h3>Быстрое пополнение Steam</h3>
+        <p>Введи логин — посчитаем сумму с учётом курса прямо сейчас.</p>
+        <div class="seg" id="region"><button class="on" data-rate="1">Россия ₽</button><button data-rate="1.04">Казахстан ₸</button><button data-rate="1.07">СНГ $</button></div>
+        <div class="field"><label for="login">Логин Steam</label><input id="login" placeholder="например, imba_player" autocomplete="off"></div>
+        <div class="field"><label for="amt">Сумма зачисления, ₽</label><input id="amt" inputmode="numeric" value="1000"></div>
+        <div class="quick" id="quick"><button>500</button><button>1 000</button><button>2 500</button><button>5 000</button></div>
+        <div class="sum"><span>К оплате</span><b id="pay">1 000 ₽</b></div>
+        <a class="cta" href="#">Оплатить через СБП <svg class="i"><use href="#i-bolt"/></svg></a>
+      </div>
+      <div class="card lime b-stat"><div class="stat">~2<small> мин</small></div><p>среднее время выдачи заказа</p></div>
+      <div class="card b-stat"><div class="stat">300<small>+</small></div><p>игр и сервисов: от Roblox до ChatGPT</p></div>
+      <div class="card b-wide">
+        <h3>Как это работает</h3>
+        <div class="steps">
+          <div class="step"><i>1</i><b>Выбери игру</b><p>и нужное количество валюты</p></div>
+          <div class="step"><i>2</i><b>Оплати</b><p>СБП, картой РФ или SberPay</p></div>
+          <div class="step"><i>3</i><b>Забери</b><p>донат придёт на аккаунт сам</p></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="marquee" aria-hidden="true"><div class="mq" id="mq"></div></div>
+
+  <!-- AI & subscriptions -->
+  <section class="sec" id="subs">
+    <div class="sec-head">
+      <h2 class="h2">Нейросети и подписки<span class="tag">без&nbsp;VPN-карт</span></h2>
+      <a class="more" href="#">Смотреть все <svg class="i"><use href="#i-arrow"/></svg></a>
+    </div>
+    <div class="subs" id="subsList"></div>
+  </section>
+
+  <!-- Reviews -->
+  <section class="sec" id="reviews">
+    <div class="sec-head">
+      <h2 class="h2">Отзывы<span class="tag">4.9 ★</span></h2>
+      <a class="more" href="#">Все отзывы <svg class="i"><use href="#i-arrow"/></svg></a>
+    </div>
+    <div class="reviews">
+      <div class="rv"><div class="stars">★★★★★</div><p>Закинул 800 робуксов, пришли минуты через три. Думал, развод, а нет — реально имбово.</p><div class="who"><span class="ava">М</span><div><b>Максим</b><small>Roblox · 2 дня назад</small></div></div></div>
+      <div class="rv"><div class="stars">★★★★★</div><p>Пополняю Steam тут уже полгода, курс лучше, чем у всех, кого пробовал. Поддержка отвечает ночью.</p><div class="who"><span class="ava">А</span><div><b>Алина</b><small>Steam · неделю назад</small></div></div></div>
+      <div class="rv"><div class="stars">★★★★★</div><p>Выиграл гемы в пятничной раздаче 😎 Теперь беру пропуск Brawl Pass только здесь.</p><div class="who"><span class="ava">Д</span><div><b>Даня</b><small>Brawl Stars · 3 дня назад</small></div></div></div>
+    </div>
+  </section>
+
+  <!-- FAQ -->
+  <section class="sec faq" id="faq">
+    <div>
+      <h2 class="h2" style="margin-bottom:20px">Частые вопросы</h2>
+      <div class="help-card">
+        <h3 class="h2" style="font-size:22px">Не нашёл ответ?</h3>
+        <p>Пиши в поддержку — отвечаем 24/7, обычно за пару минут.</p>
+        <a class="cta" href="#">Написать в Telegram <svg class="i"><use href="#i-send"/></svg></a>
+      </div>
+    </div>
+    <div>
+      <details open><summary>Это безопасно для моего аккаунта?</summary><p>Да. Мы пополняем только официальными способами: через магазин игры, подарочные коды или прямое зачисление. Пароль нужен лишь для пополнения «по входу», и после заказа мы советуем его сменить.</p></details>
+      <details><summary>Сколько ждать выдачу?</summary><p>Большинство заказов выдаётся автоматически за 1–5 минут. Пополнение по входу (Roblox, некоторые мобильные игры) — до 30 минут в порядке очереди.</p></details>
+      <details><summary>Какие способы оплаты есть?</summary><p>СБП, карты «Мир», Visa и Mastercard российских банков, SberPay, ЮMoney и криптовалюта (USDT).</p></details>
+      <details><summary>Что если донат не пришёл?</summary><p>Напиши в поддержку с номером заказа — проверим и довыдадим или вернём деньги в полном объёме. Политика возвратов — в подвале сайта.</p></details>
+      <details><summary>Можно купить в подарок другу?</summary><p>Конечно: укажи ID или логин друга при оформлении, либо купи подарочную карту Имбово на любую сумму.</p></details>
+    </div>
+  </section>
+
+</div>
+
+<footer>
+  <div class="f-top">
+    <div class="f-brand">
+      <a class="brand" href="#"><img src="assets/icon.svg" alt=""><span>Имбово</span></a>
+      <p>Донат в 300+ игр и сервисов. Моментальная выдача, честный курс и поддержка, которая не спит.</p>
+      <div class="pays"><span>СБП</span><span>Мир</span><span>SberPay</span><span>Visa</span><span>Mastercard</span><span>ЮMoney</span><span>USDT</span></div>
+    </div>
+    <div><h4>Магазин</h4><a href="#">Каталог игр</a><a href="#">Пополнение Steam</a><a href="#">Нейросети</a><a href="#">Подарочные карты</a></div>
+    <div><h4>Помощь</h4><a href="#">Поддержка 24/7</a><a href="#">Политика возвратов</a><a href="#">Пользовательское соглашение</a><a href="#">Конфиденциальность</a></div>
+    <div><h4>Мы в соцсетях</h4><a href="#">Telegram</a><a href="#">ВКонтакте</a><a href="#">TikTok</a><a href="#">YouTube</a></div>
+  </div>
+  <div class="f-big" aria-hidden="true">имбово<em>.</em></div>
+  <div class="f-bot"><span>© 2026 Имбово. Все товарные знаки принадлежат их владельцам.</span><span>Сделано для геймеров из СНГ</span></div>
+</footer>
+</main>
+
+<script>
+const G = (n, s, cur, c1, c2, price) => ({n, s, cur, c1, c2, price});
+const popular = [
+  G('Roblox','RBX','Робуксы','#e2231a','#7a0d0d','от 89 ₽'),
+  G('Brawl Stars','BS','Гемы','#ffcc00','#ff6a00','от 79 ₽'),
+  G('Steam','STM','Баланс','#1b2838','#2a75bb','0% комиссии'),
+  G('Standoff 2','SO2','Голда','#ff8a00','#3d2a1a','от 59 ₽'),
+  G('PUBG Mobile','PM','UC','#f2a900','#4a3b10','от 85 ₽'),
+  G('Genshin Impact','GI','Кристаллы','#6aa7ff','#2c3e8f','от 99 ₽'),
+  G('Fortnite','FN','В-баксы','#8b5cf6','#1e7bff','от 390 ₽'),
+  G('Clash Royale','CR','Гемы','#2f7cf6','#0c2c74','от 79 ₽'),
+  G('Valorant','VP','VP','#ff4655','#1f2731','от 349 ₽'),
+  G('Mobile Legends','MLBB','Алмазы','#4f7dff','#0e1d4a','от 69 ₽'),
+  G('Telegram Stars','TG','Звёзды','#2aabee','#0a6aa1','от 149 ₽'),
+  G('Clash of Clans','CoC','Гемы','#f6b026','#7b3f00','от 79 ₽'),
+  G('Free Fire','FF','Алмазы','#ff7a00','#5a1a00','от 49 ₽'),
+  G('Honkai: Star Rail','HSR','Осколки','#7c6bff','#22163f','от 99 ₽'),
+  G('Minecraft','MC','Minecoins','#5bbf3a','#2b5d1c','от 199 ₽'),
+];
+const fresh = [
+  G('GTA VI','VI','Предзаказ','#ff3ca6','#ff9a3c','скоро'),
+  G('Hytale','HY','Ключ','#36c2b4','#1a4f7a','от 1 490 ₽'),
+  G('Arknights: Endfield','AE','Ориджинит','#f5d300','#2f2f2f','от 99 ₽'),
+  G('Delta Force','DF','Монеты','#3ccf7a','#0d3b24','от 89 ₽'),
+  G('Marvel Rivals','MR','Lattice','#ff2d2d','#5a0b0b','от 129 ₽'),
+  G('Where Winds Meet','WW','Нефрит','#c9a96e','#3b2f1b','от 99 ₽'),
+];
+const subs = [
+  ['ChatGPT Plus','GPT','#10a37f','Нейросеть','1 990 ₽'],
+  ['Claude Pro','CL','#d97757','Нейросеть','1 990 ₽'],
+  ['Midjourney','MJ','#111','Генерация картинок','990 ₽'],
+  ['Spotify Premium','SP','#1db954','Музыка','349 ₽'],
+  ['Xbox Game Pass','XGP','#107c10','Подписка','899 ₽'],
+  ['PSN Wallet','PS','#0070d1','Пополнение','от 590 ₽'],
+  ['Cursor Pro','CR','#2b2b2b','Для кода','1 990 ₽'],
+  ['ElevenLabs','11','#000','Озвучка','490 ₽'],
+];
+const tile = g => `<a class="game" href="#" data-name="${g.n.toLowerCase()}">
+  <div class="tile" style="background:linear-gradient(145deg,${g.c1},${g.c2})"><b>${g.s}</b><span class="cur">${g.cur}</span></div>
+  <span class="nm">${g.n}</span><span class="pr">${g.price}</span></a>`;
+const $ = s => document.querySelector(s);
+const renderPopular = list => $('#popular').innerHTML = list.length ? list.map(tile).join('') : '<p class="empty">Ничего не нашли. Попробуй «Roblox» или «Steam» 👀</p>';
+renderPopular(popular);
+$('#fresh').innerHTML = fresh.map(tile).join('');
+$('#recent').innerHTML = popular.slice(0,6).map(g => `<a href="#"><span class="dot" style="background:linear-gradient(145deg,${g.c1},${g.c2})">${g.s[0]}</span><span class="lbl">${g.n}</span></a>`).join('');
+$('#subsList').innerHTML = subs.map(([n,s,c,d,p]) => `<a class="sub" href="#"><span class="lg" style="background:${c}">${s}</span><span><b>${n}</b><small>${d}</small></span><span class="p">${p}</span></a>`).join('');
+const words = ['Робуксы','Гемы','UC','В-баксы','Steam','Кристаллы','VP','Алмазы','Telegram Stars','Голда','Nitro','ChatGPT'];
+$('#mq').innerHTML = [...words, ...words].map(w => `<span>${w}</span>`).join('');
+
+// search
+const q = $('#q');
+q.addEventListener('input', () => {
+  const v = q.value.trim().toLowerCase();
+  renderPopular(v ? [...popular, ...fresh].filter(g => g.n.toLowerCase().includes(v) || g.cur.toLowerCase().includes(v)) : popular);
+  if (v) $('#games').scrollIntoView({block:'start'});
+});
+document.addEventListener('keydown', e => { if (e.key === '/' && document.activeElement !== q && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); q.focus(); } });
+
+// chips
+$('#chips').addEventListener('click', e => {
+  const b = e.target.closest('.chip'); if (!b) return;
+  document.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === b));
+});
+
+// hero carousel
+const slides = [...document.querySelectorAll('.slide')];
+const dots = $('#dots');
+let cur = 0, timer;
+slides.forEach((_, i) => { const d = document.createElement('button'); d.setAttribute('aria-label', 'Слайд ' + (i+1)); d.onclick = () => go(i, true); dots.appendChild(d); });
+function go(i, user){ cur = i; slides.forEach((s,j) => s.classList.toggle('on', j===i)); [...dots.children].forEach((d,j) => d.classList.toggle('on', j===i)); if (user) restart(); }
+function restart(){ clearInterval(timer); timer = setInterval(() => go((cur+1) % slides.length), 5500); }
+go(0); restart();
+
+// steam calculator
+const amt = $('#amt'), pay = $('#pay');
+let rate = 1;
+const fmt = n => n.toLocaleString('ru-RU') + ' ₽';
+function calc(){ const v = parseInt(amt.value.replace(/\D/g,'')) || 0; pay.textContent = fmt(Math.round(v * rate)); }
+amt.addEventListener('input', calc);
+$('#quick').addEventListener('click', e => { if (e.target.tagName === 'BUTTON') { amt.value = e.target.textContent.replace(/\s/g,''); calc(); } });
+$('#region').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; rate = +b.dataset.rate; [...b.parentNode.children].forEach(x => x.classList.toggle('on', x===b)); calc(); });
+
+// sidebar
+const body = document.body;
+try { if (localStorage.getItem('imbovo-collapsed') === '1') body.classList.add('collapsed'); } catch(e){}
+$('#collapse').onclick = () => { body.classList.toggle('collapsed'); try { localStorage.setItem('imbovo-collapsed', body.classList.contains('collapsed') ? '1' : '0'); } catch(e){} };
+$('#openMenu').onclick = () => body.classList.add('menu-open');
+$('#scrim').onclick = () => body.classList.remove('menu-open');
+</script>
+</body>
+</html>
