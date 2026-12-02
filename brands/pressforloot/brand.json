@@ -1,0 +1,13 @@
+{
+  "name": "PressForLoot",
+  "accent": "#2f6bff",
+  "accentHi": "#7aa2ff",
+  "accentRgb": "47,107,255",
+  "themeColor": "#09090b",
+  "fonts": "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Inter+Tight:wght@600;700;800&family=JetBrains+Mono:wght@500;700&display=swap",
+  "copy": {
+    "Почему выбирают PressForLoot": "Press <kbd class=\"key\">F</kbd> for&nbsp;loot",
+    "<span class=\"tag\">свежак</span>": "<span class=\"tag\">v2.0</span>",
+    "Донат в игры и сервисы. Моментальная выдача, честный курс и поддержка, которая не спит.": "Нажми — и получи лут. Донат в игры и подписки с выдачей за пару минут и поддержкой 24/7."
+  }
+}

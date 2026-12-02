@@ -4,9 +4,12 @@
   "private": true,
   "description": "Gemgrad — магазин доната в игры",
   "type": "module",
-  "engines": { "node": ">=22.13" },
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning server.js",
-    "dev": "node --watch --disable-warning=ExperimentalWarning server.js"
+    "dev": "node --watch --disable-warning=ExperimentalWarning server.js",
+    "build:demos": "node scripts/build-demos.mjs"
   }
 }

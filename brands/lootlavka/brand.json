@@ -1,0 +1,13 @@
+{
+  "name": "LootLavka",
+  "accent": "#ff5a1f",
+  "accentHi": "#ff8a3d",
+  "accentRgb": "255,90,31",
+  "themeColor": "#f4efe6",
+  "fonts": "https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@0,600;0,700;0,800;1,600;1,700&display=swap",
+  "copy": {
+    "Почему выбирают LootLavka": "Почему в&nbsp;LootLavka <em>возвращаются</em>",
+    "<span class=\"tag\">свежак</span>": "<span class=\"tag\">на прилавке</span>",
+    "Донат в игры и сервисы. Моментальная выдача, честный курс и поддержка, которая не спит.": "Лавка игрового лута: робуксы, гемы, UC и пополнение Steam. Честный курс, выдача за пару минут."
+  }
+}

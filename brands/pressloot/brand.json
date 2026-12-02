@@ -1,0 +1,13 @@
+{
+  "name": "PressLoot",
+  "accent": "#c8ff2e",
+  "accentHi": "#d9ff6a",
+  "accentRgb": "200,255,46",
+  "themeColor": "#070707",
+  "fonts": "https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&family=Dela+Gothic+One&display=swap",
+  "copy": {
+    "Почему выбирают PressLoot": "Жми — <em>забирай</em>",
+    "<span class=\"tag\">свежак</span>": "<span class=\"tag\">new drop</span>",
+    "Донат в игры и сервисы. Моментальная выдача, честный курс и поддержка, которая не спит.": "Одно нажатие — и лут уже на аккаунте. Робуксы, гемы, UC, Steam и подписки без лишних шагов."
+  }
+}

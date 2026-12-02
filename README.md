@@ -7,6 +7,16 @@
 - **Демо:** https://gptsubs.github.io/imbovo/ (без сервера: аккаунты и заказы хранятся в браузере, оплата тестовая)
 - **Стек:** Node.js 22.13+ без зависимостей (`node:http`, `node:sqlite`), фронтенд на чистом HTML/CSS/JS.
 
+## Демо под другими брендами
+
+Из того же кода собираются три демо со своим именем, логотипом и стилем:
+
+- [LootLavka](https://gptsubs.github.io/imbovo/lootlavka/): редакционный стиль, тёплая бумага и томатный акцент (референс deck.gallery).
+- [PressLoot](https://gptsubs.github.io/imbovo/pressloot/): чёрный с кислотным лаймом, сетка и неон (референс godly.design).
+- [PressForLoot](https://gptsubs.github.io/imbovo/pressforloot/): монохромный UI-кит, клавиши и синий акцент (референс 21st.dev).
+
+Бренды лежат в `brands/<slug>/` (`brand.json`, `icon.svg`, `theme.css`). `npm run build:demos` собирает их в `dist/<slug>/`, эти папки выкладываются в ветку `gh-pages`.
+
 ## Что умеет
 
 - Каталог игр и подписок (`public/catalog.json`), поиск, категории, страница каждой игры с пакетами.

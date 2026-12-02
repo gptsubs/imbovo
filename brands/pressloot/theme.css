@@ -1,0 +1,48 @@
+/* PressLoot — тёмный «драйв»: чёрный, кислотный лайм, сетка, неон, нажимаемые кнопки. Референс: godly.design */
+html{font-synthesis:none}
+:root{
+  --bg:#f1f1ec;--surface:#ffffff;--side:#e9e9e3;--side-hover:#deded6;
+  --ink:#0a0a0a;--ink-2:#3a3a36;--muted:#6f6f6a;--line:#dcdcd4;--chip:#e6e6df;--chip-hover:#dadad2;
+  --top:rgba(241,241,236,.85);--panel:#0a0a0a;--panel-2:#151515;--panel-line:#262626;--panel-muted:#8f8f88;
+  --lime:#c8ff2e;--lime-hi:#c8ff2e;--lime-ink:#0a0a0a;--lime-2:#5a7700;
+  --radius:24px;--display:'Dela Gothic One',system-ui,sans-serif;--body:'Onest',system-ui,sans-serif;
+}
+:root[data-theme="dark"]{
+  --bg:#070707;--surface:#111111;--side:#0b0b0b;--side-hover:#181818;
+  --ink:#f4f4ef;--ink-2:#c4c4bd;--muted:#80807a;--line:#1f1f1f;--chip:#131313;--chip-hover:#1c1c1c;
+  --top:rgba(7,7,7,.8);--panel:#101010;--panel-2:#181818;--panel-line:#262626;--lime-2:#c8ff2e;
+}
+::selection{background:var(--lime);color:#0a0a0a}
+.brand{font-weight:400;font-size:18px;letter-spacing:0}
+.slide h1,.slide h2,.h2,.card h3,.stat,.sum b,.pack span,.pay-sum,.big-num,.f-big,.dialog h2,.g-head h1,.acc-who h1,.step-title,.step i,.ava{font-weight:400}
+.slide h1,.slide h2{font-size:clamp(28px,3.3vw,50px);line-height:1.08;letter-spacing:-.01em}
+.h2{letter-spacing:-.01em}
+.hero{background:
+  radial-gradient(55% 80% at 75% 50%,rgba(200,255,46,.18),transparent 70%),
+  linear-gradient(rgba(255,255,255,.045) 1px,transparent 1px) 0 0/48px 48px,
+  linear-gradient(90deg,rgba(255,255,255,.045) 1px,transparent 1px) 0 0/48px 48px,#0a0a0a}
+.slide em{color:var(--lime);text-shadow:0 0 28px rgba(200,255,46,.55)}
+.cta{border-radius:99px;box-shadow:0 4px 0 #6f8f00;transition:transform .08s,box-shadow .08s}
+.cta:hover{transform:translateY(-1px);box-shadow:0 5px 0 #6f8f00,0 0 34px -4px rgba(200,255,46,.7)}
+.cta:active{transform:translateY(3px);box-shadow:0 1px 0 #6f8f00}
+.cta.ghost{box-shadow:0 4px 0 #000}
+.sq{border-radius:99px}
+.sq:active{transform:translateY(2px)}
+.catalog-btn{border-radius:99px}
+.search{border-radius:99px}
+.chip{border-radius:99px}
+.chip.on span{color:var(--lime)}
+.tile{border-radius:20px}
+.game:hover .tile{transform:translateY(-4px) scale(1.04);box-shadow:0 0 0 2px var(--lime),0 18px 40px -12px rgba(200,255,46,.5)}
+.card.lime{background:var(--lime) radial-gradient(circle at 100% 0,rgba(255,255,255,.5),transparent 55%)}
+.new-panel{background:linear-gradient(rgba(255,255,255,.035) 1px,transparent 1px) 0 0/32px 32px,linear-gradient(90deg,rgba(255,255,255,.035) 1px,transparent 1px) 0 0/32px 32px,var(--panel)}
+.marquee{padding:26px 0}
+.mq{gap:56px}
+.mq span{font-size:46px;font-weight:400;letter-spacing:0;color:transparent;-webkit-text-stroke:1.3px var(--ink);gap:56px;text-transform:uppercase}
+.mq span:nth-child(3n+1){color:var(--ink);-webkit-text-stroke:0}
+.mq span::after{color:var(--lime-2);-webkit-text-stroke:0;font-size:26px}
+.rv .stars{color:var(--lime-2)}
+.f-big{color:#151515;letter-spacing:-.02em;font-size:clamp(52px,12.5vw,200px)}
+.f-big em{text-shadow:0 0 40px rgba(200,255,46,.6)}
+/* В Dela Gothic нет знака ₽: суммы набираем гротеском */
+.sum b,.pay-sum,.pack span{font-family:var(--body);font-weight:800;letter-spacing:-.03em}

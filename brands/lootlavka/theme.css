@@ -1,0 +1,47 @@
+/* LootLavka — редакционная «лавка»: тёплая бумага, чернила, томатный акцент, антиква. Референс: deck.gallery */
+:root{
+  --bg:#f4efe6;--surface:#fffaf2;--side:#ece5d8;--side-hover:#e2d9c8;
+  --ink:#1a1714;--ink-2:#4a423a;--muted:#8a7f72;--line:#ddd3c3;--chip:#ebe3d5;--chip-hover:#e0d6c5;
+  --top:rgba(244,239,230,.88);--panel:#1a1714;--panel-2:#26211c;--panel-line:#3a332b;--panel-muted:#a89d8f;
+  --lime:#ff5a1f;--lime-hi:#ff8a3d;--lime-ink:#fff;--lime-2:#d9480f;
+  --radius:18px;--display:'Playfair Display',Georgia,serif;--body:'Manrope',system-ui,sans-serif;
+}
+:root[data-theme="dark"]{
+  --bg:#13110e;--surface:#1c1915;--side:#171410;--side-hover:#24201a;
+  --ink:#f3ece0;--ink-2:#cfc4b4;--muted:#8f8475;--line:#2c2721;--chip:#1f1b16;--chip-hover:#29241d;
+  --top:rgba(19,17,14,.86);--panel:#1c1915;--panel-2:#26211c;--panel-line:#352f27;--lime-2:#ff8a3d;
+}
+::selection{background:var(--lime);color:#fff}
+.brand{font-weight:800;letter-spacing:-.01em;font-size:21px}
+.slide h1,.slide h2{text-transform:none;font-weight:700;letter-spacing:-.02em;line-height:1;font-size:clamp(34px,4.2vw,62px)}
+.slide em,.h2 em{font-style:italic;font-weight:600}
+.h2{font-weight:700;letter-spacing:-.02em}
+.h2 em{color:var(--lime-2)}
+.stat,.sum b,.pack span,.pay-sum,.big-num{font-variant-numeric:lining-nums;letter-spacing:-.03em}
+.big-num{font-style:italic}
+main{counter-reset:sec}
+.sec{counter-increment:sec}
+.sec-head .h2::before{content:"№ " counter(sec,decimal-leading-zero);display:block;font:700 11.5px var(--body);letter-spacing:.16em;color:var(--muted);margin-bottom:12px}
+.hero{border-radius:22px;box-shadow:0 0 0 6px var(--bg),0 0 0 7px var(--line)}
+.cta{border-radius:99px}
+.catalog-btn,.sq,.search{border-radius:99px}
+.search{padding-left:6px}
+.tile{border-radius:14px;box-shadow:0 0 0 1px var(--line),0 1px 0 var(--line)}
+.game:hover .tile{transform:translateY(-4px) rotate(-1.5deg);box-shadow:0 0 0 1px var(--ink),0 18px 30px -16px rgba(26,23,20,.5)}
+.chip{border-radius:99px;background:transparent;box-shadow:inset 0 0 0 1px var(--line)}
+.chip.on{box-shadow:none}
+.card{background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)}
+.card.dark,.card.lime{box-shadow:none}
+.card h3{font-weight:700;letter-spacing:-.01em;font-size:24px}
+.step{background:var(--bg);border:1px solid var(--line)}
+.rv{background:var(--surface);border:1px solid var(--line)}
+.rv p{font-family:var(--display);font-style:italic;font-size:19px;line-height:1.4}
+.rv .stars{color:var(--lime)}
+.mq span{font-style:italic;font-weight:600;font-size:26px}
+.mq span::after{content:"✺";font-style:normal;color:var(--lime)}
+.faq summary{font-family:var(--display);font-size:20px;font-weight:600}
+.f-big{font-style:italic;font-weight:700;letter-spacing:-.04em;color:#2a241e}
+.new-panel::before{background:radial-gradient(circle,rgba(255,90,31,.3),transparent 65%)}
+.hero{min-height:410px}
+/* В Playfair нет знака ₽: суммы набираем гротеском */
+.sum b,.pay-sum,.pack span{font-family:var(--body);font-weight:800;letter-spacing:-.03em}
