@@ -184,7 +184,7 @@ const routes = {
   'POST /api/orders': ({ user, body }) => {
     requireUser(user);
     const game = gamesById.get(body.gameId);
-    if (!game) throw httpError(400, 'Такой игры нет в каталоге.');
+    if (!game || game.partner) throw httpError(400, 'Такой игры нет в каталоге.');
     const account = String(body.account || '').trim().slice(0, 120);
     if (account.length < 2) throw httpError(400, `Заполните поле «${game.field.label}».`);
     let title, amount, packageId = null;
