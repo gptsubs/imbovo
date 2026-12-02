@@ -1,8 +1,8 @@
 {
-  "name": "imbovo",
+  "name": "gemgrad",
   "version": "1.0.0",
   "private": true,
-  "description": "Имбово — магазин доната в игры",
+  "description": "Gemgrad — магазин доната в игры",
   "type": "module",
   "engines": { "node": ">=22.13" },
   "scripts": {

@@ -1,6 +1,6 @@
 <img src="public/assets/icon.svg" width="64" height="64" alt="">
 
-# Имбово
+# Gemgrad
 
 Магазин доната в игры для РУ-сегмента: Roblox, Steam, Brawl Stars, PUBG Mobile, Genshin Impact, подписки на нейросети и т.д.
 
@@ -26,16 +26,16 @@ npm start            # http://localhost:3000
 
 1. Арендуйте VPS с сервером в России (Timeweb Cloud, Selectel, REG.RU): этого требует 152-ФЗ. Поставьте Node.js 22.
 2. Склонируйте репозиторий, создайте `.env` по образцу `.env.example`, укажите `PUBLIC_URL=https://ваш-домен`.
-3. Запустите как сервис, например `pm2 start npm --name imbovo -- start`.
+3. Запустите как сервис, например `pm2 start npm --name gemgrad -- start`.
 4. Поставьте перед ним Caddy, он сам выпустит HTTPS-сертификат:
    ```
-   imbovo.com {
+   gemgrad.com {
      reverse_proxy localhost:3000
    }
    ```
 5. Направьте A-запись домена на IP сервера.
 
-База лежит в `data/imbovo.db` (SQLite), делайте её резервную копию.
+База лежит в `data/gemgrad.db` (SQLite), делайте её резервную копию.
 
 ## Перед тем как принимать деньги
 

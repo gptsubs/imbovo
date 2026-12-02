@@ -17,7 +17,7 @@ window.API = (function () {
     const r = await fetch('api/' + path, {
       method,
       credentials: 'same-origin',
-      headers: body ? { 'Content-Type': 'application/json', 'X-Imbovo': '1' } : { 'X-Imbovo': '1' },
+      headers: body ? { 'Content-Type': 'application/json', 'X-Gemgrad': '1' } : { 'X-Gemgrad': '1' },
       body: body ? JSON.stringify(body) : undefined,
     });
     const data = await r.json().catch(() => ({}));
@@ -26,11 +26,11 @@ window.API = (function () {
   }
 
   // ───── Демо-хранилище ─────
-  const KEY = 'imbovo-demo';
+  const KEY = 'gemgrad-demo';
   const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || { users: [], orders: [], me: null }; } catch (e) { return { users: [], orders: [], me: null }; } };
   const save = s => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) {} };
   const fail = m => { throw new Error(m); };
-  const hash = async t => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('imbovo:' + t)))).map(b => b.toString(16).padStart(2, '0')).join('');
+  const hash = async t => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('gemgrad:' + t)))).map(b => b.toString(16).padStart(2, '0')).join('');
   const pub = u => u && { id: u.id, email: u.email, name: u.name };
   let catalog = null;
   const getCatalog = async () => catalog || (catalog = await (await fetch('catalog.json')).json());

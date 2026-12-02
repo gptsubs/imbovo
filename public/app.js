@@ -31,10 +31,10 @@
   };
 
   // ───────── Cookie ─────────
-  const consent = store.get('imbovo-cookies', null);
+  const consent = store.get('gemgrad-cookies', null);
   if (!consent) $('#cookie').hidden = false;
   function setConsent(level) {
-    store.set('imbovo-cookies', { level, at: new Date().toISOString() });
+    store.set('gemgrad-cookies', { level, at: new Date().toISOString() });
     $('#cookie').hidden = true;
     // Аналитику (Яндекс Метрику) подключайте только при level === 'all'.
   }
@@ -78,7 +78,7 @@
 
   // Недавние в сайдбаре.
   function renderRecent() {
-    const ids = store.get('imbovo-recent', []).filter(id => byId[id]);
+    const ids = store.get('gemgrad-recent', []).filter(id => byId[id]);
     const list = (ids.length ? ids.map(id => byId[id]) : popular.slice(0, 6)).slice(0, 8);
     $('#recent').innerHTML = list.map(g => `<a href="#/game/${g.id}"><img src="${icon(g)}" alt="" width="22" height="22"><span class="lbl">${esc(g.name)}</span></a>`).join('');
   }
@@ -141,8 +141,8 @@
 
   // ───────── Сайдбар ─────────
   const body = document.body;
-  if (store.get('imbovo-collapsed', false)) body.classList.add('collapsed');
-  $('#collapse').onclick = () => { body.classList.toggle('collapsed'); store.set('imbovo-collapsed', body.classList.contains('collapsed')); };
+  if (store.get('gemgrad-collapsed', false)) body.classList.add('collapsed');
+  $('#collapse').onclick = () => { body.classList.toggle('collapsed'); store.set('gemgrad-collapsed', body.classList.contains('collapsed')); };
   $('#openMenu').onclick = () => body.classList.add('menu-open');
   $('#scrim').onclick = () => body.classList.remove('menu-open');
   $('#side').addEventListener('click', e => { if (e.target.closest('a')) body.classList.remove('menu-open'); });
@@ -181,7 +181,7 @@
     const reg = m === 'register';
     $('#nameField').hidden = !reg;
     $('#consentRow').hidden = !reg;
-    $('#authTitle').textContent = reg ? 'Регистрация' : 'Вход в Имбово';
+    $('#authTitle').textContent = reg ? 'Регистрация' : 'Вход в Gemgrad';
     $('#authSubmit').textContent = reg ? 'Создать аккаунт' : 'Войти';
     $('#authPass').autocomplete = reg ? 'new-password' : 'current-password';
   }
@@ -202,7 +202,7 @@
       const r = await (authMode === 'register' ? API.register(data) : API.login(data));
       user = r.user;
       // Регистрация включает согласие на cookie, поэтому баннер больше не показываем.
-      if (authMode === 'register' && !store.get('imbovo-cookies', null)) setConsent('necessary');
+      if (authMode === 'register' && !store.get('gemgrad-cookies', null)) setConsent('necessary');
       $('#authModal').hidden = true;
       $('#authPass').value = '';
       renderUser();
@@ -262,8 +262,8 @@
 
   // ───────── Страница игры ─────────
   function renderGame(g) {
-    const recent = [g.id, ...store.get('imbovo-recent', []).filter(x => x !== g.id)].slice(0, 8);
-    store.set('imbovo-recent', recent); renderRecent();
+    const recent = [g.id, ...store.get('gemgrad-recent', []).filter(x => x !== g.id)].slice(0, 8);
+    store.set('gemgrad-recent', recent); renderRecent();
     const cat = catalog.categories.find(c => c.id === g.cat);
     const custom = !!g.custom;
     $('#view-game').innerHTML = `
@@ -381,7 +381,7 @@
     if (view === 'account') renderAccount();
     sug.hidden = true; q.blur();
     if (view !== 'home' || h === '#/') window.scrollTo(0, 0);
-    document.title = view === 'game' ? `${byId[m[1]].name}: купить ${byId[m[1]].cur.toLowerCase()} — Имбово` : view === 'account' ? 'Мои покупки — Имбово' : 'Имбово — донат в игры';
+    document.title = view === 'game' ? `${byId[m[1]].name}: купить ${byId[m[1]].cur.toLowerCase()} — Gemgrad` : view === 'account' ? 'Мои покупки — Gemgrad' : 'Gemgrad — донат в игры';
   }
   window.addEventListener('hashchange', route);
 
