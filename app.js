@@ -43,15 +43,18 @@
   $('#cookieSettings').onclick = () => ($('#cookie').hidden = false);
 
   // ───────── Плитки ─────────
-  const tile = g => `<a class="game" href="#/game/${g.id}">
+  // Нейросети продаёт партнёр GPTSubs: такие позиции ведут в его Telegram-бот.
+  const link = g => g.partner ? `href="${g.partner}" target="_blank" rel="noopener"` : `href="#/game/${g.id}"`;
+  const priceOf = g => g.partner ? 'в GPTSubs ↗' : minPrice(g);
+  const tile = g => `<a class="game" ${link(g)}>
     <div class="tile"><img src="${icon(g)}" alt="${esc(g.name)}" loading="lazy" width="128" height="128"><span class="cur">${esc(g.cur)}</span></div>
-    <span class="nm">${esc(g.name)}</span><span class="pr">${g.custom ? '0% комиссии' : minPrice(g)}</span></a>`;
+    <span class="nm">${esc(g.name)}</span><span class="pr">${g.custom ? '0% комиссии' : priceOf(g)}</span></a>`;
 
   const popular = games.filter(g => g.popular);
   const fresh = games.filter(g => g.fresh);
   const subs = games.filter(g => g.sub);
   $('#fresh').innerHTML = fresh.map(tile).join('');
-  $('#subsList').innerHTML = subs.map(g => `<a class="sub" href="#/game/${g.id}"><img src="${icon(g)}" alt="" loading="lazy" width="52" height="52"><span><b>${esc(g.name)}</b><small>${esc(g.cur)}</small></span><span class="p">${minPrice(g)}</span></a>`).join('');
+  $('#subsList').innerHTML = subs.map(g => `<a class="sub" ${link(g)}><img src="${icon(g)}" alt="" loading="lazy" width="52" height="52"><span><b>${esc(g.name)}</b><small>${esc(g.cur)}</small></span><span class="p">${priceOf(g)}</span></a>`).join('');
   $('#statCount').innerHTML = `${games.length}<small>+</small>`;
   const words = ['Робуксы', 'Гемы', 'UC', 'В-баксы', 'Steam', 'Кристаллы', 'VP', 'Алмазы', 'Telegram Stars', 'Голда', 'Nitro', 'ChatGPT'];
   $('#mq').innerHTML = [...words, ...words].map(w => `<span>${w}</span>`).join('');
@@ -93,7 +96,7 @@
     const found = games.filter(g => (g.name + ' ' + g.cur).toLowerCase().includes(v)).slice(0, 8);
     hl = -1;
     sug.innerHTML = found.length
-      ? found.map(g => `<a href="#/game/${g.id}"><img src="${icon(g)}" alt="" width="36" height="36"><span>${esc(g.name)}<small>${esc(g.cur)} · ${minPrice(g)}</small></span></a>`).join('')
+      ? found.map(g => `<a ${link(g)}><img src="${icon(g)}" alt="" width="36" height="36"><span>${esc(g.name)}<small>${esc(g.cur)} · ${priceOf(g)}</small></span></a>`).join('')
       : '<p>Ничего не нашли. Попробуйте «Roblox» или «Steam».</p>';
     sug.hidden = false;
   }
@@ -106,7 +109,7 @@
       hl = (hl + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
       items.forEach((a, i) => a.classList.toggle('hl', i === hl));
     } else if (e.key === 'Enter') {
-      const a = items[hl] || items[0]; if (a) location.hash = a.getAttribute('href');
+      const a = items[hl] || items[0]; if (a) a.click();
     } else if (e.key === 'Escape') { q.blur(); sug.hidden = true; }
   });
   document.addEventListener('click', e => { if (!e.target.closest('.search')) sug.hidden = true; });
@@ -371,7 +374,7 @@
   function route() {
     const h = location.hash || '#/';
     const m = h.match(/^#\/game\/([\w-]+)/);
-    const view = m && byId[m[1]] ? 'game' : h.startsWith('#/account') ? 'account' : 'home';
+    const view = m && byId[m[1]] && !byId[m[1]].partner ? 'game' : h.startsWith('#/account') ? 'account' : 'home';
     $('#view-home').hidden = view !== 'home';
     $('#view-game').hidden = view !== 'game';
     $('#view-account').hidden = view !== 'account';
