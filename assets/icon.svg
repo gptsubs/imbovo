@@ -1,11 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7B3CFF"/><stop offset="1" stop-color="#3B1FB8"/></linearGradient></defs>
-  <rect width="64" height="64" rx="16" fill="url(#g)"/>
-  <path d="M12 24 22 12l5 12Z" fill="#D9C8FF"/>
-  <path d="M22 12h20l-5 12H27Z" fill="#FFFFFF"/>
-  <path d="M42 12l10 12H37Z" fill="#EFE7FF"/>
-  <path d="M12 24h15l5 30Z" fill="#B79BFF"/>
-  <path d="M27 24h10l-5 30Z" fill="#E2D6FF"/>
-  <path d="M37 24h15L32 54Z" fill="#FFFFFF"/>
-  <path d="M52 5Q52 10 57 10Q52 10 52 15Q52 10 47 10Q52 10 52 5Z" fill="#FFFFFF"/>
+  <rect width="64" height="64" rx="16" fill="#0E0C14"/>
+  <rect x="13" y="16" width="5" height="32" rx="2.5" fill="#9B6BFF"/>
+  <path d="M24 16h8.5L39 37l6.5-21H54L43.5 48h-9Z" fill="#FFFFFF"/>
 </svg>
