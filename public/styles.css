@@ -74,7 +74,7 @@ svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-widt
 .icon-btn{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;color:var(--ink-2)}
 .icon-btn:hover{background:var(--side-hover)}
 /* Фирменный разделитель сайдбара: фиолетовый штрих, переходящий в линию (сверху под логотипом и снизу над поддержкой) */
-.side-sep,.side-foot::before{content:"";display:block;height:2px;border-radius:2px;background:linear-gradient(90deg,var(--lime) 0,var(--lime) 28px,var(--line) 28px)}
+.side-sep,.side-foot::before{content:"";display:block;height:2px;border-radius:2px;background:linear-gradient(90deg,var(--lime) 0,var(--lime) 32px,var(--lime-2) 32px,transparent 100%)}
 .side-sep{margin:2px 0 10px}
 .nav{display:flex;flex-direction:column;gap:2px}
 .nav a{display:flex;align-items:center;gap:12px;padding:9px 12px;border-radius:10px;font-size:14.5px;color:var(--ink-2);white-space:nowrap}
