@@ -27,8 +27,9 @@ const catalog = JSON.parse(fs.readFileSync(path.join(PUBLIC, 'catalog.json'), 'u
 const gamesById = new Map(catalog.games.map(g => [g.id, g]));
 
 // ───────── База данных ─────────
-fs.mkdirSync(path.join(ROOT, 'data'), { recursive: true });
-const db = new DatabaseSync(process.env.DB_PATH || path.join(ROOT, 'data', 'vaigame.db'));
+const DB_PATH = process.env.DB_PATH || path.join(ROOT, 'data', 'vaigame.db');
+fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+const db = new DatabaseSync(DB_PATH);
 db.exec(`
   PRAGMA journal_mode = WAL;
   PRAGMA foreign_keys = ON;
