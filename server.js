@@ -1,4 +1,4 @@
-// Gemgrad — сервер магазина. Без зависимостей: Node.js 22.13+ (node:http, node:sqlite, node:crypto).
+// Vaigame — сервер магазина. Без зависимостей: Node.js 22.13+ (node:http, node:sqlite, node:crypto).
 import http from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import crypto from 'node:crypto';
@@ -28,7 +28,7 @@ const gamesById = new Map(catalog.games.map(g => [g.id, g]));
 
 // ───────── База данных ─────────
 fs.mkdirSync(path.join(ROOT, 'data'), { recursive: true });
-const db = new DatabaseSync(process.env.DB_PATH || path.join(ROOT, 'data', 'gemgrad.db'));
+const db = new DatabaseSync(process.env.DB_PATH || path.join(ROOT, 'data', 'vaigame.db'));
 db.exec(`
   PRAGMA journal_mode = WAL;
   PRAGMA foreign_keys = ON;
@@ -297,7 +297,7 @@ const server = http.createServer(async (req, res) => {
     if (!route) throw httpError(404, 'Нет такого метода API.');
     // Защита от CSRF: браузер не отправит этот заголовок с чужого сайта без CORS, а CORS мы не разрешаем.
     // Вебхук ЮKassa приходит без заголовка, но его данные перепроверяются через API.
-    if (req.method === 'POST' && url.pathname !== '/api/payments/yookassa' && req.headers['x-gemgrad'] !== '1') throw httpError(403, 'Запрос отклонён.');
+    if (req.method === 'POST' && url.pathname !== '/api/payments/yookassa' && req.headers['x-vaigame'] !== '1') throw httpError(403, 'Запрос отклонён.');
     const body = req.method === 'POST' ? await readJson(req) : {};
     const data = await route.handler({ req, res, body, params: route.params, user: currentUser(req) });
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -310,7 +310,7 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, () => console.log(`Gemgrad: ${PUBLIC_URL} (порт ${PORT}, оплата: ${PAYMENT_MODE})`));
+server.listen(PORT, () => console.log(`Vaigame: ${PUBLIC_URL} (порт ${PORT}, оплата: ${PAYMENT_MODE})`));
 
 function loadEnv(file) {
   if (!fs.existsSync(file)) return;

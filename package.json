@@ -1,8 +1,8 @@
 {
-  "name": "gemgrad",
+  "name": "vaigame",
   "version": "1.0.0",
   "private": true,
-  "description": "Gemgrad — магазин доната в игры",
+  "description": "Vaigame — магазин доната в игры",
   "type": "module",
   "engines": {
     "node": ">=22.13"
