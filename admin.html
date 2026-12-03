@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Админка — Vaigame</title>
+<link rel="icon" href="favicon.ico" sizes="48x48"><link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Unbounded:wght@600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css?v=1796320186">
+<link rel="stylesheet" href="admin.css?v=1796320186">
+<script src="theme.js?v=1796320186"></script>
+</head>
+<body class="adm">
+<header class="adm-top">
+  <a class="brand" href="./"><img src="assets/icon.svg" alt=""><span class="stk" aria-label="Vaigame"><b>VAI</b><b>GAME</b></span></a>
+  <span class="adm-badge">Админка</span>
+  <span class="adm-demo" id="demoNote" hidden>Демо: данные из этого браузера</span>
+  <div class="adm-sp"></div>
+  <span class="adm-me" id="me"></span>
+  <a class="adm-btn" href="./">На сайт</a>
+</header>
+
+<main class="adm-main" id="app" hidden>
+  <section class="adm-stats" id="stats"></section>
+
+  <div class="adm-bar">
+    <div class="adm-tabs" role="tablist">
+      <button type="button" class="on" data-tab="orders">Заказы</button>
+      <button type="button" data-tab="users">Пользователи</button>
+    </div>
+    <div class="adm-filters">
+      <select id="statusFilter" aria-label="Статус">
+        <option value="">Все статусы</option>
+      </select>
+      <input id="search" type="search" placeholder="Поиск: номер, аккаунт, email, ник" aria-label="Поиск">
+    </div>
+  </div>
+
+  <div class="adm-table" id="table"></div>
+</main>
+
+<div class="adm-deny" id="deny" hidden>
+  <h1>Нет доступа</h1>
+  <p id="denyText">Войдите на сайт под аккаунтом администратора.</p>
+  <a class="cta" href="./">На главную</a>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<script src="api.js?v=1796320186"></script>
+<script src="admin.js?v=1796320186"></script>
+</body>
+</html>

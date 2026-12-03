@@ -1,0 +1,53 @@
+/* Админка Vaigame — использует токены из styles.css */
+body.adm{min-height:100vh}
+.adm-top{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:14px;padding:14px max(20px,env(safe-area-inset-right));background:var(--top);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.adm-badge{font:700 12px var(--display);letter-spacing:.02em;text-transform:uppercase;background:var(--lime);color:var(--lime-ink);padding:5px 10px;border-radius:99px}
+.adm-demo{font-size:13px;color:var(--muted)}
+.adm-sp{flex:1}
+.adm-me{font-weight:600;font-size:14px;color:var(--ink-2)}
+.adm-btn{padding:9px 14px;border-radius:12px;background:var(--chip);font-weight:600;font-size:14px}
+.adm-btn:hover{background:var(--chip-hover)}
+.adm-main{max-width:1320px;margin:0 auto;padding:24px 20px 80px}
+
+.adm-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.kpi{background:var(--surface);border:1px solid var(--line);border-radius:22px;padding:18px 20px;min-width:0}
+.kpi small{display:block;color:var(--muted);font-weight:600;font-size:13px}
+.kpi b{display:block;font:800 30px/1.15 var(--display);letter-spacing:-.03em;margin-top:6px}
+.kpi span{display:block;color:var(--muted);font-size:13px;margin-top:4px}
+.kpi-top ul{list-style:none;margin-top:8px;display:grid;gap:5px;font-size:13.5px}
+.kpi-top li{display:flex;justify-content:space-between;gap:10px}
+.kpi-top li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mut{color:var(--muted)}
+
+.adm-bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin:26px 0 12px}
+.adm-tabs{display:flex;gap:4px;background:var(--chip);padding:4px;border-radius:14px}
+.adm-tabs button{padding:8px 16px;border-radius:10px;font-weight:600;font-size:14px;color:var(--muted)}
+.adm-tabs button.on{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.adm-filters{display:flex;gap:8px;flex:1;justify-content:flex-end;min-width:260px}
+.adm-filters select,.adm-filters input{height:40px;border-radius:12px;border:1px solid var(--line);background:var(--surface);padding:0 12px;font-size:14px}
+.adm-filters input{flex:1;max-width:360px;min-width:0}
+
+.adm-table{background:var(--surface);border:1px solid var(--line);border-radius:22px;overflow-x:auto}
+.adm-table table{width:100%;border-collapse:collapse;font-size:14px}
+.adm-table th{text-align:left;font-size:12px;font-weight:600;color:var(--muted);padding:12px 14px;border-bottom:1px solid var(--line);white-space:nowrap}
+.adm-table td{padding:11px 14px;border-bottom:1px solid var(--line);vertical-align:middle}
+.adm-table tr:last-child td{border-bottom:0}
+.adm-table td small{display:block;color:var(--muted);font-size:12px}
+.adm-table .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;white-space:nowrap}
+.adm-table .num{text-align:right;white-space:nowrap;font-weight:600}
+.gm{display:flex;align-items:center;gap:10px;min-width:200px}
+.gm img{width:30px;height:30px;border-radius:8px;flex:none}
+.empty{padding:28px;text-align:center;color:var(--muted)}
+.adm-pill{display:inline-block;font-size:11.5px;font-weight:600;background:var(--chip);padding:2px 8px;border-radius:99px;white-space:nowrap}
+
+.stsel{height:32px;border-radius:10px;border:1px solid var(--line);padding:0 8px;font-weight:600;font-size:13px;background:var(--surface)}
+.stsel.s-pending{color:var(--warn)}.stsel.s-paid,.stsel.s-processing{color:var(--lime-2)}
+.stsel.s-done{color:var(--ok)}.stsel.s-canceled,.stsel.s-refunded{color:var(--danger)}
+
+.adm-deny{max-width:460px;margin:12vh auto;padding:0 20px;text-align:center}
+.adm-deny h1{font:800 34px var(--display);letter-spacing:-.03em}
+.adm-deny p{color:var(--muted);margin:12px 0 22px;line-height:1.5}
+
+@media (max-width:900px){.adm-stats{grid-template-columns:1fr 1fr}.adm-me{display:none}}
+@media (max-width:480px){.adm-stats{grid-template-columns:1fr}.adm-filters{min-width:100%}.adm-demo{display:none}}
+.kpi-top li b{display:inline;font-size:13.5px;line-height:1.4;font-family:inherit;font-weight:700;letter-spacing:0;margin:0}

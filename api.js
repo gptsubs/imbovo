@@ -31,15 +31,56 @@ window.API = (function () {
   const save = s => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) {} };
   const fail = m => { throw new Error(m); };
   const hash = async t => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('vaigame:' + t)))).map(b => b.toString(16).padStart(2, '0')).join('');
-  const pub = u => u && { id: u.id, email: u.email, name: u.name };
+  // В демо каждый вошедший — администратор, чтобы можно было посмотреть админку.
+  const pub = u => u && { id: u.id, email: u.email || null, name: u.name, isAdmin: true };
   let catalog = null;
   const getCatalog = async () => catalog || (catalog = await (await fetch('catalog.json')).json());
 
   async function mock(method, path, body) {
     const s = load();
     const me = s.users.find(u => u.id === s.me);
-    const key = method + ' ' + path.replace(/^orders\/[^/]+\/pay$/, 'orders/:id/pay');
+    const key = method + ' ' + path.split('?')[0].replace(/^orders\/[^/]+\/pay$/, 'orders/:id/pay')
+      .replace(/^admin\/orders\/[^/]+\/status$/, 'admin/orders/:id/status').replace(/^auth\/(google|discord|steam|telegram)\/demo$/, 'auth/:provider/demo');
+    const qs = new URLSearchParams(path.split('?')[1] || '');
     switch (key) {
+      case 'GET auth/providers': return { google: true, discord: true, steam: true, telegram: true };
+      case 'POST auth/:provider/demo': {
+        // Имитация быстрого входа: настоящий вход заработает на сервере с ключами провайдеров.
+        const prov = path.split('/')[1];
+        const names = { google: 'Игрок Google', discord: 'Игрок Discord', steam: 'Steam-игрок', telegram: 'Игрок Telegram' };
+        let u = s.users.find(x => x.provider === prov);
+        if (!u) { u = { id: Date.now(), email: prov === 'google' ? 'player@gmail.com' : null, name: names[prov], provider: prov, createdAt: new Date().toISOString() }; s.users.push(u); }
+        s.me = u.id; save(s); return { user: pub(u) };
+      }
+      case 'GET admin/stats': {
+        const ok = o => ['paid', 'processing', 'done'].includes(tick(o, s).status);
+        const today = o => new Date(o.createdAt).toDateString() === new Date().toDateString();
+        const byStatus = {}; s.orders.forEach(o => (byStatus[o.status] = (byStatus[o.status] || 0) + 1));
+        const games = {}; s.orders.filter(ok).forEach(o => { const g = games[o.gameId] || (games[o.gameId] = { gameId: o.gameId, n: 0, s: 0 }); g.n++; g.s += o.amount; });
+        return { users: s.users.length, usersToday: s.users.filter(u => !u.createdAt || today(u)).length, orders: s.orders.length,
+          ordersToday: s.orders.filter(today).length, revenue: s.orders.filter(ok).reduce((a, o) => a + o.amount, 0),
+          revenueToday: s.orders.filter(o => ok(o) && today(o)).reduce((a, o) => a + o.amount, 0), byStatus,
+          topGames: Object.values(games).sort((a, b) => b.s - a.s).slice(0, 5) };
+      }
+      case 'GET admin/orders': {
+        const st = qs.get('status') || '', q = (qs.get('q') || '').toLowerCase();
+        return { orders: s.orders.map(o => tick(o, s)).filter(o => !st || o.status === st).map(o => {
+          const u = s.users.find(x => x.id === o.userId) || {};
+          return { ...o, userId: u.id, userName: u.name, userEmail: u.email || null };
+        }).filter(o => !q || [o.id, o.account, o.title, o.userName, o.userEmail].join(' ').toLowerCase().includes(q)).reverse() };
+      }
+      case 'POST admin/orders/:id/status': {
+        const o = s.orders.find(x => x.id === path.split('/')[2]) || fail('Заказ не найден.');
+        o.status = body.status; o.paidAt = 0; save(s); return { ok: true };
+      }
+      case 'GET admin/users': {
+        const q = (qs.get('q') || '').toLowerCase();
+        return { users: s.users.filter(u => !q || [u.name, u.email].join(' ').toLowerCase().includes(q)).map(u => {
+          const mine = s.orders.filter(o => o.userId === u.id);
+          return { ...pub(u), createdAt: u.createdAt || null, providers: u.provider ? [u.provider] : [], orders: mine.length,
+            spent: mine.filter(o => ['paid', 'processing', 'done'].includes(o.status)).reduce((a, o) => a + o.amount, 0) };
+        }).reverse() };
+      }
       case 'GET me': return { user: pub(me) };
       case 'POST auth/register': {
         const email = String(body.email || '').trim().toLowerCase();
@@ -76,7 +117,7 @@ window.API = (function () {
           const p = g.packages.find(x => x.id === body.packageId) || fail('Выберите пакет.');
           title = `${g.name}: ${p.title}`; amount = p.price;
         }
-        const o = { id: 'IM-' + Math.random().toString(16).slice(2, 10).toUpperCase(), userId: me.id, gameId: g.id, title, account, amount, status: 'pending', createdAt: new Date().toISOString() };
+        const o = { id: 'VG-' + Math.random().toString(16).slice(2, 10).toUpperCase(), userId: me.id, gameId: g.id, title, account, amount, status: 'pending', createdAt: new Date().toISOString() };
         s.orders.push(o); save(s); return { order: o };
       }
       case 'POST orders/:id/pay': {
@@ -105,5 +146,19 @@ window.API = (function () {
     orders: () => call('GET', 'orders'),
     createOrder: b => call('POST', 'orders', b),
     pay: id => call('POST', `orders/${encodeURIComponent(id)}/pay`, {}),
+    providers: () => call('GET', 'auth/providers'),
+    // Быстрый вход: на сервере — переход к Google/Discord/Steam/Telegram, в демо — имитация.
+    oauth: async provider => {
+      if (await detect()) return mock('POST', `auth/${provider}/demo`, {});
+      location.href = `api/auth/${provider}/start`;
+      return new Promise(() => {});
+    },
+    telegram: data => call('POST', 'auth/telegram', data),
+    admin: {
+      stats: () => call('GET', 'admin/stats'),
+      orders: (status, q) => call('GET', `admin/orders?${new URLSearchParams({ status: status || '', q: q || '' })}`),
+      setStatus: (id, status) => call('POST', `admin/orders/${encodeURIComponent(id)}/status`, { status }),
+      users: q => call('GET', `admin/users?${new URLSearchParams({ q: q || '' })}`),
+    },
   };
 })();

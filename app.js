@@ -129,6 +129,27 @@
     if (byUser) restart();
   }
   function restart() { clearInterval(timer); timer = setInterval(() => go((cur + 1) % slides.length), 6000); }
+  const step = d => go((cur + d + slides.length) % slides.length, true);
+  $('#heroPrev').onclick = e => { e.stopPropagation(); step(-1); };
+  $('#heroNext').onclick = e => { e.stopPropagation(); step(1); };
+  // Листание: тап/клик по баннеру — следующий слайд, свайп или перетаскивание — в сторону жеста, стрелки клавиатуры.
+  const hero = $('#hero');
+  let sx = null, sy = 0, swiped = false;
+  hero.addEventListener('pointerdown', e => { sx = e.clientX; sy = e.clientY; swiped = false; });
+  hero.addEventListener('pointerup', e => {
+    if (sx === null) return;
+    const dx = e.clientX - sx, dy = e.clientY - sy; sx = null;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) { swiped = true; step(dx < 0 ? 1 : -1); }
+  });
+  hero.addEventListener('click', e => {
+    if (swiped) { swiped = false; e.preventDefault(); return; }
+    if (e.target.closest('a, button')) return;
+    step(1);
+  });
+  hero.addEventListener('keydown', e => { if (e.key === 'ArrowRight') step(1); if (e.key === 'ArrowLeft') step(-1); });
+  hero.addEventListener('mouseenter', () => clearInterval(timer));
+  hero.addEventListener('mouseleave', restart);
+  hero.addEventListener('dragstart', e => e.preventDefault());
   go(0); restart();
 
   // ───────── Быстрое пополнение Steam ─────────
@@ -163,7 +184,8 @@
   function renderUser() {
     $('#meAva').textContent = user ? user.name[0].toUpperCase() : '?';
     $('#meName').textContent = user ? user.name : 'Гость';
-    $('#meSub').textContent = user ? user.email : 'Войти или создать аккаунт';
+    $('#meSub').textContent = user ? (user.email || 'Аккаунт Vaigame') : 'Войти или создать аккаунт';
+    $('#adminLink').hidden = !(user && user.isAdmin);
   }
   const openAccount = () => (user ? (location.hash = '#/account') : openAuth());
   $('#meBtn').onclick = openAccount;
@@ -189,6 +211,58 @@
     $('#authPass').autocomplete = reg ? 'new-password' : 'current-password';
   }
   $$('.tabs button').forEach(b => (b.onclick = () => setMode(b.dataset.mode)));
+
+  // ───────── Быстрый вход: Telegram, Google, Steam, Discord ─────────
+  const PROVIDER_NAMES = { google: 'Google', discord: 'Discord', steam: 'Steam', telegram: 'Telegram' };
+  API.providers().then(p => {
+    let any = false;
+    $$('.soc').forEach(b => { b.hidden = !p[b.dataset.provider]; any = any || !b.hidden; });
+    $('#socNote').hidden = $('#socOr').hidden = !any;
+  }).catch(() => {});
+  function signedIn(u, how) {
+    user = u;
+    if (!store.get('vaigame-cookies', null)) setConsent('necessary');
+    $('#authModal').hidden = true;
+    renderUser();
+    toast(`Вы вошли${how ? ' через ' + how : ''}. Привет, ${user.name}!`);
+    if (afterAuth) { const f = afterAuth; afterAuth = null; f(); } else route();
+  }
+  $$('.soc').forEach(b => (b.onclick = async () => {
+    const err = $('#authErr'); err.hidden = true;
+    $$('.soc').forEach(x => (x.disabled = true));
+    if (afterAuth) store.set('vaigame-after-auth', location.hash);
+    try { const r = await API.oauth(b.dataset.provider); if (r && r.user) signedIn(r.user, PROVIDER_NAMES[b.dataset.provider]); }
+    catch (ex) { err.textContent = ex.message; err.hidden = false; }
+    $$('.soc').forEach(x => (x.disabled = false));
+  }));
+  // Возврат с сайта провайдера: #/auth-ok, #/auth-error?причина или #tgAuthResult=… от Telegram.
+  async function handleAuthReturn() {
+    const h = location.hash;
+    if (h.startsWith('#tgAuthResult=')) {
+      history.replaceState(null, '', location.pathname + location.search + '#/');
+      try {
+        const b64 = h.slice('#tgAuthResult='.length).replace(/-/g, '+').replace(/_/g, '/');
+        const data = JSON.parse(decodeURIComponent(escape(atob(b64))));
+        signedIn((await API.telegram(data)).user, 'Telegram');
+      } catch (ex) { toast(ex.message || 'Не удалось войти через Telegram'); }
+      return true;
+    }
+    if (h.startsWith('#/auth-ok')) {
+      const back = store.get('vaigame-after-auth', null); store.set('vaigame-after-auth', null);
+      history.replaceState(null, '', location.pathname + location.search + (back || '#/'));
+      try { user = (await API.me()).user; } catch (e) {}
+      if (user) { if (!store.get('vaigame-cookies', null)) setConsent('necessary'); renderUser(); toast(`Вы вошли. Привет, ${user.name}!`); }
+      route();
+      return true;
+    }
+    if (h.startsWith('#/auth-error')) {
+      const why = decodeURIComponent(h.split('?')[1] || '') || 'Не удалось войти';
+      history.replaceState(null, '', location.pathname + location.search + '#/');
+      route(); toast(why); openAuth(why);
+      return true;
+    }
+    return false;
+  }
   $$('.modal').forEach(m => m.addEventListener('click', e => {
     if (e.target === m || e.target.closest('[data-close]')) m.hidden = true;
   }));
@@ -390,5 +464,5 @@
 
   try { user = (await API.me()).user; } catch (e) {}
   renderUser();
-  route();
+  if (!(await handleAuthReturn())) route();
 })();
