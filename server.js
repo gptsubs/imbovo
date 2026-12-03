@@ -34,12 +34,21 @@ db.exec(`
   PRAGMA foreign_keys = ON;
   CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY,
-    email TEXT NOT NULL UNIQUE,
+    email TEXT UNIQUE,                     -- может отсутствовать у входа через Steam/Telegram
     name TEXT NOT NULL,
-    pass_hash TEXT NOT NULL,
+    pass_hash TEXT,                        -- NULL, если человек входит только через соцсети
     consent_at TEXT NOT NULL,
+    is_admin INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
+  CREATE TABLE IF NOT EXISTS identities (  -- привязанные способы входа: google, discord, steam, telegram
+    provider TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (provider, subject)
+  );
+  CREATE INDEX IF NOT EXISTS identities_user ON identities(user_id);
   CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -59,7 +68,9 @@ db.exec(`
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
   CREATE INDEX IF NOT EXISTS orders_user ON orders(user_id, created_at);
+  CREATE INDEX IF NOT EXISTS orders_status ON orders(status, created_at);
 `);
+migrate();
 db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(Date.now());
 
 // ───────── Пароли и сессии ─────────
@@ -84,13 +95,20 @@ function createSession(res, userId) {
 function currentUser(req) {
   const token = parseCookies(req).sid;
   if (!token) return null;
-  return db.prepare(`SELECT u.id, u.email, u.name FROM sessions s JOIN users u ON u.id = s.user_id
-                     WHERE s.token_hash = ? AND s.expires_at > ?`).get(sha(token), Date.now()) || null;
+  const u = db.prepare(`SELECT u.id, u.email, u.name, u.is_admin FROM sessions s JOIN users u ON u.id = s.user_id
+                     WHERE s.token_hash = ? AND s.expires_at > ?`).get(sha(token), Date.now());
+  return u ? publicUser(u) : null;
 }
-function setCookie(res, name, value, maxAge) {
-  const parts = [`${name}=${value}`, 'Path=/', 'HttpOnly', 'SameSite=Lax', `Max-Age=${maxAge}`];
+const ADMIN_EMAILS = (process.env.ADMIN_EMAILS || '').toLowerCase().split(',').map(s => s.trim()).filter(Boolean);
+const publicUser = u => ({
+  id: u.id, email: u.email || null, name: u.name,
+  isAdmin: !!u.is_admin || (!!u.email && ADMIN_EMAILS.includes(u.email.toLowerCase())),
+});
+function setCookie(res, name, value, maxAge, cookiePath = '/') {
+  const parts = [`${name}=${value}`, `Path=${cookiePath}`, 'HttpOnly', 'SameSite=Lax', `Max-Age=${maxAge}`];
   if (COOKIE_SECURE) parts.push('Secure');
-  res.setHeader('Set-Cookie', parts.join('; '));
+  const prev = res.getHeader('Set-Cookie');
+  res.setHeader('Set-Cookie', [...(Array.isArray(prev) ? prev : prev ? [prev] : []), parts.join('; ')]);
 }
 function parseCookies(req) {
   return Object.fromEntries((req.headers.cookie || '').split(';').map(c => c.trim().split('=')).filter(p => p[0]).map(([k, ...v]) => [k, v.join('=')]));
@@ -138,9 +156,207 @@ async function yookassa(method, urlPath, body) {
   return data;
 }
 
+// ───────── Быстрый вход: Google, Discord, Steam, Telegram ─────────
+// Ключи берутся из .env. Провайдер без ключей просто не показывается на сайте.
+const OAUTH = {
+  google: {
+    id: process.env.GOOGLE_CLIENT_ID, secret: process.env.GOOGLE_CLIENT_SECRET,
+    authUrl: 'https://accounts.google.com/o/oauth2/v2/auth', tokenUrl: 'https://oauth2.googleapis.com/token',
+    scope: 'openid email profile', userUrl: 'https://openidconnect.googleapis.com/v1/userinfo',
+    map: j => ({ subject: j.sub, email: j.email_verified ? j.email : null, name: j.name || j.given_name }),
+  },
+  discord: {
+    id: process.env.DISCORD_CLIENT_ID, secret: process.env.DISCORD_CLIENT_SECRET,
+    authUrl: 'https://discord.com/oauth2/authorize', tokenUrl: 'https://discord.com/api/oauth2/token',
+    scope: 'identify email', userUrl: 'https://discord.com/api/users/@me',
+    map: j => ({ subject: j.id, email: j.verified ? j.email : null, name: j.global_name || j.username }),
+  },
+};
+const TG_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
+const STEAM_KEY = process.env.STEAM_API_KEY || '';
+const STEAM_ON = process.env.STEAM_LOGIN !== 'off';
+const callbackUrl = provider => `${PUBLIC_URL}/api/auth/${provider}/callback`;
+const authDone = (ok, reason) => ({ redirect: `${PUBLIC_URL}/#/${ok ? 'auth-ok' : 'auth-error' + (reason ? '?' + encodeURIComponent(reason) : '')}` });
+
+function newState(res) {
+  const state = crypto.randomBytes(18).toString('base64url');
+  setCookie(res, 'oauth_state', state, 600, '/api/auth');
+  return state;
+}
+function checkState(req, res, state) {
+  const saved = parseCookies(req).oauth_state;
+  setCookie(res, 'oauth_state', '', 0, '/api/auth');
+  return !!saved && !!state && saved.length === state.length && crypto.timingSafeEqual(Buffer.from(saved), Buffer.from(state));
+}
+
+// Находит пользователя по привязанному входу; если его нет — привязывает к аккаунту с тем же
+// подтверждённым email или создаёт новый. Нажимая кнопку входа, человек соглашается с офертой и политикой
+// (об этом сказано прямо под кнопками), поэтому согласие фиксируется временем создания.
+function signInWith(res, provider, { subject, email, name }) {
+  subject = String(subject);
+  let userId = db.prepare('SELECT user_id FROM identities WHERE provider = ? AND subject = ?').get(provider, subject)?.user_id;
+  if (!userId) {
+    email = email ? String(email).trim().toLowerCase() : null;
+    userId = email && db.prepare('SELECT id FROM users WHERE email = ?').get(email)?.id;
+    if (!userId) {
+      const fallback = { google: 'Игрок', discord: 'Игрок', steam: 'Steam-игрок', telegram: 'Игрок' }[provider];
+      userId = Number(db.prepare(`INSERT INTO users (email, name, consent_at) VALUES (?, ?, datetime('now'))`)
+        .run(email, String(name || fallback).trim().slice(0, 40) || fallback).lastInsertRowid);
+    }
+    db.prepare('INSERT INTO identities (provider, subject, user_id) VALUES (?, ?, ?)').run(provider, subject, userId);
+  }
+  createSession(res, userId);
+  return publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(userId));
+}
+
+async function oauthCallback(provider, req, res, url) {
+  const cfg = OAUTH[provider];
+  if (!checkState(req, res, url.searchParams.get('state'))) return authDone(false, 'Сессия входа устарела, попробуйте ещё раз');
+  const code = url.searchParams.get('code');
+  if (!code) return authDone(false, 'Вход отменён');
+  const tr = await fetch(cfg.tokenUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+    body: new URLSearchParams({ client_id: cfg.id, client_secret: cfg.secret, code, grant_type: 'authorization_code', redirect_uri: callbackUrl(provider) }),
+  });
+  const tok = await tr.json();
+  if (!tr.ok || !tok.access_token) { console.error(provider, 'token', tok); return authDone(false, 'Не удалось войти'); }
+  const ur = await fetch(cfg.userUrl, { headers: { Authorization: `Bearer ${tok.access_token}` } });
+  const info = await ur.json();
+  if (!ur.ok) { console.error(provider, 'user', info); return authDone(false, 'Не удалось получить профиль'); }
+  signInWith(res, provider, cfg.map(info));
+  return authDone(true);
+}
+
+// Steam: OpenID 2.0. Ответ перепроверяется запросом check_authentication к самому Steam.
+const STEAM_OPENID = 'https://steamcommunity.com/openid/login';
+async function steamCallback(req, res, url) {
+  const p = url.searchParams;
+  if (!checkState(req, res, p.get('state'))) return authDone(false, 'Сессия входа устарела, попробуйте ещё раз');
+  if (p.get('openid.mode') !== 'id_res' || !String(p.get('openid.return_to') || '').startsWith(callbackUrl('steam'))) return authDone(false, 'Вход отменён');
+  const check = new URLSearchParams();
+  for (const [k, v] of p) if (k.startsWith('openid.')) check.set(k, v);
+  check.set('openid.mode', 'check_authentication');
+  const r = await fetch(STEAM_OPENID, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: check });
+  const text = await r.text();
+  const steamId = String(p.get('openid.claimed_id') || '').match(/^https:\/\/steamcommunity\.com\/openid\/id\/(\d{17})$/)?.[1];
+  if (!/is_valid\s*:\s*true/.test(text) || !steamId) return authDone(false, 'Steam не подтвердил вход');
+  let name = null;
+  if (STEAM_KEY) {
+    try {
+      const j = await (await fetch(`https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/?key=${STEAM_KEY}&steamids=${steamId}`)).json();
+      name = j?.response?.players?.[0]?.personaname || null;
+    } catch {}
+  }
+  signInWith(res, 'steam', { subject: steamId, email: null, name });
+  return authDone(true);
+}
+
+// Telegram: данные приходят от oauth.telegram.org в адресе страницы, подпись проверяется токеном бота.
+function verifyTelegram(data) {
+  if (!TG_TOKEN || !data || typeof data !== 'object' || !data.hash) return null;
+  const check = Object.keys(data).filter(k => k !== 'hash' && data[k] != null).sort().map(k => `${k}=${data[k]}`).join('\n');
+  const secret = crypto.createHash('sha256').update(TG_TOKEN).digest();
+  const hmac = crypto.createHmac('sha256', secret).update(check).digest('hex');
+  if (hmac.length !== String(data.hash).length || !crypto.timingSafeEqual(Buffer.from(hmac), Buffer.from(String(data.hash)))) return null;
+  if (Date.now() / 1000 - Number(data.auth_date) > 86400) return null;
+  return data;
+}
+
 // ───────── API ─────────
+const ORDER_STATUSES = ['pending', 'paid', 'processing', 'done', 'canceled', 'refunded'];
 const routes = {
   'GET /api/health': () => ({ ok: true, paymentMode: PAYMENT_MODE }),
+
+  // ───── Быстрый вход ─────
+  'GET /api/auth/providers': () => ({
+    google: !!(OAUTH.google.id && OAUTH.google.secret), discord: !!(OAUTH.discord.id && OAUTH.discord.secret),
+    steam: STEAM_ON, telegram: !!TG_TOKEN,
+  }),
+
+  'GET /api/auth/:provider/start': ({ res, params }) => {
+    const pr = params.provider;
+    if (OAUTH[pr]?.id) {
+      const q = new URLSearchParams({ client_id: OAUTH[pr].id, redirect_uri: callbackUrl(pr), response_type: 'code', scope: OAUTH[pr].scope, state: newState(res), prompt: pr === 'google' ? 'select_account' : 'none' });
+      return { redirect: `${OAUTH[pr].authUrl}?${q}` };
+    }
+    if (pr === 'steam' && STEAM_ON) {
+      const q = new URLSearchParams({
+        'openid.ns': 'http://specs.openid.net/auth/2.0', 'openid.mode': 'checkid_setup',
+        'openid.return_to': `${callbackUrl('steam')}?state=${newState(res)}`, 'openid.realm': PUBLIC_URL,
+        'openid.identity': 'http://specs.openid.net/auth/2.0/identifier_select', 'openid.claimed_id': 'http://specs.openid.net/auth/2.0/identifier_select',
+      });
+      return { redirect: `${STEAM_OPENID}?${q}` };
+    }
+    if (pr === 'telegram' && TG_TOKEN) {
+      const q = new URLSearchParams({ bot_id: TG_TOKEN.split(':')[0], origin: PUBLIC_URL, request_access: 'write', return_to: `${PUBLIC_URL}/` });
+      return { redirect: `https://oauth.telegram.org/auth?${q}` };
+    }
+    return authDone(false, 'Этот способ входа пока не подключён');
+  },
+
+  'GET /api/auth/:provider/callback': async ({ req, res, params, url }) => {
+    try {
+      if (OAUTH[params.provider]?.id) return await oauthCallback(params.provider, req, res, url);
+      if (params.provider === 'steam' && STEAM_ON) return await steamCallback(req, res, url);
+    } catch (e) { console.error(e); return authDone(false, 'Не удалось войти'); }
+    return authDone(false, 'Этот способ входа пока не подключён');
+  },
+
+  'POST /api/auth/telegram': ({ req, res, body }) => {
+    if (rateLimited(req)) throw httpError(429, 'Слишком много попыток. Подождите минуту.');
+    const d = verifyTelegram(body);
+    if (!d) throw httpError(401, 'Telegram не подтвердил вход. Попробуйте ещё раз.');
+    const name = [d.first_name, d.last_name].filter(Boolean).join(' ') || d.username;
+    return { user: signInWith(res, 'telegram', { subject: d.id, email: null, name }) };
+  },
+
+  // ───── Админка ─────
+  'GET /api/admin/stats': ({ user }) => {
+    requireAdmin(user);
+    const one = sql => db.prepare(sql).get();
+    return {
+      users: one('SELECT COUNT(*) n FROM users').n,
+      usersToday: one(`SELECT COUNT(*) n FROM users WHERE created_at >= date('now')`).n,
+      orders: one('SELECT COUNT(*) n FROM orders').n,
+      ordersToday: one(`SELECT COUNT(*) n FROM orders WHERE created_at >= date('now')`).n,
+      revenue: one(`SELECT COALESCE(SUM(amount),0) s FROM orders WHERE status IN ('paid','processing','done')`).s,
+      revenueToday: one(`SELECT COALESCE(SUM(amount),0) s FROM orders WHERE status IN ('paid','processing','done') AND created_at >= date('now')`).s,
+      byStatus: Object.fromEntries(db.prepare('SELECT status, COUNT(*) n FROM orders GROUP BY status').all().map(r => [r.status, r.n])),
+      topGames: db.prepare(`SELECT game_id gameId, COUNT(*) n, SUM(amount) s FROM orders WHERE status IN ('paid','processing','done') GROUP BY game_id ORDER BY s DESC LIMIT 5`).all(),
+    };
+  },
+
+  'GET /api/admin/orders': ({ user, url }) => {
+    requireAdmin(user);
+    const status = url.searchParams.get('status') || '';
+    const q = `%${(url.searchParams.get('q') || '').trim()}%`;
+    const rows = db.prepare(`SELECT o.*, u.email, u.name FROM orders o JOIN users u ON u.id = o.user_id
+      WHERE (? = '' OR o.status = ?) AND (o.id LIKE ? OR o.account LIKE ? OR o.title LIKE ? OR COALESCE(u.email,'') LIKE ? OR u.name LIKE ?)
+      ORDER BY o.created_at DESC LIMIT 200`).all(status, status, q, q, q, q, q);
+    return { orders: rows.map(o => ({ ...publicOrder(o), userId: o.user_id, userName: o.name, userEmail: o.email, paymentId: o.payment_id, updatedAt: o.updated_at })) };
+  },
+
+  'POST /api/admin/orders/:id/status': ({ user, params, body }) => {
+    requireAdmin(user);
+    if (!ORDER_STATUSES.includes(body.status)) throw httpError(400, 'Неизвестный статус.');
+    if (!db.prepare('SELECT 1 FROM orders WHERE id = ?').get(params.id)) throw httpError(404, 'Заказ не найден.');
+    setStatus(params.id, body.status);
+    return { ok: true };
+  },
+
+  'GET /api/admin/users': ({ user, url }) => {
+    requireAdmin(user);
+    const q = `%${(url.searchParams.get('q') || '').trim()}%`;
+    const rows = db.prepare(`SELECT u.id, u.email, u.name, u.is_admin, u.created_at,
+        (SELECT GROUP_CONCAT(provider) FROM identities i WHERE i.user_id = u.id) providers,
+        (SELECT COUNT(*) FROM orders o WHERE o.user_id = u.id) orders,
+        (SELECT COALESCE(SUM(amount),0) FROM orders o WHERE o.user_id = u.id AND o.status IN ('paid','processing','done')) spent
+      FROM users u WHERE COALESCE(u.email,'') LIKE ? OR u.name LIKE ? OR CAST(u.id AS TEXT) = ?
+      ORDER BY u.created_at DESC LIMIT 200`).all(q, q, (url.searchParams.get('q') || '').trim());
+    return { users: rows.map(u => ({ ...publicUser(u), createdAt: u.created_at, providers: u.providers ? u.providers.split(',') : [], password: undefined, orders: u.orders, spent: u.spent })) };
+  },
+
 
   'GET /api/me': ({ user }) => ({ user }),
 
@@ -157,16 +373,16 @@ const routes = {
     const { lastInsertRowid } = db.prepare('INSERT INTO users (email, name, pass_hash, consent_at) VALUES (?, ?, ?, datetime(\'now\'))')
       .run(email, name, hashPassword(password));
     createSession(res, Number(lastInsertRowid));
-    return { user: { id: Number(lastInsertRowid), email, name } };
+    return { user: publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(Number(lastInsertRowid))) };
   },
 
   'POST /api/auth/login': ({ req, res, body }) => {
     if (rateLimited(req)) throw httpError(429, 'Слишком много попыток. Подождите минуту.');
     const email = String(body.email || '').trim().toLowerCase();
     const u = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
-    if (!u || !checkPassword(String(body.password || ''), u.pass_hash)) throw httpError(401, 'Неверный email или пароль.');
+    if (!u || !u.pass_hash || !checkPassword(String(body.password || ''), u.pass_hash)) throw httpError(401, 'Неверный email или пароль.');
     createSession(res, u.id);
-    return { user: { id: u.id, email: u.email, name: u.name } };
+    return { user: publicUser(u) };
   },
 
   'POST /api/auth/logout': ({ req, res }) => {
@@ -200,7 +416,7 @@ const routes = {
       amount = pkg.price;
       packageId = pkg.id;
     }
-    const id = 'IM-' + crypto.randomBytes(4).toString('hex').toUpperCase();
+    const id = 'VG-' + crypto.randomBytes(4).toString('hex').toUpperCase();
     db.prepare('INSERT INTO orders (id, user_id, game_id, package_id, title, account, amount) VALUES (?, ?, ?, ?, ?, ?, ?)')
       .run(id, user.id, game.id, packageId, title, account, amount);
     return { order: publicOrder(db.prepare('SELECT * FROM orders WHERE id = ?').get(id)) };
@@ -242,6 +458,7 @@ const routes = {
 };
 
 function requireUser(user) { if (!user) throw httpError(401, 'Войдите в аккаунт.'); }
+function requireAdmin(user) { requireUser(user); if (!user.isAdmin) throw httpError(403, 'Нет доступа.'); }
 function httpError(status, message) { return Object.assign(new Error(message), { status }); }
 
 function matchRoute(method, pathname) {
@@ -265,7 +482,7 @@ async function readJson(req) {
 
 // ───────── Статика ─────────
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
-  '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png', '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8' };
+  '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json', '.txt': 'text/plain; charset=utf-8' };
 
 function serveStatic(pathname, res) {
   const file = path.normalize(path.join(PUBLIC, pathname === '/' ? 'index.html' : decodeURIComponent(pathname)));
@@ -299,7 +516,8 @@ const server = http.createServer(async (req, res) => {
     // Вебхук ЮKassa приходит без заголовка, но его данные перепроверяются через API.
     if (req.method === 'POST' && url.pathname !== '/api/payments/yookassa' && req.headers['x-vaigame'] !== '1') throw httpError(403, 'Запрос отклонён.');
     const body = req.method === 'POST' ? await readJson(req) : {};
-    const data = await route.handler({ req, res, body, params: route.params, user: currentUser(req) });
+    const data = await route.handler({ req, res, body, url, params: route.params, user: currentUser(req) });
+    if (data && data.redirect) { res.writeHead(302, { Location: data.redirect, 'Cache-Control': 'no-store' }); return res.end(); }
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify(data));
   } catch (e) {
@@ -310,7 +528,42 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+// Назначить администратора: node server.js make-admin <email | id пользователя>
+if (process.argv[2] === 'make-admin') {
+  const who = String(process.argv[3] || '').trim().toLowerCase();
+  const r = db.prepare('UPDATE users SET is_admin = 1 WHERE lower(email) = ? OR CAST(id AS TEXT) = ?').run(who, who);
+  console.log(r.changes ? `Готово: ${who} теперь администратор.` : `Пользователь «${who}» не найден. Сначала войдите на сайт, потом повторите.`);
+  process.exit(r.changes ? 0 : 1);
+}
+
 server.listen(PORT, () => console.log(`Vaigame: ${PUBLIC_URL} (порт ${PORT}, оплата: ${PAYMENT_MODE})`));
+
+// Миграции базы. Версия хранится в PRAGMA user_version.
+function migrate() {
+  const version = db.prepare('PRAGMA user_version').get().user_version;
+  if (version < 1) {
+    // v1: email и пароль стали необязательными (вход через соцсети), появился флаг администратора.
+    const cols = db.prepare('PRAGMA table_info(users)').all();
+    const old = cols.find(c => c.name === 'pass_hash')?.notnull || !cols.some(c => c.name === 'is_admin');
+    if (old) {
+      db.exec(`
+        PRAGMA foreign_keys = OFF;
+        BEGIN;
+        CREATE TABLE users_v1 (
+          id INTEGER PRIMARY KEY, email TEXT UNIQUE, name TEXT NOT NULL, pass_hash TEXT,
+          consent_at TEXT NOT NULL, is_admin INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL DEFAULT (datetime('now')));
+        INSERT INTO users_v1 (id, email, name, pass_hash, consent_at, created_at)
+          SELECT id, email, name, pass_hash, consent_at, created_at FROM users;
+        DROP TABLE users;
+        ALTER TABLE users_v1 RENAME TO users;
+        COMMIT;
+        PRAGMA foreign_keys = ON;
+      `);
+    }
+    db.exec('PRAGMA user_version = 1');
+  }
+}
 
 function loadEnv(file) {
   if (!fs.existsSync(file)) return;

@@ -21,6 +21,8 @@
 
 - Каталог игр и подписок (`public/catalog.json`), поиск, категории, страница каждой игры с пакетами.
 - Регистрация и вход по email (пароли в scrypt, сессия в HttpOnly-cookie), согласие на обработку данных.
+- Быстрый вход в один клик: Telegram, Google, Steam, Discord. Аккаунты склеиваются по подтверждённому email.
+- Админка `admin.html`: выручка, заказы со сменой статуса, пользователи и способ входа.
 - Заказы и «Мои покупки» со статусами: ждёт оплаты → выдаётся → выполнен.
 - Оплата через ЮKassa (`PAYMENT_MODE=yookassa`) или тестовая кнопка (`PAYMENT_MODE=test`).
 - Светлая и тёмная тема (по системе + переключатель), баннер согласия на cookie, страница документов.
@@ -45,7 +47,26 @@ npm start            # http://localhost:3000
    ```
 5. Направьте A-запись домена на IP сервера.
 
-База лежит в `data/vaigame.db` (SQLite), делайте её резервную копию.
+База лежит в `data/vaigame.db` (SQLite), делайте её резервную копию. Схема обновляется сама при запуске (миграции через `PRAGMA user_version`).
+
+## Быстрый вход и админка
+
+Кнопки входа появляются, только когда заданы ключи в `.env` (см. `.env.example`):
+
+| Способ | Где взять | Что указать у провайдера |
+|---|---|---|
+| Google | console.cloud.google.com → Credentials → OAuth client (Web) | Redirect URI `https://домен/api/auth/google/callback` |
+| Discord | discord.com/developers/applications → OAuth2 | Redirect `https://домен/api/auth/discord/callback` |
+| Telegram | @BotFather → новый бот, токен в `TELEGRAM_BOT_TOKEN` | `/setdomain` → ваш домен |
+| Steam | ключи не нужны (`STEAM_API_KEY` — по желанию, для ника) | — |
+
+Администратор — пользователь из `ADMIN_EMAILS` или назначенный командой:
+
+```bash
+node server.js make-admin you@mail.ru   # или id пользователя
+```
+
+Админка открывается по адресу `https://домен/admin.html` (в меню сайта появляется ссылка «Админка»).
 
 ## Перед тем как принимать деньги
 
