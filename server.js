@@ -536,7 +536,7 @@ if (process.argv[2] === 'make-admin') {
   process.exit(r.changes ? 0 : 1);
 }
 
-server.listen(PORT, () => console.log(`Vaigame: ${PUBLIC_URL} (порт ${PORT}, оплата: ${PAYMENT_MODE})`));
+server.listen(PORT, process.env.HOST || undefined, () => console.log(`Vaigame: ${PUBLIC_URL} (порт ${PORT}, оплата: ${PAYMENT_MODE})`));
 
 // Миграции базы. Версия хранится в PRAGMA user_version.
 function migrate() {
