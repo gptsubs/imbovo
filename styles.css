@@ -64,13 +64,11 @@ svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-widt
 .side-head{display:flex;align-items:center;justify-content:space-between;padding:4px 4px 12px}
 .brand{display:flex;align-items:center;gap:10px;font-family:var(--display);font-weight:700;font-size:19px;letter-spacing:-.02em;white-space:nowrap}
 .brand img{width:34px;height:34px;border-radius:10px}
-/* Надпись-«стопка»: VAI над GAME с фиолетовой чертой слева */
-.brand .stk{display:flex;flex-direction:column;justify-content:center;position:relative;padding-left:13px;font:800 19px/.95 var(--display);letter-spacing:-.03em}
-.brand .stk::before{content:"";position:absolute;left:0;top:1px;bottom:1px;width:4px;border-radius:2px;background:var(--lime)}
+/* Логотип: знак «двойной шеврон» + надпись-«стопка» VAI над GAME */
+.brand .stk{display:flex;flex-direction:column;justify-content:center;position:relative;font:800 19px/.95 var(--display);letter-spacing:-.03em}
 .brand .stk b{display:block;font-weight:800}
 .brand .stk b+b{color:var(--lime-2)}
-.brand:has(.stk) img{display:none}
-body.collapsed .side .brand img{display:block}
+.brand:has(.stk) img{width:38px;height:38px;border-radius:0}
 .f-top .brand .stk{font-size:22px}
 .f-top .brand .stk b+b{color:var(--lime-hi)}
 .icon-btn{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;color:var(--ink-2)}
@@ -369,7 +367,6 @@ footer{margin-top:72px;background:var(--panel);color:var(--panel-ink);border-rad
   body.menu-open .scrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:35}
   body.collapsed .side .lbl,body.collapsed .side-label,body.collapsed .recent,body.collapsed .brand span,body.collapsed .me div{display:revert}
   body.collapsed .brand .stk{display:flex}
-  body.collapsed .side .brand img{display:none}
   .collapse-btn{display:none}
   .mobile-menu{display:grid;place-items:center;flex:none;width:52px;height:52px;border-radius:16px;background:var(--chip)}
   .wrap{padding:16px max(16px,env(safe-area-inset-right,0px)) 0 max(16px,env(safe-area-inset-left,0px))}
