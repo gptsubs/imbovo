@@ -73,9 +73,9 @@ svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-widt
 .f-top .brand .stk b+b{color:var(--lime-hi)}
 .icon-btn{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;color:var(--ink-2)}
 .icon-btn:hover{background:var(--side-hover)}
-.new-btn{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;font-weight:600;font-size:14.5px;margin-bottom:8px;white-space:nowrap}
-.new-btn .plus{width:26px;height:26px;border-radius:50%;background:var(--lime);color:var(--lime-ink);display:grid;place-items:center}
-.new-btn:hover{background:var(--side-hover)}
+/* Фирменный разделитель сайдбара: фиолетовый штрих, переходящий в линию (сверху под логотипом и снизу над поддержкой) */
+.side-sep,.side-foot::before{content:"";display:block;height:2px;border-radius:2px;background:linear-gradient(90deg,var(--lime) 0,var(--lime) 28px,var(--line) 28px)}
+.side-sep{margin:2px 0 10px}
 .nav{display:flex;flex-direction:column;gap:2px}
 .nav a{display:flex;align-items:center;gap:12px;padding:9px 12px;border-radius:10px;font-size:14.5px;color:var(--ink-2);white-space:nowrap}
 .nav a:hover{background:var(--side-hover);color:var(--ink)}
@@ -86,7 +86,8 @@ svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-widt
 .recent a{display:flex;align-items:center;gap:10px;padding:7px 12px;border-radius:10px;font-size:14px;color:var(--ink-2);white-space:nowrap}
 .recent a:hover{background:var(--side-hover)}
 .recent img{width:22px;height:22px;border-radius:7px;flex:none}
-.side-foot{border-top:1px solid var(--line);padding-top:10px;margin-top:8px}
+.side-foot{margin-top:8px}
+.side-foot::before{margin-bottom:10px}
 .me{display:flex;align-items:center;gap:10px;padding:8px;border-radius:12px;width:100%;text-align:left}
 .me:hover{background:var(--side-hover)}
 .ava{width:32px;height:32px;border-radius:50%;background:var(--lime);color:var(--lime-ink);display:grid;place-items:center;font:700 13px var(--display);flex:none}
@@ -96,7 +97,7 @@ svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-widt
 body.collapsed{--side-w:68px}
 body.collapsed .side .lbl,body.collapsed .side-label,body.collapsed .recent,body.collapsed .brand span,body.collapsed .nav .badge,body.collapsed .me div{display:none}
 body.collapsed .side-head{flex-direction:column;gap:8px}
-body.collapsed .nav a,body.collapsed .new-btn{justify-content:center;padding:9px 0}
+body.collapsed .nav a{justify-content:center;padding:9px 0}
 body.collapsed .me{justify-content:center}
 
 /* ───────── Основная колонка ───────── */
@@ -137,8 +138,8 @@ body.collapsed .me{justify-content:center}
 /* ───────── Баннер ───────── */
 .hero{position:relative;margin-top:22px;border-radius:var(--radius);background:var(--panel);color:var(--panel-ink);overflow:hidden;min-height:360px;isolation:isolate;border:1px solid var(--panel-line)}
 .hero::after{content:"";position:absolute;inset:0;z-index:-1;opacity:.18;pointer-events:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
-.slide{position:absolute;inset:0;display:grid;grid-template-columns:1.1fr .9fr;align-items:center;padding:56px 56px 64px;opacity:0;transform:translateY(12px);transition:opacity .6s,transform .6s;pointer-events:none}
-.slide.on{opacity:1;transform:none;pointer-events:auto}
+.slide{position:absolute;inset:0;display:grid;grid-template-columns:1.1fr .9fr;align-items:center;padding:56px 56px 64px;opacity:0;transform:translateY(12px);transition:opacity .25s,transform .25s;pointer-events:none}
+.slide.on{opacity:1;transform:none;pointer-events:auto;transition:opacity .45s .25s,transform .45s .25s}
 .slide>div:first-child{position:relative;z-index:2}
 .slide h1,.slide h2{font-family:var(--display);font-weight:800;font-size:clamp(30px,3.6vw,52px);line-height:1.02;letter-spacing:-.035em;text-transform:uppercase;text-wrap:balance}
 .slide em{font-style:normal;color:var(--lime-hi)}
