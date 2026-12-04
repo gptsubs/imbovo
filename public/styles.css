@@ -50,8 +50,9 @@
   color-scheme:dark;
 }
 *{box-sizing:border-box;margin:0;padding:0}
-html{scroll-behavior:smooth}
-body{font-family:var(--body);background:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased;overflow-x:hidden;transition:background .2s,color .2s}
+html{scroll-behavior:smooth;background:var(--bg)}
+body{font-family:var(--body);background:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased;overflow-x:hidden}
+:root.theme-switching,:root.theme-switching *,:root.theme-switching *::before,:root.theme-switching *::after{transition:none!important}
 a{color:inherit;text-decoration:none}
 button,input{font:inherit;color:inherit}
 button{border:0;background:none;cursor:pointer}
@@ -75,9 +76,9 @@ svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-widt
 .or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
 
 /* ───────── Сайдбар (как у Claude) ───────── */
-.side{position:fixed;inset:0 auto 0 0;width:var(--side-w);background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:12px;z-index:40;transition:width .25s ease,transform .25s ease}
-.side-head{display:flex;align-items:center;justify-content:space-between;padding:4px 4px 12px}
-.brand{display:flex;align-items:center;gap:10px;font-family:var(--display);font-weight:700;font-size:19px;letter-spacing:-.02em;white-space:nowrap}
+.side{position:fixed;inset:0 auto 0 0;width:var(--side-w);background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:12px;z-index:40;overflow:hidden;transition:width .25s ease,transform .25s ease}
+.side-head{display:flex;align-items:center;justify-content:space-between;padding:4px 4px 12px;flex:none;overflow:hidden}
+.brand{display:flex;align-items:center;gap:10px;font-family:var(--display);font-weight:700;font-size:19px;letter-spacing:-.02em;white-space:nowrap;flex:none}
 .brand img{width:34px;height:34px;border-radius:10px}
 /* Логотип: знак «двойной шеврон» + надпись-«стопка» VAI над GAME */
 .brand .stk{display:flex;flex-direction:column;justify-content:center;position:relative;font:800 19px/.95 var(--display);letter-spacing:-.03em}
@@ -86,34 +87,36 @@ svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-widt
 .brand:has(.stk) img{width:38px;height:38px;border-radius:0}
 .f-top .brand .stk{font-size:22px}
 .f-top .brand .stk b+b{color:var(--lime-hi)}
-.icon-btn{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;color:var(--ink-2)}
+.icon-btn{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;color:var(--ink-2);flex:none}
 .icon-btn:hover{background:var(--side-hover)}
 /* Фирменный разделитель сайдбара: фиолетовый штрих, переходящий в линию (сверху под логотипом и снизу над поддержкой) */
 .side-sep,.side-foot::before{content:"";display:block;height:2px;border-radius:2px;background:linear-gradient(90deg,#3b1fb8 0%,#7b3cff 35%,#b79bff 70%,rgba(183,155,255,0) 100%)}
 .side-sep{margin:2px 0 10px;flex:none}
 .nav{display:flex;flex-direction:column;gap:2px}
-.nav a{display:flex;align-items:center;gap:12px;padding:9px 12px;border-radius:10px;font-size:14.5px;color:var(--ink-2);white-space:nowrap}
+.nav a{display:flex;align-items:center;gap:12px;padding:9px 12px;min-height:38px;border-radius:10px;font-size:14.5px;line-height:20px;color:var(--ink-2);white-space:nowrap;overflow:hidden;flex:none}
 .nav a:hover{background:var(--side-hover);color:var(--ink)}
 .nav a.active{background:var(--surface);color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.06),0 0 0 1px var(--line)}
-.nav a .badge{margin-left:auto;font-size:11px;font-weight:700;background:var(--lime);color:var(--lime-ink);padding:2px 7px;border-radius:99px}
-.side-label{font-size:12px;color:var(--muted);padding:18px 12px 6px;white-space:nowrap}
-.recent{display:flex;flex-direction:column;gap:1px;overflow:auto;flex:1;min-height:0}
-.recent a{display:flex;align-items:center;gap:10px;padding:7px 12px;border-radius:10px;font-size:14px;color:var(--ink-2);white-space:nowrap}
+.nav a .lbl{overflow:hidden;text-overflow:ellipsis}
+.nav a .badge{margin-left:auto;font-size:11px;font-weight:700;background:var(--lime);color:var(--lime-ink);padding:2px 7px;border-radius:99px;flex:none}
+.side-label{font-size:12px;color:var(--muted);padding:18px 12px 6px;white-space:nowrap;overflow:hidden;flex:none}
+.recent{display:flex;flex-direction:column;gap:1px;overflow-y:auto;overflow-x:hidden;flex:1;min-height:0}
+.recent a{display:flex;align-items:center;gap:10px;padding:7px 12px;border-radius:10px;font-size:14px;color:var(--ink-2);white-space:nowrap;overflow:hidden;flex:none}
 .recent a:hover{background:var(--side-hover)}
+.recent a .lbl{overflow:hidden;text-overflow:ellipsis}
 .recent img{width:22px;height:22px;border-radius:7px;flex:none}
-.side-foot{margin-top:8px}
+.side-foot{margin-top:auto;padding-top:8px;flex:none;overflow:hidden}
 .side-foot::before{margin-bottom:10px}
-.me{display:flex;align-items:center;gap:10px;padding:8px;border-radius:12px;width:100%;text-align:left}
+.me{display:flex;align-items:center;gap:10px;padding:8px 6px;border-radius:12px;width:100%;text-align:left;overflow:hidden;white-space:nowrap}
 .me:hover{background:var(--side-hover)}
 .ava{width:32px;height:32px;border-radius:50%;background:var(--lime);color:var(--lime-ink);display:grid;place-items:center;font:700 13px var(--display);flex:none}
-.me b{display:block;font-size:14px;font-weight:600;max-width:140px;overflow:hidden;text-overflow:ellipsis}
-.me small{font-size:12px;color:var(--muted)}
+.me>div{min-width:0;flex:1;overflow:hidden}
+.me b,.me small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.me b{font-size:14px;line-height:18px;font-weight:600}
+.me small{font-size:12px;line-height:14px;color:var(--muted)}
 
 body.collapsed{--side-w:68px}
-body.collapsed .side .lbl,body.collapsed .side-label,body.collapsed .recent,body.collapsed .brand span,body.collapsed .nav .badge,body.collapsed .me div{display:none}
-body.collapsed .side-head{flex-direction:column;gap:8px}
-body.collapsed .nav a{justify-content:center;padding:9px 0}
-body.collapsed .me{justify-content:center}
+body.collapsed .side .lbl,body.collapsed .side-label,body.collapsed .recent,body.collapsed .brand span,body.collapsed .nav .badge,body.collapsed .me>div{display:none}
+body.collapsed .side-head{flex-direction:column;gap:8px;padding:4px 0 12px}
 
 /* ───────── Основная колонка ───────── */
 .main{margin-left:var(--side-w);transition:margin .25s ease;min-width:0}
@@ -133,9 +136,9 @@ body.collapsed .me{justify-content:center}
 .suggest small{display:block;color:var(--muted);font-weight:500;font-size:12.5px}
 .suggest p{padding:12px;color:var(--muted)}
 .top-actions{display:flex;gap:8px}
-.sq{width:56px;height:56px;border-radius:18px;background:var(--ink);color:var(--bg);display:grid;place-items:center;position:relative;transition:transform .15s}
+.sq{width:56px;height:56px;border-radius:18px;background:var(--ink);color:var(--bg);display:grid;place-items:center;position:relative;user-select:none;-webkit-user-select:none;transition:transform .15s}
 .sq:hover{transform:translateY(-2px)}
-.sq svg.i{width:21px;height:21px}
+.sq svg.i{width:21px;height:21px;pointer-events:none}
 .sq .n{position:absolute;top:10px;right:10px;min-width:9px;height:9px;border-radius:50%;background:var(--lime);box-shadow:0 0 0 2px var(--ink)}
 .theme-dark-ico{display:none}
 :root[data-theme="dark"] .theme-dark-ico{display:block}
@@ -194,6 +197,7 @@ body.collapsed .me{justify-content:center}
 .more:hover{background:var(--chip)}
 
 .games-row{display:grid;grid-template-columns:1fr 400px;gap:28px;align-items:start}
+.games-row>*{min-width:0}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:22px 14px}
 .game{display:flex;flex-direction:column;align-items:center;gap:9px;text-align:center;min-width:0}
 .tile{width:100%;max-width:100%;aspect-ratio:1;border-radius:24px;position:relative;overflow:hidden;background:var(--chip);transition:transform .25s cubic-bezier(.2,.8,.2,1),box-shadow .25s;box-shadow:0 0 0 1px var(--line)}
@@ -388,8 +392,9 @@ footer{margin-top:72px;background:var(--panel);color:var(--panel-ink);border-rad
   .side{width:280px;transform:translateX(-100%);box-shadow:var(--shadow)}
   body.menu-open .side{transform:none}
   body.menu-open .scrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:35}
-  body.collapsed .side .lbl,body.collapsed .side-label,body.collapsed .recent,body.collapsed .brand span,body.collapsed .me div{display:revert}
+  body.collapsed .side .lbl,body.collapsed .side-label,body.collapsed .recent,body.collapsed .brand span,body.collapsed .nav .badge,body.collapsed .me>div{display:revert}
   body.collapsed .brand .stk{display:flex}
+  body.collapsed .side-head{flex-direction:row;gap:0;padding:4px 4px 12px}
   .collapse-btn{display:none}
   .mobile-menu{display:grid;place-items:center;flex:none;width:52px;height:52px;border-radius:16px;background:var(--chip)}
   .wrap{padding:16px max(16px,env(safe-area-inset-right,0px)) 0 max(16px,env(safe-area-inset-left,0px))}

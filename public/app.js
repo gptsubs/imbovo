@@ -9,6 +9,29 @@
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
   };
 
+  // ───────── Тема и сайдбар (сразу, до сетевых запросов) ─────────
+  $('#themeBtn').onclick = () => {
+    const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    window.__setTheme(next);
+  };
+  const body = document.body;
+  const syncCollapseLabel = () => {
+    const collapsed = body.classList.contains('collapsed');
+    const lbl = collapsed ? 'Развернуть панель' : 'Свернуть панель';
+    $('#collapse').title = lbl;
+    $('#collapse').setAttribute('aria-label', lbl);
+  };
+  if (store.get('vaigame-collapsed', false)) body.classList.add('collapsed');
+  syncCollapseLabel();
+  $('#collapse').onclick = () => {
+    body.classList.toggle('collapsed');
+    store.set('vaigame-collapsed', body.classList.contains('collapsed'));
+    syncCollapseLabel();
+  };
+  $('#openMenu').onclick = () => body.classList.add('menu-open');
+  $('#scrim').onclick = () => body.classList.remove('menu-open');
+  $('#side').addEventListener('click', e => { if (e.target.closest('a')) body.classList.remove('menu-open'); });
+
   const catalog = await (await fetch('catalog.json')).json();
   const games = catalog.games;
   const byId = Object.fromEntries(games.map(g => [g.id, g]));
@@ -23,12 +46,6 @@
     const t = $('#toast'); t.textContent = text; t.hidden = false;
     clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), 2800);
   }
-
-  // ───────── Тема ─────────
-  $('#themeBtn').onclick = () => {
-    const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
-    window.__setTheme(next);
-  };
 
   // ───────── Cookie ─────────
   const consent = store.get('vaigame-cookies', null);
@@ -68,13 +85,15 @@
     const list = activeCat === 'all' ? popular : games.filter(g => g.cat === activeCat);
     $('#popular').innerHTML = list.map(tile).join('') || '<p class="empty">Здесь пока пусто.</p>';
     $('#gamesTitle').textContent = activeCat === 'all' ? 'Популярное' : catalog.categories.find(c => c.id === activeCat).name;
-    $('#freshPanel').hidden = activeCat !== 'all';
+  }
+  function setCat(cat) {
+    activeCat = cat;
+    $$('#chips .chip').forEach(c => c.classList.toggle('on', c.dataset.cat === activeCat));
+    renderGrid();
   }
   $('#chips').addEventListener('click', e => {
     const b = e.target.closest('.chip'); if (!b) return;
-    activeCat = b.dataset.cat;
-    $$('.chip').forEach(c => c.classList.toggle('on', c === b));
-    renderGrid();
+    setCat(b.dataset.cat);
     if (activeCat !== 'all') $('#games').scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
   renderGrid();
@@ -163,19 +182,13 @@
     checkout({ gameId: 'steam', amount: steamSum(), account: $('#steamLogin').value }, $('#steamErr'));
   });
 
-  // ───────── Сайдбар ─────────
-  const body = document.body;
-  if (store.get('vaigame-collapsed', false)) body.classList.add('collapsed');
-  $('#collapse').onclick = () => { body.classList.toggle('collapsed'); store.set('vaigame-collapsed', body.classList.contains('collapsed')); };
-  $('#openMenu').onclick = () => body.classList.add('menu-open');
-  $('#scrim').onclick = () => body.classList.remove('menu-open');
-  $('#side').addEventListener('click', e => { if (e.target.closest('a')) body.classList.remove('menu-open'); });
-
-  // Ссылки «к разделу на главной».
+  // Ссылки «к разделу на главной» и сброс фильтра категорий при возврате на главную / в каталог.
   document.addEventListener('click', e => {
+    if (e.target.closest('[data-nav="home"], .brand')) setCat('all');
     const a = e.target.closest('[data-scroll]'); if (!a) return;
     e.preventDefault();
     const id = a.dataset.scroll;
+    if (id === 'games') setCat('all');
     if (location.hash !== '#/' && location.hash !== '') { location.hash = '#/'; setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }), 60); }
     else document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
   });
