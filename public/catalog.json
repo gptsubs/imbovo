@@ -2,8 +2,7 @@
   "categories": [
     { "id": "cur", "name": "Игровая валюта" },
     { "id": "steam", "name": "Steam" },
-    { "id": "tg", "name": "Telegram" },
-    { "id": "ai", "name": "Нейросети" }
+    { "id": "tg", "name": "Telegram" }
   ],
   "games": [
     { "id": "steam", "name": "Steam", "cur": "Баланс", "cat": "steam", "icon": "steam.webp", "popular": true, "custom": { "min": 100, "max": 50000, "fee": 9 },
@@ -36,6 +35,9 @@
     { "id": "telegram-stars", "name": "Telegram Stars", "cur": "Звёзды", "cat": "tg", "icon": "telegram.webp", "popular": true,
       "field": { "label": "Username в Telegram", "placeholder": "@username" },
       "packages": [ { "id": "st50", "title": "50 звёзд", "price": 79 }, { "id": "st100", "title": "100 звёзд", "price": 159 }, { "id": "st250", "title": "250 звёзд", "price": 389 }, { "id": "st500", "title": "500 звёзд", "price": 699 }, { "id": "st1000", "title": "1 000 звёзд", "price": 1559 } ] },
+    { "id": "telegram-premium", "name": "Telegram Premium", "cur": "Подписка", "cat": "tg", "icon": "telegram.webp", "popular": true,
+      "field": { "label": "Username в Telegram", "placeholder": "@username" },
+      "packages": [ { "id": "m3", "title": "Telegram Premium 3 месяца", "price": 1129 }, { "id": "m6", "title": "Telegram Premium 6 месяцев", "price": 1685 }, { "id": "m12", "title": "Telegram Premium 12 месяцев", "price": 3054 } ] },
 
     { "id": "arknights-endfield", "name": "Arknights: Endfield", "cur": "Ориджинит", "cat": "cur", "icon": "arknights-endfield.webp", "fresh": true,
       "field": { "label": "UID (Player ID)", "placeholder": "например, 1234567890" },
@@ -54,19 +56,6 @@
       "packages": [ { "id": "n60", "title": "60 нефрита (Echo Beads)", "price": 99 }, { "id": "n180", "title": "180 нефрита (Echo Beads)", "price": 274 }, { "id": "n300", "title": "300 нефрита (Echo Beads)", "price": 460 }, { "id": "mpass", "title": "Месячный пропуск", "price": 460 }, { "id": "n600", "title": "600 нефрита (Echo Beads)", "price": 889 }, { "id": "n900", "title": "900 нефрита (Echo Beads)", "price": 1382 } ] },
     { "id": "blood-strike", "name": "Blood Strike", "cur": "Голды", "cat": "cur", "icon": "blood-strike.webp", "fresh": true,
       "field": { "label": "ID игрока", "placeholder": "например, 12345678" },
-      "packages": [ { "id": "g105", "title": "105 голды (100+5)", "price": 79 }, { "id": "g320", "title": "320 голды (300+20)", "price": 229 }, { "id": "g540", "title": "540 голды (500+40)", "price": 379 }, { "id": "g1100", "title": "1 100 голды (1000+100)", "price": 799 }, { "id": "g2260", "title": "2 260 голды (2000+260)", "price": 1501 } ] },
-
-    { "id": "chatgpt", "partner": "https://t.me/GPTSubsBot", "name": "ChatGPT Plus", "cur": "Нейросеть", "cat": "ai", "icon": "chatgpt.webp", "sub": true,
-      "field": { "label": "Email аккаунта OpenAI", "placeholder": "mail@example.ru" },
-      "packages": [ { "id": "m1", "title": "1 месяц", "price": 1990 } ] },
-    { "id": "claude", "partner": "https://t.me/GPTSubsBot", "name": "Claude Pro", "cur": "Нейросеть", "cat": "ai", "icon": "claude.webp", "sub": true,
-      "field": { "label": "Email аккаунта Claude", "placeholder": "mail@example.ru" },
-      "packages": [ { "id": "m1", "title": "1 месяц", "price": 1990 } ] },
-    { "id": "elevenlabs", "partner": "https://t.me/GPTSubsBot", "name": "ElevenLabs", "cur": "Озвучка", "cat": "ai", "icon": "elevenlabs.webp", "sub": true,
-      "field": { "label": "Email аккаунта", "placeholder": "mail@example.ru" },
-      "packages": [ { "id": "starter", "title": "Starter, 1 месяц", "price": 490 }, { "id": "creator", "title": "Creator, 1 месяц", "price": 2190 } ] },
-    { "id": "telegram-premium", "name": "Telegram Premium", "cur": "Подписка", "cat": "tg", "icon": "telegram.webp", "sub": true,
-      "field": { "label": "Username в Telegram", "placeholder": "@username" },
-      "packages": [ { "id": "m3", "title": "Telegram Premium 3 месяца", "price": 1129 }, { "id": "m6", "title": "Telegram Premium 6 месяцев", "price": 1685 }, { "id": "m12", "title": "Telegram Premium 12 месяцев", "price": 3054 } ] }
+      "packages": [ { "id": "g105", "title": "105 голды (100+5)", "price": 79 }, { "id": "g320", "title": "320 голды (300+20)", "price": 229 }, { "id": "g540", "title": "540 голды (500+40)", "price": 379 }, { "id": "g1100", "title": "1 100 голды (1000+100)", "price": 799 }, { "id": "g2260", "title": "2 260 голды (2000+260)", "price": 1501 } ] }
   ]
 }

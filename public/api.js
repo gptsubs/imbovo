@@ -34,7 +34,7 @@ window.API = (function () {
   // В демо каждый вошедший — администратор, чтобы можно было посмотреть админку.
   const pub = u => u && { id: u.id, email: u.email || null, name: u.name, isAdmin: true };
   let catalog = null;
-  const getCatalog = async () => catalog || (catalog = await (await fetch('catalog.json?v=1796403931')).json());
+  const getCatalog = async () => catalog || (catalog = await (await fetch('catalog.json?v=1796403932')).json());
 
   async function mock(method, path, body) {
     const s = load();

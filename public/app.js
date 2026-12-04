@@ -42,7 +42,7 @@
   }
 
   let catalog;
-  try { catalog = await (await fetch('catalog.json?v=1796403931')).json(); }
+  try { catalog = await (await fetch('catalog.json?v=1796403932')).json(); }
   catch (e) { toast('Не удалось загрузить каталог. Обновите страницу.'); return; }
   const games = catalog.games;
   const byId = Object.fromEntries(games.map(g => [g.id, g]));
@@ -81,11 +81,9 @@
 
   const popular = games.filter(g => g.popular);
   const fresh = games.filter(g => g.fresh);
-  const subs = games.filter(g => g.sub);
   $('#fresh').innerHTML = fresh.map(tile).join('');
-  $('#subsList').innerHTML = subs.map(g => `<a class="sub" ${link(g)}><img src="${icon(g)}" alt="" loading="lazy" width="52" height="52"><span><b>${esc(g.name)}</b><small>${esc(g.cur)}</small></span><span class="p">${priceOf(g)}</span></a>`).join('');
   $('#statCount').textContent = String(games.length);
-  const words = ['Робуксы', 'UC', 'Steam', 'Кристаллы', 'Осколки', 'Монохромы', 'Лунит', 'VP', 'Алмазы', 'Minecoins', 'Telegram Stars', 'Голда', 'ChatGPT'];
+  const words = ['Робуксы', 'UC', 'Steam', 'Кристаллы', 'Осколки', 'Монохромы', 'Лунит', 'VP', 'Алмазы', 'Minecoins', 'Telegram Stars', 'Голда', 'Telegram Premium'];
   $('#mq').innerHTML = [...words, ...words].map(w => `<span>${w}</span>`).join('');
 
   // Чипсы категорий фильтруют сетку «Популярное».
@@ -136,21 +134,27 @@
     'wuthering-waves': 'вува вузеринг вейвс wuwa',
     'where-winds-meet': 'ветер виндс',
     'blood-strike': 'блад страйк бладстрайк',
-    chatgpt: 'чатгпт чат гпт гпт openai опенэй',
-    claude: 'клод клауд anthropic',
-    elevenlabs: 'элевенлабс илевенлабс озвучка',
     'telegram-premium': 'телеграм премиум тг прем tg',
   };
+  const AI_QUERY_RE = /(gpt|гпт|чатгпт|chatgpt|openai|опенэй|claude|клод|клауд|anthropic|gemini|гемини|джемини|нейросет|нейронк|\bии\b|\bai\b|midjourney|миджорни|sora|perplexity|cursor|курсор|elevenlabs|gptsubs)/i;
+  const AI_SUGGEST_HTML = `<a class="sug-promo" href="https://gptsubs.com" target="_blank" rel="noopener">
+    <span class="sug-icons" aria-hidden="true">
+      <img src="assets/games/chatgpt.webp" alt="" width="26" height="26">
+      <img src="assets/games/claude.webp" alt="" width="26" height="26">
+      <img src="assets/games/gemini.svg" alt="" width="26" height="26">
+    </span>
+    <span><b>Подписки на нейросети — в GPT Subs ↗</b><small>ChatGPT, Claude, Gemini · наш первый магазин (gptsubs.com)</small></span>
+  </a>`;
   const q = $('#q'), sug = $('#suggest');
   let hl = -1;
   function search() {
     const v = q.value.trim().toLowerCase();
     if (!v) { sug.hidden = true; return; }
     const found = games.filter(g => (g.name + ' ' + g.cur + ' ' + (SEARCH_ALIASES[g.id] || '')).toLowerCase().includes(v)).slice(0, 8);
+    const showAi = AI_QUERY_RE.test(v);
     hl = -1;
-    sug.innerHTML = found.length
-      ? found.map(g => `<a ${link(g)}><img src="${icon(g)}" alt="" width="36" height="36"><span>${esc(g.name)}<small>${esc(g.cur)} · ${priceOf(g)}</small></span></a>`).join('')
-      : '<p>Ничего не нашли. Попробуйте «Roblox», «Стим» или «Геншин».</p>';
+    const gameItems = found.map(g => `<a ${link(g)}><img src="${icon(g)}" alt="" width="36" height="36"><span>${esc(g.name)}<small>${esc(g.cur)} · ${priceOf(g)}</small></span></a>`).join('');
+    sug.innerHTML = (showAi ? AI_SUGGEST_HTML : '') + gameItems || '<p>Ничего не нашли. Попробуйте «Roblox», «Стим» или «Геншин».</p>';
     sug.hidden = false;
   }
   q.addEventListener('input', search);

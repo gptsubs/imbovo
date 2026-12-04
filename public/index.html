@@ -6,13 +6,13 @@
 <title>Vaigame — донат в игры</title>
 <meta name="description" content="Vaigame: пополнение Steam, Roblox, PUBG Mobile, Genshin Impact, Honkai: Star Rail и других игр. Моментальная выдача, оплата СБП и картами РФ.">
 <meta property="og:title" content="Vaigame — донат в игры">
-<meta property="og:description" content="Робуксы, кристаллы, UC, пополнение Steam, Telegram Stars и нейросети. Выдача за пару минут.">
+<meta property="og:description" content="Робуксы, кристаллы, UC, пополнение Steam и Telegram Stars. Выдача за пару минут.">
 <link rel="icon" href="favicon.ico" sizes="48x48"><link rel="icon" href="assets/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="apple-touch-icon.png"><link rel="manifest" href="site.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Unbounded:wght@500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=1796403930">
-<script src="theme.js?v=1796403930"></script>
+<link rel="stylesheet" href="styles.css?v=1796403932">
+<script src="theme.js?v=1796403932"></script>
 </head>
 <body>
 
@@ -52,11 +52,24 @@
     <a href="#/" data-nav="home"><svg class="i"><use href="#i-home"/></svg><span class="lbl">Главная</span></a>
     <a href="#/" data-scroll="games"><svg class="i"><use href="#i-grid"/></svg><span class="lbl">Каталог игр</span></a>
     <a href="#/account" data-nav="account"><svg class="i"><use href="#i-bag"/></svg><span class="lbl">Мои покупки</span></a>
-    <a href="#/" data-scroll="subs"><svg class="i"><use href="#i-sparkle"/></svg><span class="lbl">Нейросети</span><span class="badge">NEW</span></a>
     <a href="#/" data-scroll="reviews"><svg class="i"><use href="#i-star"/></svg><span class="lbl">Отзывы</span></a>
   </nav>
   <div class="side-label">Недавние</div>
   <div class="recent" id="recent"></div>
+  <a class="side-promo" href="https://gptsubs.com" target="_blank" rel="noopener" title="GPT Subs — подписки на ChatGPT, Claude и Gemini">
+    <div class="sp-top">
+      <div class="sp-icons" aria-hidden="true">
+        <img src="assets/games/chatgpt.webp" alt="" width="24" height="24">
+        <img src="assets/games/claude.webp" alt="" width="24" height="24">
+        <img src="assets/games/gemini.svg" alt="" width="24" height="24">
+      </div>
+      <span class="sp-tag">Наш проект</span>
+    </div>
+    <div class="sp-txt">
+      <b>GPT Subs <span>↗</span></b>
+      <small>ChatGPT, Claude, Gemini</small>
+    </div>
+  </a>
   <div class="side-foot">
     <nav class="nav" style="margin-bottom:4px">
       <a href="admin.html" id="adminLink" hidden><svg class="i"><use href="#i-grid"/></svg><span class="lbl">Админка</span></a>
@@ -131,13 +144,13 @@
       <div class="slide">
         <div>
           <h2>Нейросети <em>без зарубежной карты</em></h2>
-          <p>ChatGPT Plus, Claude Pro, ElevenLabs и другие подписки — у нашего партнёра GPTSubs. Оплата картой РФ или через СБП, оформление в Telegram.</p>
-          <a class="cta" href="https://t.me/GPTSubsBot" target="_blank" rel="noopener">Открыть GPTSubs <svg class="i"><use href="#i-arrow"/></svg></a>
+          <p>ChatGPT, Claude и Gemini — в нашем первом магазине GPT Subs. Оплата СБП и картами РФ, оформление за пару минут.</p>
+          <a class="cta" href="https://gptsubs.com" target="_blank" rel="noopener">Открыть gptsubs.com <svg class="i"><use href="#i-arrow"/></svg></a>
         </div>
         <div class="art"><div class="rays"></div><div class="glow"></div>
           <img class="gem logo" src="assets/games/chatgpt.webp" alt="" width="130" height="130" style="right:26%;top:12%">
           <img class="gem logo g2" src="assets/games/claude.webp" alt="" width="104" height="104" style="right:5%;top:46%">
-          <img class="gem logo g3" src="assets/games/elevenlabs.webp" alt="" width="72" height="72" style="right:48%;top:60%">
+          <img class="gem logo g3" src="assets/games/gemini.svg" alt="" width="76" height="76" style="right:48%;top:58%">
         </div>
       </div>
       <div class="hero-ctrl">
@@ -176,7 +189,7 @@
           <button class="cta" type="submit">Оплатить через СБП <svg class="i"><use href="#i-bolt"/></svg></button>
         </form>
         <div class="card lime b-stat"><div class="stat">~2<small> мин</small></div><p>среднее время выдачи заказа</p></div>
-        <div class="card b-stat"><div class="stat" id="statCount">20</div><p>игр и сервисов: от Roblox до ChatGPT</p></div>
+        <div class="card b-stat"><div class="stat" id="statCount">17</div><p>игр и сервисов: от Steam до Telegram</p></div>
         <div class="card b-wide">
           <h3>Как это работает</h3>
           <div class="steps">
@@ -191,8 +204,34 @@
     <div class="marquee" aria-hidden="true"><div class="mq" id="mq"></div></div>
 
     <section class="sec" id="subs">
-      <div class="sec-head"><h2 class="h2">Нейросети и подписки<span class="tag">без зарубежной карты</span></h2></div>
-      <div class="subs" id="subsList"></div>
+      <div class="promo-gpt">
+        <div class="pg-copy">
+          <div class="pg-eyebrow"><svg class="i"><use href="#i-sparkle"/></svg><span>Наш первый магазин · gptsubs.com</span></div>
+          <h2 class="h2">Нужны подписки на&nbsp;нейросети?</h2>
+          <p>ChatGPT, Claude и Gemini без зарубежной карты — в нашем отдельном магазине <b>GPT Subs</b>. Оплата СБП и картами РФ, быстрая активация и та же поддержка 24/7.</p>
+          <div class="pg-actions">
+            <a class="cta" href="https://gptsubs.com" target="_blank" rel="noopener">Перейти на gptsubs.com <svg class="i"><use href="#i-arrow"/></svg></a>
+            <div class="pg-perks"><span>СБП и карты РФ</span><span>Выдача 2–5 мин</span><span>Без VPN для оплаты</span></div>
+          </div>
+        </div>
+        <div class="pg-cards">
+          <a class="pg-card" href="https://gptsubs.com" target="_blank" rel="noopener">
+            <img src="assets/games/chatgpt.webp" alt="ChatGPT" width="52" height="52">
+            <div><b>ChatGPT</b><small>Plus · Pro · Team</small></div>
+            <span class="pg-go">↗</span>
+          </a>
+          <a class="pg-card" href="https://gptsubs.com" target="_blank" rel="noopener">
+            <img src="assets/games/claude.webp" alt="Claude" width="52" height="52">
+            <div><b>Claude</b><small>Pro · Max</small></div>
+            <span class="pg-go">↗</span>
+          </a>
+          <a class="pg-card" href="https://gptsubs.com" target="_blank" rel="noopener">
+            <img src="assets/games/gemini.svg" alt="Gemini" width="52" height="52">
+            <div><b>Gemini</b><small>AI Pro · Ultra</small></div>
+            <span class="pg-go">↗</span>
+          </a>
+        </div>
+      </div>
     </section>
 
     <section class="sec" id="reviews">
@@ -238,9 +277,9 @@
       <p>Донат в игры и сервисы. Моментальная выдача, честный курс и поддержка, которая не спит.</p>
       <div class="pays"><span>СБП</span><span>Мир</span><span>SberPay</span><span>Visa</span><span>Mastercard</span><span>ЮMoney</span></div>
     </div>
-    <div><h4>Магазин</h4><a href="#/" data-scroll="games">Каталог игр</a><a href="#/game/steam">Пополнение Steam</a><a href="#/" data-scroll="subs">Нейросети</a><a href="#/account">Мои покупки</a></div>
+    <div><h4>Магазин</h4><a href="#/" data-scroll="games">Каталог игр</a><a href="#/game/steam">Пополнение Steam</a><a href="#/account">Мои покупки</a><a href="https://gptsubs.com" target="_blank" rel="noopener">GPT Subs (нейросети) ↗</a></div>
     <div><h4>Документы</h4><a href="legal.html#offer">Публичная оферта</a><a href="legal.html#privacy">Политика конфиденциальности</a><a href="legal.html#cookies">Политика cookie</a><a href="legal.html#refund">Возврат средств</a></div>
-    <div><h4>Поддержка</h4><a href="https://t.me/vaigame_bot?start=support" target="_blank" rel="noopener" data-support-link>Бот поддержки в Telegram</a><a href="#/" data-scroll="faq">Частые вопросы</a><a href="https://t.me/GPTSubsBot" target="_blank" rel="noopener">Нейросети (GPTSubs)</a></div>
+    <div><h4>Поддержка</h4><a href="https://t.me/vaigame_bot?start=support" target="_blank" rel="noopener" data-support-link>Бот поддержки в Telegram</a><a href="#/" data-scroll="faq">Частые вопросы</a><a href="https://gptsubs.com" target="_blank" rel="noopener">Наш проект: gptsubs.com ↗</a></div>
   </div>
   <div class="f-big" aria-hidden="true">vaigame<em>.</em></div>
   <div class="f-bot"><span>© 2026 Vaigame. Товарные знаки и логотипы игр принадлежат их правообладателям.</span><button type="button" class="legal-link" id="cookieSettings">Настройки cookie</button></div>
@@ -285,7 +324,7 @@
 
 <div class="toast" id="toast" hidden></div>
 
-<script src="api.js?v=1796403931"></script>
-<script src="app.js?v=1796403931"></script>
+<script src="api.js?v=1796403932"></script>
+<script src="app.js?v=1796403932"></script>
 </body>
 </html>
