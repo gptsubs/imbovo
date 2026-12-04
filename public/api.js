@@ -34,7 +34,7 @@ window.API = (function () {
   // В демо каждый вошедший — администратор, чтобы можно было посмотреть админку.
   const pub = u => u && { id: u.id, email: u.email || null, name: u.name, isAdmin: true };
   let catalog = null;
-  const getCatalog = async () => catalog || (catalog = await (await fetch('catalog.json')).json());
+  const getCatalog = async () => catalog || (catalog = await (await fetch('catalog.json?v=1796403931')).json());
 
   async function mock(method, path, body) {
     const s = load();
@@ -116,7 +116,8 @@ window.API = (function () {
         if (g.custom) {
           const sum = Math.round(Number(body.amount));
           if (!(sum >= g.custom.min && sum <= g.custom.max)) fail(`Сумма от ${g.custom.min} до ${g.custom.max} ₽.`);
-          title = `${g.name}: пополнение на ${sum.toLocaleString('ru-RU')} ₽`; amount = sum;
+          title = `${g.name}: пополнение на ${sum.toLocaleString('ru-RU')} ₽`;
+          amount = Math.round(sum * (1 + (Number(g.custom.fee) || 0) / 100));
         } else {
           const p = g.packages.find(x => x.id === body.packageId) || fail('Выберите пакет.');
           title = `${g.name}: ${p.title}`; amount = p.price;

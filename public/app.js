@@ -42,7 +42,7 @@
   }
 
   let catalog;
-  try { catalog = await (await fetch('catalog.json')).json(); }
+  try { catalog = await (await fetch('catalog.json?v=1796403931')).json(); }
   catch (e) { toast('Не удалось загрузить каталог. Обновите страницу.'); return; }
   const games = catalog.games;
   const byId = Object.fromEntries(games.map(g => [g.id, g]));
@@ -77,15 +77,15 @@
   const priceOf = g => g.partner ? 'в GPTSubs ↗' : minPrice(g);
   const tile = g => `<a class="game" ${link(g)}>
     <div class="tile"><img src="${icon(g)}" alt="${esc(g.name)}" loading="lazy" width="128" height="128"><span class="cur">${esc(g.cur)}</span></div>
-    <span class="nm">${esc(g.name)}</span><span class="pr">${g.custom ? '0% комиссии' : priceOf(g)}</span></a>`;
+    <span class="nm">${esc(g.name)}</span><span class="pr">${g.custom ? (g.custom.fee ? `комиссия ${g.custom.fee}%` : '0% комиссии') : priceOf(g)}</span></a>`;
 
   const popular = games.filter(g => g.popular);
   const fresh = games.filter(g => g.fresh);
   const subs = games.filter(g => g.sub);
   $('#fresh').innerHTML = fresh.map(tile).join('');
   $('#subsList').innerHTML = subs.map(g => `<a class="sub" ${link(g)}><img src="${icon(g)}" alt="" loading="lazy" width="52" height="52"><span><b>${esc(g.name)}</b><small>${esc(g.cur)}</small></span><span class="p">${priceOf(g)}</span></a>`).join('');
-  $('#statCount').innerHTML = `${games.length}<small>+</small>`;
-  const words = ['Робуксы', 'Гемы', 'UC', 'В-баксы', 'Steam', 'Кристаллы', 'VP', 'Алмазы', 'Telegram Stars', 'Голда', 'Nitro', 'ChatGPT'];
+  $('#statCount').textContent = String(games.length);
+  const words = ['Робуксы', 'UC', 'Steam', 'Кристаллы', 'Осколки', 'Монохромы', 'Лунит', 'VP', 'Алмазы', 'Minecoins', 'Telegram Stars', 'Голда', 'ChatGPT'];
   $('#mq').innerHTML = [...words, ...words].map(w => `<span>${w}</span>`).join('');
 
   // Чипсы категорий фильтруют сетку «Популярное».
@@ -120,21 +120,16 @@
 
   // ───────── Поиск ─────────
   const SEARCH_ALIASES = {
-    roblox: 'роблокс робуксы rbx robux',
-    'brawl-stars': 'бравл старс бравлстарс гемы бс bs',
     steam: 'стим баланс кошелек',
-    standoff2: 'стандофф стандоф стэндофф голда со2 so2',
+    roblox: 'роблокс робуксы rbx robux код',
     pubg: 'пабг пубг мобайл юс юси',
     genshin: 'геншин импакт примогемы кристаллы',
-    fortnite: 'фортнайт вбаксы в-баксы',
-    'clash-royale': 'клэш клеш рояль роял',
-    valorant: 'валорант валик вп',
-    mlbb: 'мобайл леджендс мобла млбб алмазы',
-    'telegram-stars': 'телеграм тг звезды звёзды старс tg',
-    'clash-of-clans': 'клэш клеш оф клэнс кланс кок coc',
-    'free-fire': 'фри фаер фрифаер фф ff',
     hsr: 'хонкай стар рейл хср',
-    minecraft: 'майнкрафт майн майнкоины',
+    mlbb: 'мобайл леджендс мобла млбб алмазы',
+    'free-fire': 'фри фаер фрифаер фф ff',
+    valorant: 'валорант валик вп код riot',
+    minecraft: 'майнкрафт майн майнкоины ключ java bedrock',
+    'telegram-stars': 'телеграм тг звезды звёзды старс tg',
     'arknights-endfield': 'аркнайтс эндфилд',
     'delta-force': 'дельта форс',
     zzz: 'зенлесс ззз зенлес',
@@ -144,10 +139,6 @@
     chatgpt: 'чатгпт чат гпт гпт openai опенэй',
     claude: 'клод клауд anthropic',
     elevenlabs: 'элевенлабс илевенлабс озвучка',
-    spotify: 'спотифай споти музыка',
-    xbox: 'иксбокс геймпасс гейм пасс',
-    psn: 'псн плэйстейшн плейстейшн плойка ps5 ps4',
-    discord: 'дискорд нитро дс ds',
     'telegram-premium': 'телеграм премиум тг прем tg',
   };
   const q = $('#q'), sug = $('#suggest');
@@ -159,7 +150,7 @@
     hl = -1;
     sug.innerHTML = found.length
       ? found.map(g => `<a ${link(g)}><img src="${icon(g)}" alt="" width="36" height="36"><span>${esc(g.name)}<small>${esc(g.cur)} · ${priceOf(g)}</small></span></a>`).join('')
-      : '<p>Ничего не нашли. Попробуйте «Roblox», «Стим» или «Бравл».</p>';
+      : '<p>Ничего не нашли. Попробуйте «Roblox», «Стим» или «Геншин».</p>';
     sug.hidden = false;
   }
   q.addEventListener('input', search);
@@ -216,8 +207,14 @@
 
   // ───────── Быстрое пополнение Steam ─────────
   const amt = $('#steamAmt');
+  const steamFee = Number(byId.steam?.custom?.fee || 0);
   const steamSum = () => parseInt(amt.value.replace(/\D/g, ''), 10) || 0;
-  const calc = () => ($('#steamPay').textContent = rub(Math.round(steamSum() * (1 + byId.steam.custom.fee))));
+  const calc = () => {
+    const total = Math.round(steamSum() * (1 + steamFee / 100));
+    $('#steamPay').textContent = rub(total);
+    if ($('#steamFeeNote')) $('#steamFeeNote').textContent = `Только для аккаунтов с регионом Россия. Комиссия ${steamFee}%.`;
+  };
+  calc();
   amt.addEventListener('input', calc);
   $('#quick').addEventListener('click', e => { if (e.target.tagName === 'BUTTON') { amt.value = e.target.textContent.replace(/\s/g, ''); calc(); } });
   $('#steamForm').addEventListener('submit', e => {
@@ -429,7 +426,7 @@
               : `<div class="packs">${g.packages.map((p, i) => `<button type="button" class="pack${i === 0 ? ' on' : ''}" data-id="${p.id}"><b>${esc(p.title)}</b><span>${rub(p.price)}</span></button>`).join('')}</div>`}
           </div>
           <div class="g-block">
-            <div class="step-title"><i>2</i>Куда зачислить</div>
+            <div class="step-title"><i>2</i>${/код/i.test(g.field.label) ? 'Куда отправить код' : 'Куда зачислить'}</div>
             <label class="field"><span>${esc(g.field.label)}</span><input id="gAccount" placeholder="${esc(g.field.placeholder)}" autocomplete="off"></label>
             <p class="note">Проверьте данные перед оплатой. Пароль от игрового аккаунта мы не спрашиваем никогда.</p>
           </div>
@@ -452,9 +449,11 @@
     const update = () => {
       if (custom) {
         const v = parseInt($('#gAmount').value.replace(/\D/g, ''), 10) || 0;
-        const total = Math.round(v * (1 + g.custom.fee));
+        const feePct = Number(g.custom.fee || 0);
+        const total = Math.round(v * (1 + feePct / 100));
+        const feeRub = Math.max(0, total - v);
         $('#sItem').textContent = 'Пополнение на ' + rub(v);
-        $('#sFee').textContent = rub(Math.max(0, total - v));
+        $('#sFee').textContent = feePct ? `${rub(feeRub)} (${feePct}%)` : '0 ₽';
         $('#sTotal').textContent = rub(total);
       } else {
         $('#sItem').textContent = pkg.title;

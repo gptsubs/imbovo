@@ -2,7 +2,7 @@
 
 # Vaigame
 
-Магазин доната в игры для РУ-сегмента: Roblox, Steam, Brawl Stars, PUBG Mobile, Genshin Impact, подписки на нейросети и т.д.
+Магазин доната в игры для РУ-сегмента: Steam, Roblox, PUBG Mobile, Genshin Impact, Honkai: Star Rail, подписки на нейросети и т.д.
 
 - **Демо:** https://gptsubs.github.io/imbovo/ (без сервера: аккаунты и заказы хранятся в браузере, оплата тестовая)
 - **Стек:** Node.js 22.13+ без зависимостей (`node:http`, `node:sqlite`), фронтенд на чистом HTML/CSS/JS.

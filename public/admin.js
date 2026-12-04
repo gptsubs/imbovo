@@ -13,7 +13,7 @@
   if (themeBtn) themeBtn.onclick = () => window.__setTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
 
   let games = {};
-  try { (await (await fetch('catalog.json')).json()).games.forEach(g => (games[g.id] = g)); } catch (e) {}
+  try { (await (await fetch('catalog.json?v=1796403931')).json()).games.forEach(g => (games[g.id] = g)); } catch (e) {}
 
   let me = null;
   try { me = (await API.me()).user; } catch (e) {}

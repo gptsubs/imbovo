@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Vaigame — донат в игры</title>
-<meta name="description" content="Vaigame: пополнение Roblox, Steam, Brawl Stars, PUBG Mobile, Genshin Impact и других игр. Моментальная выдача, оплата СБП и картами РФ.">
+<meta name="description" content="Vaigame: пополнение Steam, Roblox, PUBG Mobile, Genshin Impact, Honkai: Star Rail и других игр. Моментальная выдача, оплата СБП и картами РФ.">
 <meta property="og:title" content="Vaigame — донат в игры">
-<meta property="og:description" content="Робуксы, гемы, UC, пополнение Steam и подписки. Выдача за пару минут.">
+<meta property="og:description" content="Робуксы, кристаллы, UC, пополнение Steam, Telegram Stars и нейросети. Выдача за пару минут.">
 <link rel="icon" href="favicon.ico" sizes="48x48"><link rel="icon" href="assets/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="apple-touch-icon.png"><link rel="manifest" href="site.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -97,8 +97,8 @@
     <section class="hero" id="hero" aria-roledescription="карусель" tabindex="0">
       <div class="slide on">
         <div>
-          <h1>Робуксы <em>на&nbsp;аккаунт</em> за&nbsp;5&nbsp;минут</h1>
-          <p>Пополняем Roblox по нику. Без ожидания 5 дней и без скрытых комиссий.</p>
+          <h1>Робуксы <em>кодом на&nbsp;почту</em> за&nbsp;пару&nbsp;минут</h1>
+          <p>Официальные подарочные коды Roblox от 500 до 10 000 Robux. Активация в пару кликов, без пароля от аккаунта.</p>
           <a class="cta" href="#/game/roblox">Купить робуксы <svg class="i"><use href="#i-arrow"/></svg></a>
         </div>
         <div class="art">
@@ -110,22 +110,22 @@
       </div>
       <div class="slide">
         <div>
-          <h2>Steam без&nbsp;комиссии <em>до&nbsp;31&nbsp;декабря</em></h2>
-          <p>Пополнение Steam из России по логину. Деньги на балансе через пару минут, успеешь к зимней распродаже.</p>
+          <h2>Пополнение Steam <em>по&nbsp;логину</em> за&nbsp;2&nbsp;минуты</h2>
+          <p>Пополнение аккаунтов Steam региона Россия от 100 до 50 000 ₽. Прозрачная комиссия 9%, оплата СБП и картами РФ.</p>
           <a class="cta" href="#/game/steam">Пополнить Steam <svg class="i"><use href="#i-arrow"/></svg></a>
         </div>
-        <div class="art"><div class="glow"></div><div class="big-num">0%<small>комиссия</small></div></div>
+        <div class="art"><div class="glow"></div><div class="big-num">9%<small>комиссия</small></div></div>
       </div>
       <div class="slide">
         <div>
-          <h2>Раздаём <em>10&nbsp;000</em> гемов каждую пятницу</h2>
-          <p>Подпишись на наш Telegram и участвуй в раздаче Brawl Stars, Clash Royale и Standoff 2.</p>
-          <a class="cta" href="#/game/brawl-stars">Купить гемы <svg class="i"><use href="#i-arrow"/></svg></a>
+          <h2>Кристаллы, осколки и&nbsp;алмазы <em>по&nbsp;UID</em></h2>
+          <p>Мгновенное пополнение Genshin Impact, Honkai: Star Rail, Mobile Legends и Blood Strike без передачи пароля.</p>
+          <a class="cta" href="#/game/genshin">Выбрать игру <svg class="i"><use href="#i-arrow"/></svg></a>
         </div>
         <div class="art"><div class="rays"></div><div class="glow"></div>
-          <img class="gem logo" src="assets/games/brawl-stars.webp" alt="" width="160" height="160" style="right:20%;top:14%">
-          <img class="gem logo g2" src="assets/games/clash-royale.webp" alt="" width="90" height="90" style="right:4%;top:52%">
-          <img class="gem logo g3" src="assets/games/standoff2.webp" alt="" width="76" height="76" style="right:50%;top:58%">
+          <img class="gem logo" src="assets/games/genshin.webp" alt="" width="160" height="160" style="right:20%;top:14%">
+          <img class="gem logo g2" src="assets/games/hsr.webp" alt="" width="90" height="90" style="right:4%;top:52%">
+          <img class="gem logo g3" src="assets/games/mlbb.webp" alt="" width="76" height="76" style="right:50%;top:58%">
         </div>
       </div>
       <div class="slide">
@@ -167,16 +167,16 @@
       <div class="bento">
         <form class="card dark b-topup topup" id="steamForm" novalidate>
           <h3>Быстрое пополнение Steam</h3>
-          <p>Только для аккаунтов с регионом Россия. Комиссия 0% до 31 декабря.</p>
+          <p id="steamFeeNote">Только для аккаунтов с регионом Россия. Комиссия 9%.</p>
           <label class="field"><span>Логин Steam</span><input id="steamLogin" placeholder="логин, а не ник" autocomplete="off"></label>
           <label class="field"><span>Сумма зачисления, ₽</span><input id="steamAmt" inputmode="numeric" value="1000"></label>
           <div class="quick" id="quick"><button type="button">500</button><button type="button">1 000</button><button type="button">2 500</button><button type="button">5 000</button></div>
-          <div class="sum"><span>К оплате</span><b id="steamPay">1 000 ₽</b></div>
+          <div class="sum"><span>К оплате</span><b id="steamPay">1 090 ₽</b></div>
           <p class="err" id="steamErr" hidden></p>
           <button class="cta" type="submit">Оплатить через СБП <svg class="i"><use href="#i-bolt"/></svg></button>
         </form>
         <div class="card lime b-stat"><div class="stat">~2<small> мин</small></div><p>среднее время выдачи заказа</p></div>
-        <div class="card b-stat"><div class="stat" id="statCount">30<small>+</small></div><p>игр и сервисов: от Roblox до ChatGPT</p></div>
+        <div class="card b-stat"><div class="stat" id="statCount">20</div><p>игр и сервисов: от Roblox до ChatGPT</p></div>
         <div class="card b-wide">
           <h3>Как это работает</h3>
           <div class="steps">
@@ -198,9 +198,9 @@
     <section class="sec" id="reviews">
       <div class="sec-head"><h2 class="h2">Отзывы<span class="tag">4.9 ★</span></h2></div>
       <div class="reviews">
-        <div class="rv"><div class="stars">★★★★★</div><p>Закинул 800 робуксов, пришли минуты через три. Думал, развод, а нет, реально имбово.</p><div class="who"><span class="ava">М</span><div><b>Максим</b><small>Roblox · 2 дня назад</small></div></div></div>
+        <div class="rv"><div class="stars">★★★★★</div><p>Взял код на 1 000 робуксов, пришёл на почту минуты через две. Всё активировалось сразу.</p><div class="who"><span class="ava">М</span><div><b>Максим</b><small>Roblox · 2 дня назад</small></div></div></div>
         <div class="rv"><div class="stars">★★★★★</div><p>Пополняю Steam тут уже полгода, курс лучше, чем у всех, кого пробовал. Поддержка отвечает даже ночью.</p><div class="who"><span class="ava">А</span><div><b>Алина</b><small>Steam · неделю назад</small></div></div></div>
-        <div class="rv"><div class="stars">★★★★★</div><p>Выиграл гемы в пятничной раздаче. Теперь беру Brawl Pass только здесь.</p><div class="who"><span class="ava">Д</span><div><b>Даня</b><small>Brawl Stars · 3 дня назад</small></div></div></div>
+        <div class="rv"><div class="stars">★★★★★</div><p>Взял Благословение полой луны — пришло за пару минут. Теперь пополняю Genshin только здесь.</p><div class="who"><span class="ava">Д</span><div><b>Даня</b><small>Genshin Impact · 3 дня назад</small></div></div></div>
       </div>
     </section>
 
@@ -285,7 +285,7 @@
 
 <div class="toast" id="toast" hidden></div>
 
-<script src="api.js?v=1796403930"></script>
-<script src="app.js?v=1796403930"></script>
+<script src="api.js?v=1796403931"></script>
+<script src="app.js?v=1796403931"></script>
 </body>
 </html>

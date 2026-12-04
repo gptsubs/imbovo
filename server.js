@@ -754,7 +754,7 @@ const routes = {
       const sum = Math.round(Number(body.amount));
       if (!(sum >= game.custom.min && sum <= game.custom.max)) throw httpError(400, `Сумма от ${game.custom.min} до ${game.custom.max} ₽.`);
       title = `${game.name}: пополнение на ${sum.toLocaleString('ru-RU')} ₽`;
-      amount = Math.round(sum * (1 + game.custom.fee));
+      amount = Math.round(sum * (1 + (Number(game.custom.fee) || 0) / 100));
     } else {
       const pkg = game.packages.find(p => p.id === body.packageId);
       if (!pkg) throw httpError(400, 'Выберите пакет.');
@@ -904,7 +904,7 @@ function serveStatic(pathname, res) {
     const ext = path.extname(file);
     res.writeHead(200, {
       'Content-Type': TYPES[ext] || 'application/octet-stream',
-      'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=3600',
+      'Cache-Control': (ext === '.html' || ext === '.json') ? 'no-cache' : 'public, max-age=3600',
     });
     fs.createReadStream(file).pipe(res);
   });
