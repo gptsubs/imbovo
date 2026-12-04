@@ -252,46 +252,88 @@ const callbackUrl = provider => `${PUBLIC_URL}/api/auth/${provider}/callback`;
 const authDone = (ok, reason) => ({ redirect: `${PUBLIC_URL}/#/${ok ? 'auth-ok' : 'auth-error' + (reason ? '?' + encodeURIComponent(reason) : '')}` });
 
 // ───────── Telegram-бот поддержки и уведомлений о заказах ─────────
+// Кастомный эмодзи-пак Vaigame: https://t.me/addemoji/vaigame_ui_by_vaigame_bot
+const TG_EMOJI = {
+  vaigame:  { id: '5231182450410958271', fb: '✨' },
+  orders:   { id: '5231137159980820852', fb: '📦' },
+  operator: { id: '5231063832004175990', fb: '💬' },
+  delivery: { id: '5231257105532495618', fb: '⚡' },
+  pay:      { id: '5231183056001346102', fb: '💳' },
+  safety:   { id: '5231062715312680134', fb: '🛡' },
+  refund:   { id: '5231152527373807349', fb: '↩️' },
+  site:     { id: '5230959137881369740', fb: '🌐' },
+  cart:     { id: '5231477252671188729', fb: '🛒' },
+  work:     { id: '5231061250728835883', fb: '⏳' },
+  done:     { id: '5231377609429918784', fb: '✅' },
+  cancel:   { id: '5231238959295670620', fb: '❌' },
+};
+const tgEmoji = k => {
+  const e = TG_EMOJI[k];
+  return e ? `<tg-emoji emoji-id="${e.id}">${e.fb}</tg-emoji>` : '';
+};
+const tgBtn = (k, label, extra = {}) => {
+  const e = TG_EMOJI[k];
+  return e ? { text: label, icon_custom_emoji_id: e.id, ...extra } : { text: label, ...extra };
+};
+function stripCustomIconsFromMarkup(rm) {
+  if (!rm?.inline_keyboard) return rm;
+  const byId = Object.fromEntries(Object.values(TG_EMOJI).map(e => [e.id, e.fb]));
+  return {
+    ...rm,
+    inline_keyboard: rm.inline_keyboard.map(row => row.map(btn => {
+      if (!btn.icon_custom_emoji_id) return btn;
+      const { icon_custom_emoji_id, ...rest } = btn;
+      const fb = byId[icon_custom_emoji_id];
+      return { ...rest, text: fb ? `${fb} ${rest.text}` : rest.text };
+    })),
+  };
+}
+
 const escHtml = s => String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 async function tgCall(method, payload) {
   if (!TG_TOKEN) return null;
-  const r = await fetch(`https://api.telegram.org/bot${TG_TOKEN}/${method}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok || !j.ok) throw new Error(`TG ${method}: ${j.description || r.status}`);
-  return j.result;
+  const send = async body => {
+    const r = await fetch(`https://api.telegram.org/bot${TG_TOKEN}/${method}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const j = await r.json().catch(() => ({}));
+    return { ok: r.ok && j.ok, status: r.status, j };
+  };
+  let res = await send(payload);
+  // Если Telegram отклонил icon_custom_emoji_id (например, у владельца отключился Premium), повторяем с fallback-эмодзи.
+  if (!res.ok && payload?.reply_markup?.inline_keyboard && /emoji|icon|button/i.test(res.j.description || '')) {
+    res = await send({ ...payload, reply_markup: stripCustomIconsFromMarkup(payload.reply_markup) });
+  }
+  if (!res.ok) throw new Error(`TG ${method}: ${res.j.description || res.status}`);
+  return res.j.result;
 }
 
 function tgMainKeyboard() {
   return {
     inline_keyboard: [
-      [{ text: '📦 Мои заказы', callback_data: 'faq:orders' }, { text: '💬 Написать оператору', callback_data: 'faq:operator' }],
-      [{ text: '⚡ Сроки выдачи', callback_data: 'faq:delivery' }, { text: '💳 Способы оплаты', callback_data: 'faq:pay' }],
-      [{ text: '🛡 Безопасность', callback_data: 'faq:safety' }, { text: '↩️ Возврат средств', callback_data: 'faq:refund' }],
-      [{ text: '🌐 Открыть Vaigame', url: PUBLIC_URL }],
+      [tgBtn('orders', 'Мои заказы', { callback_data: 'faq:orders' }), tgBtn('operator', 'Написать оператору', { callback_data: 'faq:operator', style: 'primary' })],
+      [tgBtn('delivery', 'Сроки выдачи', { callback_data: 'faq:delivery' }), tgBtn('pay', 'Способы оплаты', { callback_data: 'faq:pay' })],
+      [tgBtn('safety', 'Безопасность', { callback_data: 'faq:safety' }), tgBtn('refund', 'Возврат средств', { callback_data: 'faq:refund' })],
+      [tgBtn('vaigame', 'Открыть Vaigame', { url: PUBLIC_URL, style: 'primary' })],
     ],
   };
 }
 
 function tgAdminOrderKeyboard(orderId, status) {
   const row = [];
-  if (status !== 'processing' && status !== 'done') row.push({ text: '⏳ В работу', callback_data: `ord:processing:${orderId}` });
-  if (status !== 'done') row.push({ text: '✅ Выполнен', callback_data: `ord:done:${orderId}` });
-  if (status !== 'canceled' && status !== 'done') row.push({ text: '❌ Отменить', callback_data: `ord:canceled:${orderId}` });
+  if (status !== 'processing' && status !== 'done') row.push(tgBtn('work', 'В работу', { callback_data: `ord:processing:${orderId}` }));
+  if (status !== 'done') row.push(tgBtn('done', 'Выполнен', { callback_data: `ord:done:${orderId}`, style: 'success' }));
+  if (status !== 'canceled' && status !== 'done') row.push(tgBtn('cancel', 'Отменить', { callback_data: `ord:canceled:${orderId}`, style: 'danger' }));
   return row.length ? { inline_keyboard: [row] } : undefined;
 }
 
 function formatAdminOrderCard(o) {
   return [
-    `🛒 <b>Заказ ${escHtml(o.id)}</b> · ${escHtml(ORDER_STATUS_RU[o.status] || o.status)}`,
-    `Товар: <b>${escHtml(o.title)}</b>`,
-    `Куда: <code>${escHtml(o.account)}</code>`,
-    `Сумма: <b>${Number(o.amount).toLocaleString('ru-RU')} ₽</b>`,
-    `Клиент: ${escHtml(o.user_name || '—')}${o.user_email ? ` (${escHtml(o.user_email)})` : ''}`,
-    `Админка: ${PUBLIC_URL}/admin.html`,
+    `${tgEmoji('cart')} <b>Заказ ${escHtml(o.id)}</b> · ${escHtml(ORDER_STATUS_RU[o.status] || o.status)}`,
+    `<blockquote>Товар: <b>${escHtml(o.title)}</b>\nКуда: <code>${escHtml(o.account)}</code>\nСумма: <b>${Number(o.amount).toLocaleString('ru-RU')} ₽</b>\nКлиент: ${escHtml(o.user_name || '—')}${o.user_email ? ` (${escHtml(o.user_email)})` : ''}</blockquote>`,
+    `${tgEmoji('site')} Админка: ${PUBLIC_URL}/admin.html`,
   ].join('\n');
 }
 
@@ -311,11 +353,11 @@ async function notifyCustomerOrderStatus(o, status) {
   const tgIdent = db.prepare(`SELECT subject FROM identities WHERE user_id = ? AND provider = 'telegram'`).get(o.user_id);
   if (!tgIdent) return;
   const msgs = {
-    paid: `✅ Оплата по заказу <b>${escHtml(o.id)}</b> получена!\n${escHtml(o.title)} → <code>${escHtml(o.account)}</code>.\nМы уже передали заказ в выдачу.`,
-    processing: `⏳ Заказ <b>${escHtml(o.id)}</b> взят в работу.\n${escHtml(o.title)} скоро будет зачислен на <code>${escHtml(o.account)}</code>.`,
-    done: `🎉 Заказ <b>${escHtml(o.id)}</b> выполнен!\n${escHtml(o.title)} зачислен на <code>${escHtml(o.account)}</code>. Спасибо за покупку в Vaigame!`,
-    canceled: `❌ Заказ <b>${escHtml(o.id)}</b> отменён. Если есть вопросы — напишите нам прямо сюда.`,
-    refunded: `↩️ По заказу <b>${escHtml(o.id)}</b> оформлен возврат средств.`,
+    paid: `${tgEmoji('done')} <b>Оплата по заказу ${escHtml(o.id)} получена</b>\n<blockquote>${escHtml(o.title)} → <code>${escHtml(o.account)}</code>\nЗаказ передан в выдачу.</blockquote>`,
+    processing: `${tgEmoji('work')} <b>Заказ ${escHtml(o.id)} взят в работу</b>\n<blockquote>${escHtml(o.title)} скоро будет зачислен на <code>${escHtml(o.account)}</code>.</blockquote>`,
+    done: `${tgEmoji('vaigame')} <b>Заказ ${escHtml(o.id)} выполнен!</b>\n<blockquote>${escHtml(o.title)} зачислен на <code>${escHtml(o.account)}</code>.\nСпасибо за покупку в Vaigame!</blockquote>`,
+    canceled: `${tgEmoji('cancel')} <b>Заказ ${escHtml(o.id)} отменён</b>\n<blockquote>Если есть вопросы — напишите прямо в этот чат.</blockquote>`,
+    refunded: `${tgEmoji('refund')} <b>Возврат по заказу ${escHtml(o.id)}</b>\n<blockquote>Средства возвращены тем же способом оплаты.</blockquote>`,
   };
   if (!msgs[status]) return;
   await tgCall('sendMessage', { chat_id: tgIdent.subject, text: msgs[status], parse_mode: 'HTML' });
@@ -360,23 +402,23 @@ async function handleTelegramUpdate(u) {
 
     await tgCall('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
     const FAQ_ANSWERS = {
-      delivery: '⚡ <b>Сроки выдачи</b>\nОбычно 1–5 минут после оплаты (максимум до 24 часов). Статус заказа всегда виден в разделе «Мои покупки» на сайте.',
-      pay: '💳 <b>Способы оплаты</b>\nСБП, банковские карты РФ и криптовалюта (USDT) через платёжную страницу.',
-      safety: '🛡 <b>Безопасность аккаунта</b>\nМы пополняем только официальными способами (по ID, нику, логину или официальным кодом). Пароль от аккаунта никогда не спрашиваем.',
-      refund: '↩️ <b>Возврат средств</b>\nЕсли товар не был зачислен — вернём полную сумму. Напишите номер заказа (например, <code>VG-...</code>) оператору.',
+      delivery: `${tgEmoji('delivery')} <b>Сроки выдачи</b>\n<blockquote>Обычно 1–5 минут после оплаты (максимум до 24 часов). Статус заказа всегда виден в разделе «Мои покупки» на сайте.</blockquote>`,
+      pay: `${tgEmoji('pay')} <b>Способы оплаты</b>\n<blockquote>СБП, банковские карты РФ и криптовалюта (USDT) через защищённую платёжную страницу.</blockquote>`,
+      safety: `${tgEmoji('safety')} <b>Безопасность аккаунта</b>\n<blockquote>Пополняем только официальными способами — по ID, нику, логину или официальным кодом. Пароль от аккаунта никогда не спрашиваем.</blockquote>`,
+      refund: `${tgEmoji('refund')} <b>Возврат средств</b>\n<blockquote>Если товар не был зачислен — вернём полную сумму. Напишите номер заказа (например, <code>VG-...</code>) оператору.</blockquote>`,
     };
     if (data === 'faq:operator') {
       db.prepare(`INSERT INTO tg_users (chat_id, awaiting_support, updated_at) VALUES (?, 1, datetime('now'))
         ON CONFLICT(chat_id) DO UPDATE SET awaiting_support = 1, updated_at = datetime('now')`).run(chatId);
       await tgCall('sendMessage', {
         chat_id: chatId, parse_mode: 'HTML',
-        text: '💬 Напишите ваш вопрос одним или несколькими сообщениями (можно с номером заказа <code>VG-...</code> и скриншотом) — оператор ответит прямо здесь.',
+        text: `${tgEmoji('operator')} <b>Чат с оператором</b>\n<blockquote>Напишите ваш вопрос одним или несколькими сообщениями (можно с номером заказа <code>VG-...</code> и скриншотом) — ответим прямо здесь.</blockquote>`,
       });
     } else if (data === 'faq:orders') {
       const list = getCustomerOrdersByTg(cq.from.id);
       const text = list.length
-        ? '📦 <b>Ваши последние заказы:</b>\n\n' + list.map(o => `• <code>${escHtml(o.id)}</code> — ${escHtml(o.title)} (${Number(o.amount).toLocaleString('ru-RU')} ₽) · <b>${escHtml(ORDER_STATUS_RU[o.status] || o.status)}</b>`).join('\n')
-        : `📦 Не нашли заказов, привязанных к этому Telegram.\nЕсли вы оформляли заказ через email/Google/Steam, напишите номер заказа (<code>VG-...</code>) — оператор проверит статус.\nЛичный кабинет: ${PUBLIC_URL}/#/account`;
+        ? `${tgEmoji('orders')} <b>Ваши последние заказы</b>\n<blockquote>` + list.map(o => `• <code>${escHtml(o.id)}</code> — ${escHtml(o.title)} (${Number(o.amount).toLocaleString('ru-RU')} ₽) · <b>${escHtml(ORDER_STATUS_RU[o.status] || o.status)}</b>`).join('\n') + '</blockquote>'
+        : `${tgEmoji('orders')} <b>Мои заказы</b>\n<blockquote>Не нашли заказов, привязанных к этому Telegram. Если вы оформляли заказ через email/Google/Steam, пришлите номер <code>VG-...</code> — оператор проверит статус.</blockquote>`;
       await tgCall('sendMessage', { chat_id: chatId, text, parse_mode: 'HTML', disable_web_page_preview: true, reply_markup: tgMainKeyboard() });
     } else if (data.startsWith('faq:') && FAQ_ANSWERS[data.slice(4)]) {
       await tgCall('sendMessage', { chat_id: chatId, text: FAQ_ANSWERS[data.slice(4)], parse_mode: 'HTML', reply_markup: tgMainKeyboard() });
@@ -394,7 +436,7 @@ async function handleTelegramUpdate(u) {
   if (/^\/myid(@\w+)?$/i.test(text)) {
     await tgCall('sendMessage', {
       chat_id: chatId, parse_mode: 'HTML',
-      text: `ID этого чата: <code>${escHtml(chatId)}</code>\nУкажите его в <code>TELEGRAM_SUPPORT_CHAT_ID</code> на сервере, чтобы получать заказы и отвечать клиентам.`,
+      text: `${tgEmoji('vaigame')} ID этого чата: <code>${escHtml(chatId)}</code>\n<blockquote>Укажите его в <code>TELEGRAM_SUPPORT_CHAT_ID</code> на сервере, чтобы получать заказы и отвечать клиентам.</blockquote>`,
     });
     return;
   }
@@ -408,7 +450,7 @@ async function handleTelegramUpdate(u) {
     if (msg.text) {
       await tgCall('sendMessage', {
         chat_id: link.chat_id, parse_mode: 'HTML',
-        text: `👨‍💻 <b>Поддержка Vaigame</b>${link.order_id ? ` (${escHtml(link.order_id)})` : ''}:\n${escHtml(msg.text)}`,
+        text: `${tgEmoji('vaigame')} <b>Поддержка Vaigame</b>${link.order_id ? ` · <code>${escHtml(link.order_id)}</code>` : ''}\n${escHtml(msg.text)}`,
       });
     } else {
       await tgCall('copyMessage', { chat_id: link.chat_id, from_chat_id: chatId, message_id: msg.message_id });
@@ -426,7 +468,7 @@ async function handleTelegramUpdate(u) {
         ON CONFLICT(chat_id) DO UPDATE SET active_order_id = excluded.active_order_id, awaiting_support = 1, updated_at = datetime('now')`).run(chatId, orderId || null);
       await tgCall('sendMessage', {
         chat_id: chatId, parse_mode: 'HTML',
-        text: `👋 Вы обратились по заказу <b>${escHtml(orderId)}</b>.\nНапишите ваш вопрос или отправьте код подтверждения/скриншот прямо сюда — оператор ответит в ближайшее время.`,
+        text: `${tgEmoji('vaigame')} <b>Обращение по заказу</b> <code>${escHtml(orderId)}</code>\n<blockquote>Напишите ваш вопрос или отправьте код подтверждения / скриншот прямо сюда — оператор ответит в ближайшее время.</blockquote>`,
         reply_markup: tgMainKeyboard(),
       });
       return;
@@ -437,7 +479,7 @@ async function handleTelegramUpdate(u) {
     }
     await tgCall('sendMessage', {
       chat_id: chatId, parse_mode: 'HTML',
-      text: '👋 Привет! Это поддержка <b>Vaigame</b>.\nВыберите тему кнопкой ниже или просто напишите ваш вопрос (если по заказу — укажите номер <code>VG-...</code>).',
+      text: `${tgEmoji('vaigame')} <b>Vaigame · Поддержка 24/7</b>\n<blockquote>Выберите тему кнопкой ниже или просто напишите ваш вопрос (если по заказу — укажите номер <code>VG-...</code>).</blockquote>`,
       reply_markup: tgMainKeyboard(),
     });
     return;
@@ -454,14 +496,14 @@ async function handleTelegramUpdate(u) {
   if (!TG_SUPPORT_CHAT) {
     await tgCall('sendMessage', {
       chat_id: chatId, parse_mode: 'HTML',
-      text: '✅ Сообщение получено! Оператор скоро подключится.\nТакже вы можете выбрать частый вопрос ниже:',
+      text: `${tgEmoji('done')} <b>Сообщение получено!</b>\n<blockquote>Оператор скоро подключится. Пока можно выбрать частый вопрос ниже:</blockquote>`,
       reply_markup: tgMainKeyboard(),
     });
     return;
   }
   const fromName = [msg.from?.first_name, msg.from?.last_name].filter(Boolean).join(' ') || 'Клиент';
   const fromTag = msg.from?.username ? `@${msg.from.username}` : `id ${msg.from?.id}`;
-  const header = `💬 <b>${escHtml(fromName)}</b> (${escHtml(fromTag)})${orderId ? ` · заказ <code>${escHtml(orderId)}</code>` : ''}\n<i>Ответьте (Reply) на это сообщение, чтобы написать клиенту.</i>`;
+  const header = `${tgEmoji('operator')} <b>${escHtml(fromName)}</b> (${escHtml(fromTag)})${orderId ? ` · заказ <code>${escHtml(orderId)}</code>` : ''}\n<i>Ответьте (Reply) на это сообщение, чтобы написать клиенту.</i>`;
   let sent;
   if (msg.text) {
     sent = await tgCall('sendMessage', { chat_id: TG_SUPPORT_CHAT, parse_mode: 'HTML', text: `${header}\n\n${escHtml(msg.text)}` });
@@ -472,7 +514,7 @@ async function handleTelegramUpdate(u) {
   if (sent?.message_id) {
     db.prepare('INSERT OR REPLACE INTO tg_messages (admin_msg_id, chat_id, order_id) VALUES (?, ?, ?)').run(sent.message_id, chatId, orderId);
   }
-  await tgCall('sendMessage', { chat_id: chatId, text: '✅ Передали оператору, скоро ответим!' });
+  await tgCall('sendMessage', { chat_id: chatId, parse_mode: 'HTML', text: `${tgEmoji('done')} Передали оператору, скоро ответим!` });
 }
 
 function newState(res) {
