@@ -338,6 +338,11 @@ body.collapsed .side-head{flex-direction:column;gap:8px;padding:4px 0 12px}
 .summary .row{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--panel-line);font-size:15px}
 .summary .row span{color:var(--panel-muted)}
 .summary .row b{text-align:right}
+.promo-row{display:flex;gap:8px;margin-top:14px}
+.promo-row input{flex:1;min-width:0;height:42px;border-radius:12px;border:1px solid var(--panel-line);background:#18181b;color:#fff;padding:0 12px;font-size:14px;text-transform:uppercase;outline:0}
+.promo-row input:focus{border-color:var(--lime-hi)}
+.promo-row button{padding:0 14px;height:42px;border-radius:12px;background:var(--panel-2);border:1px solid var(--panel-line);color:#fff;font-weight:600;font-size:13.5px;white-space:nowrap}
+.promo-row button:hover{border-color:var(--lime-hi);color:var(--lime-hi)}
 .note{font-size:13px;color:var(--muted);margin-top:14px;line-height:1.5}
 .dark .note{color:var(--panel-muted)}
 

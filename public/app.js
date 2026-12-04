@@ -42,11 +42,11 @@
   }
 
   let catalog;
-  try { catalog = await (await fetch('catalog.json?v=1796403932')).json(); }
+  try { catalog = await API.catalog(); }
   catch (e) { toast('Не удалось загрузить каталог. Обновите страницу.'); return; }
   const games = catalog.games;
   const byId = Object.fromEntries(games.map(g => [g.id, g]));
-  const minPrice = g => g.custom ? `от ${g.custom.min} ₽` : 'от ' + rub(Math.min(...g.packages.map(p => p.price)));
+  const minPrice = g => g.custom ? `от ${g.custom.min} ₽` : (g.packages.length ? 'от ' + rub(Math.min(...g.packages.map(p => p.price))) : '—');
   let user = null;
   let supportBot = 'vaigame_bot';
   const supportUrl = start => `https://t.me/${supportBot}?start=${encodeURIComponent(start || 'support')}`;
@@ -211,20 +211,24 @@
 
   // ───────── Быстрое пополнение Steam ─────────
   const amt = $('#steamAmt');
-  const steamFee = Number(byId.steam?.custom?.fee || 0);
-  const steamSum = () => parseInt(amt.value.replace(/\D/g, ''), 10) || 0;
-  const calc = () => {
-    const total = Math.round(steamSum() * (1 + steamFee / 100));
-    $('#steamPay').textContent = rub(total);
-    if ($('#steamFeeNote')) $('#steamFeeNote').textContent = `Только для аккаунтов с регионом Россия. Комиссия ${steamFee}%.`;
-  };
-  calc();
-  amt.addEventListener('input', calc);
-  $('#quick').addEventListener('click', e => { if (e.target.tagName === 'BUTTON') { amt.value = e.target.textContent.replace(/\s/g, ''); calc(); } });
-  $('#steamForm').addEventListener('submit', e => {
-    e.preventDefault();
-    checkout({ gameId: 'steam', amount: steamSum(), account: $('#steamLogin').value }, $('#steamErr'));
-  });
+  if (!byId.steam) {
+    $('#steamForm').hidden = true;
+  } else {
+    const steamFee = Number(byId.steam.custom?.fee || 0);
+    const steamSum = () => parseInt(amt.value.replace(/\D/g, ''), 10) || 0;
+    const calc = () => {
+      const total = Math.round(steamSum() * (1 + steamFee / 100));
+      $('#steamPay').textContent = rub(total);
+      if ($('#steamFeeNote')) $('#steamFeeNote').textContent = `Только для аккаунтов с регионом Россия. Комиссия ${steamFee}%.`;
+    };
+    calc();
+    amt.addEventListener('input', calc);
+    $('#quick').addEventListener('click', e => { if (e.target.tagName === 'BUTTON') { amt.value = e.target.textContent.replace(/\s/g, ''); calc(); } });
+    $('#steamForm').addEventListener('submit', e => {
+      e.preventDefault();
+      checkout({ gameId: 'steam', amount: steamSum(), account: $('#steamLogin').value }, $('#steamErr'));
+    });
+  }
 
   // Ссылки «к разделу на главной» и сброс фильтра категорий при возврате на главную / в каталог.
   document.addEventListener('click', e => {
@@ -441,7 +445,10 @@
             <div class="row"><span>Игра</span><b>${esc(g.name)}</b></div>
             <div class="row"><span>Товар</span><b id="sItem">—</b></div>
             <div class="row"><span>Комиссия</span><b id="sFee">0 ₽</b></div>
+            <div class="row" id="sDiscRow" hidden><span>Скидка</span><b id="sDisc" style="color:var(--ok)">—</b></div>
           </div>
+          <div class="promo-row"><input id="gPromo" placeholder="Промокод (если есть)" autocomplete="off" maxlength="24"><button type="button" id="gPromoBtn">Применить</button></div>
+          <p class="note" id="gPromoMsg" hidden style="margin-top:6px"></p>
           <div class="sum"><span>К оплате</span><b id="sTotal">—</b></div>
           <p class="err" id="gErr" hidden></p>
           <button class="cta" id="gBuy" type="button" style="width:100%;margin-top:18px">Перейти к оплате <svg class="i"><use href="#i-arrow"/></svg></button>
@@ -450,26 +457,64 @@
       </div>`;
 
     let pkg = g.packages[0];
-    const update = () => {
+    let appliedPromo = null;
+    const baseTotal = () => {
       if (custom) {
         const v = parseInt($('#gAmount').value.replace(/\D/g, ''), 10) || 0;
         const feePct = Number(g.custom.fee || 0);
-        const total = Math.round(v * (1 + feePct / 100));
-        const feeRub = Math.max(0, total - v);
+        return Math.round(v * (1 + feePct / 100));
+      }
+      return pkg ? pkg.price : 0;
+    };
+    const update = () => {
+      const rawTotal = baseTotal();
+      if (custom) {
+        const v = parseInt($('#gAmount').value.replace(/\D/g, ''), 10) || 0;
+        const feePct = Number(g.custom.fee || 0);
+        const feeRub = Math.max(0, rawTotal - v);
         $('#sItem').textContent = 'Пополнение на ' + rub(v);
         $('#sFee').textContent = feePct ? `${rub(feeRub)} (${feePct}%)` : '0 ₽';
-        $('#sTotal').textContent = rub(total);
       } else {
         $('#sItem').textContent = pkg.title;
         $('#sFee').textContent = '0 ₽';
-        $('#sTotal').textContent = rub(pkg.price);
       }
+      let finalTotal = rawTotal;
+      if (appliedPromo && rawTotal > 0) {
+        const disc = appliedPromo.type === 'percent'
+          ? Math.min(rawTotal - 1, Math.round(rawTotal * appliedPromo.value / 100))
+          : Math.min(rawTotal - 1, appliedPromo.value);
+        finalTotal = Math.max(1, rawTotal - Math.max(0, disc));
+        $('#sDiscRow').hidden = false;
+        $('#sDisc').textContent = `−${rub(Math.max(0, disc))} (${appliedPromo.code})`;
+      } else {
+        $('#sDiscRow').hidden = true;
+      }
+      $('#sTotal').textContent = rub(finalTotal);
+    };
+    $('#gPromoBtn').onclick = async () => {
+      const code = $('#gPromo').value.trim();
+      const msg = $('#gPromoMsg');
+      if (!code) { appliedPromo = null; msg.hidden = true; update(); return; }
+      try {
+        const r = await API.checkPromo(code, baseTotal());
+        appliedPromo = r;
+        msg.textContent = `Промокод ${r.code} применён (−${rub(r.discount)})`;
+        msg.style.color = 'var(--ok)';
+        msg.hidden = false;
+      } catch (ex) {
+        appliedPromo = null;
+        msg.textContent = ex.message;
+        msg.style.color = 'var(--danger)';
+        msg.hidden = false;
+      }
+      update();
     };
     const submitGame = () => checkout({
       gameId: g.id,
       packageId: pkg && pkg.id,
       amount: custom ? parseInt($('#gAmount').value.replace(/\D/g, ''), 10) : undefined,
       account: $('#gAccount').value,
+      promoCode: appliedPromo ? appliedPromo.code : undefined,
     }, $('#gErr'));
     if (custom) {
       $('#gAmount').addEventListener('input', update);

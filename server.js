@@ -106,15 +106,82 @@ function createSession(res, userId) {
 function currentUser(req) {
   const token = parseCookies(req).sid;
   if (!token) return null;
-  const u = db.prepare(`SELECT u.id, u.email, u.name, u.is_admin FROM sessions s JOIN users u ON u.id = s.user_id
+  const u = db.prepare(`SELECT u.id, u.email, u.name, u.is_admin, u.is_banned, u.ban_reason FROM sessions s JOIN users u ON u.id = s.user_id
                      WHERE s.token_hash = ? AND s.expires_at > ?`).get(sha(token), Date.now());
-  return u ? publicUser(u) : null;
+  if (!u || u.is_banned) return null;
+  db.prepare(`UPDATE users SET last_seen_at = datetime('now') WHERE id = ?`).run(u.id);
+  return publicUser(u);
 }
 const ADMIN_EMAILS = (process.env.ADMIN_EMAILS || '').toLowerCase().split(',').map(s => s.trim()).filter(Boolean);
 const publicUser = u => ({
   id: u.id, email: u.email || null, name: u.name,
   isAdmin: !!u.is_admin || (!!u.email && ADMIN_EMAILS.includes(u.email.toLowerCase())),
 });
+function logAdmin(admin, action, target, details) {
+  try {
+    db.prepare('INSERT INTO admin_log (admin_name, action, target, details) VALUES (?, ?, ?, ?)')
+      .run(admin?.name || admin?.email || 'admin', action, target ? String(target) : null, details ? String(details) : null);
+  } catch {}
+}
+
+// ───────── Динамический каталог (оверрайды цен и скрытия из SQLite) ─────────
+function getEffectiveCatalog({ includeHidden = false } = {}) {
+  const ovRows = db.prepare('SELECT * FROM catalog_overrides').all();
+  const ovMap = new Map(ovRows.map(r => [r.game_id, r]));
+  const games = [];
+  for (const base of catalog.games) {
+    const ov = ovMap.get(base.id);
+    const hidden = !!(ov && ov.hidden);
+    if (!includeHidden && hidden) continue;
+    let pkgOv = {};
+    let customOv = null;
+    try { if (ov?.packages_json) pkgOv = JSON.parse(ov.packages_json); } catch {}
+    try { if (ov?.custom_json) customOv = JSON.parse(ov.custom_json); } catch {}
+
+    const g = { ...base };
+    if (includeHidden) {
+      g.hidden = hidden;
+      g.hasOverride = !!ov;
+      g.updatedAt = ov?.updated_at || null;
+      g.updatedBy = ov?.updated_by || null;
+    }
+    if (base.custom) {
+      g.custom = {
+        ...base.custom,
+        ...(customOv?.min != null ? { min: Number(customOv.min) } : {}),
+        ...(customOv?.max != null ? { max: Number(customOv.max) } : {}),
+        ...(customOv?.fee != null ? { fee: Number(customOv.fee) } : {}),
+      };
+      if (includeHidden) g.baseCustom = { ...base.custom };
+    }
+    const pkgs = [];
+    for (const bp of base.packages || []) {
+      const po = pkgOv[bp.id] || {};
+      const pHidden = !!po.hidden;
+      if (!includeHidden && pHidden) continue;
+      const price = po.price != null && Number(po.price) > 0 ? Math.round(Number(po.price)) : bp.price;
+      pkgs.push(includeHidden ? { ...bp, basePrice: bp.price, price, hidden: pHidden } : { ...bp, price });
+    }
+    if (!includeHidden && !base.custom && !base.partner && pkgs.length === 0) continue;
+    g.packages = pkgs;
+    games.push(g);
+  }
+  return { categories: catalog.categories, games };
+}
+
+function evaluatePromo(rawCode, baseAmount) {
+  const code = String(rawCode || '').trim().toUpperCase();
+  if (!code) return null;
+  const p = db.prepare('SELECT * FROM promos WHERE code = ?').get(code);
+  if (!p || !p.active) throw httpError(400, 'Промокод не найден или неактивен.');
+  if (p.max_uses != null && p.uses >= p.max_uses) throw httpError(400, 'Лимит использований промокода исчерпан.');
+  if (baseAmount < (p.min_amount || 0)) throw httpError(400, `Промокод действует от ${p.min_amount} ₽.`);
+  const discount = p.type === 'percent'
+    ? Math.min(baseAmount - 1, Math.round(baseAmount * p.value / 100))
+    : Math.min(baseAmount - 1, p.value);
+  const safeDiscount = Math.max(0, discount);
+  return { code: p.code, type: p.type, value: p.value, discount: safeDiscount, finalAmount: Math.max(1, baseAmount - safeDiscount) };
+}
 function setCookie(res, name, value, maxAge, cookiePath = '/') {
   const parts = [`${name}=${value}`, `Path=${cookiePath}`, 'HttpOnly', 'SameSite=Lax', `Max-Age=${maxAge}`];
   if (COOKIE_SECURE) parts.push('Secure');
@@ -544,8 +611,10 @@ function signInWith(res, provider, { subject, email, name }) {
     }
     db.prepare('INSERT INTO identities (provider, subject, user_id) VALUES (?, ?, ?)').run(provider, subject, userId);
   }
+  const existingUser = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
+  if (existingUser?.is_banned) throw httpError(403, `Аккаунт заблокирован${existingUser.ban_reason ? ': ' + existingUser.ban_reason : '.'}`);
   createSession(res, userId);
-  return publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(userId));
+  return publicUser(existingUser);
 }
 
 async function oauthCallback(provider, req, res, url) {
@@ -607,6 +676,12 @@ const ORDER_STATUSES = ['pending', 'paid', 'processing', 'done', 'canceled', 're
 const routes = {
   'GET /api/health': () => ({ ok: true, paymentMode: PAYMENT_MODE }),
   'GET /api/config': () => ({ paymentMode: PAYMENT_MODE, fulfillmentMode: FULFILLMENT_MODE, supportBot: TG_TOKEN ? TG_BOT_USERNAME : null }),
+  'GET /api/catalog': () => getEffectiveCatalog({ includeHidden: false }),
+  'POST /api/promo/check': ({ body }) => {
+    const amount = Math.round(Number(body.amount || 0));
+    if (amount <= 0) throw httpError(400, 'Некорректная сумма.');
+    return { valid: true, ...evaluatePromo(body.code, amount) };
+  },
 
   // ───── Быстрый вход ─────
   'GET /api/auth/providers': () => ({
@@ -639,7 +714,7 @@ const routes = {
     try {
       if (OAUTH[params.provider]?.id) return await oauthCallback(params.provider, req, res, url);
       if (params.provider === 'steam' && STEAM_ON) return await steamCallback(req, res, url);
-    } catch (e) { console.error(e); return authDone(false, 'Не удалось войти'); }
+    } catch (e) { console.error(e); return authDone(false, e.status === 403 ? e.message : 'Не удалось войти'); }
     return authDone(false, 'Этот способ входа пока не подключён');
   },
 
@@ -658,8 +733,12 @@ const routes = {
     return {
       users: one('SELECT COUNT(*) n FROM users').n,
       usersToday: one(`SELECT COUNT(*) n FROM users WHERE created_at >= date('now')`).n,
+      bannedUsers: one('SELECT COUNT(*) n FROM users WHERE is_banned = 1').n,
       orders: one('SELECT COUNT(*) n FROM orders').n,
       ordersToday: one(`SELECT COUNT(*) n FROM orders WHERE created_at >= date('now')`).n,
+      pendingFulfill: one(`SELECT COUNT(*) n FROM orders WHERE status IN ('paid','processing')`).n,
+      hiddenGames: one('SELECT COUNT(*) n FROM catalog_overrides WHERE hidden = 1').n,
+      activePromos: one('SELECT COUNT(*) n FROM promos WHERE active = 1').n,
       revenue: one(`SELECT COALESCE(SUM(amount),0) s FROM orders WHERE status IN ('paid','processing','done')`).s,
       revenueToday: one(`SELECT COALESCE(SUM(amount),0) s FROM orders WHERE status IN ('paid','processing','done') AND created_at >= date('now')`).s,
       byStatus: Object.fromEntries(db.prepare('SELECT status, COUNT(*) n FROM orders GROUP BY status').all().map(r => [r.status, r.n])),
@@ -671,11 +750,44 @@ const routes = {
     requireAdmin(user);
     const status = url.searchParams.get('status') || '';
     const q = (url.searchParams.get('q') || '').trim().toLowerCase();
-    const rows = db.prepare(`SELECT o.*, u.email, u.name FROM orders o JOIN users u ON u.id = o.user_id
-      WHERE (? = '' OR o.status = ?) ORDER BY o.created_at DESC LIMIT 500`).all(status, status)
-      .filter(o => !q || [o.id, o.account, o.title, o.email || '', o.name || ''].join(' ').toLowerCase().includes(q))
+    const sql = status === 'queue'
+      ? `SELECT o.*, u.email, u.name FROM orders o JOIN users u ON u.id = o.user_id WHERE o.status IN ('paid','processing') ORDER BY o.created_at DESC LIMIT 500`
+      : `SELECT o.*, u.email, u.name FROM orders o JOIN users u ON u.id = o.user_id WHERE (? = '' OR o.status = ?) ORDER BY o.created_at DESC LIMIT 500`;
+    const rows = (status === 'queue' ? db.prepare(sql).all() : db.prepare(sql).all(status, status))
+      .filter(o => !q || [o.id, o.account, o.title, o.email || '', o.name || '', o.promo_code || ''].join(' ').toLowerCase().includes(q))
       .slice(0, 200);
-    return { orders: rows.map(o => ({ ...publicOrder(o), userId: o.user_id, userName: o.name, userEmail: o.email, paymentId: o.payment_id, updatedAt: o.updated_at })) };
+    return { orders: rows.map(o => ({ ...publicOrder(o), userId: o.user_id, userName: o.name, userEmail: o.email, paymentId: o.payment_id, promoCode: o.promo_code || null, discount: o.discount || 0, updatedAt: o.updated_at })) };
+  },
+
+  'POST /api/admin/orders': ({ user, body }) => {
+    requireAdmin(user);
+    const targetUser = db.prepare('SELECT * FROM users WHERE id = ?').get(Number(body.userId));
+    if (!targetUser) throw httpError(404, 'Пользователь не найден.');
+    const eff = getEffectiveCatalog({ includeHidden: true });
+    const game = eff.games.find(g => g.id === body.gameId);
+    if (!game) throw httpError(400, 'Игра не найдена.');
+    const account = String(body.account || '').trim().slice(0, 120);
+    if (account.length < 2) throw httpError(400, 'Укажите игровой аккаунт / ID.');
+    const status = ORDER_STATUSES.includes(body.status) ? body.status : 'paid';
+    let title, amount, packageId = null;
+    if (game.custom || !body.packageId) {
+      amount = Math.round(Number(body.amount));
+      if (!(amount > 0 && amount <= 1_000_000)) throw httpError(400, 'Укажите корректную сумму.');
+      title = body.title ? String(body.title).trim().slice(0, 120) : `${game.name}: пополнение на ${amount.toLocaleString('ru-RU')} ₽`;
+    } else {
+      const pkg = (game.packages || []).find(p => p.id === body.packageId);
+      if (!pkg) throw httpError(400, 'Пакет не найден.');
+      title = `${game.name}: ${pkg.title}`;
+      amount = body.amount ? Math.round(Number(body.amount)) : pkg.price;
+      packageId = pkg.id;
+    }
+    const id = 'VG-' + crypto.randomBytes(4).toString('hex').toUpperCase();
+    db.prepare('INSERT INTO orders (id, user_id, game_id, package_id, title, account, amount, status, payment_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(id, targetUser.id, game.id, packageId, title, account, amount, status, 'manual-' + user.id);
+    logAdmin(user, 'order.create', id, `${targetUser.name} · ${title} · ${amount} ₽ (${status})`);
+    const created = db.prepare('SELECT * FROM orders WHERE id = ?').get(id);
+    if (status === 'paid' || status === 'done') notifyCustomerOrderStatus(created, status).catch(() => {});
+    return { order: publicOrder(created) };
   },
 
   'POST /api/admin/orders/:id/status': ({ user, params, body }) => {
@@ -685,6 +797,7 @@ const routes = {
     if (!o) throw httpError(404, 'Заказ не найден.');
     setStatus(params.id, body.status);
     if (o.status !== body.status) {
+      logAdmin(user, 'order.status', params.id, `${o.status} → ${body.status}`);
       notifyCustomerOrderStatus(o, body.status).catch(e => console.error('tg status notify:', e.message));
     }
     return { ok: true };
@@ -693,14 +806,210 @@ const routes = {
   'GET /api/admin/users': ({ user, url }) => {
     requireAdmin(user);
     const q = (url.searchParams.get('q') || '').trim().toLowerCase();
-    const rows = db.prepare(`SELECT u.id, u.email, u.name, u.is_admin, u.created_at,
+    const filter = url.searchParams.get('filter') || '';
+    const rows = db.prepare(`SELECT u.id, u.email, u.name, u.is_admin, u.is_banned, u.ban_reason, u.admin_note, u.last_seen_at, u.created_at,
         (SELECT GROUP_CONCAT(provider) FROM identities i WHERE i.user_id = u.id) providers,
         (SELECT COUNT(*) FROM orders o WHERE o.user_id = u.id) orders,
         (SELECT COALESCE(SUM(amount),0) FROM orders o WHERE o.user_id = u.id AND o.status IN ('paid','processing','done')) spent
       FROM users u ORDER BY u.created_at DESC LIMIT 500`).all()
-      .filter(u => !q || [String(u.id), u.email || '', u.name || ''].join(' ').toLowerCase().includes(q))
+      .map(u => ({
+        ...publicUser(u),
+        isBanned: !!u.is_banned, banReason: u.ban_reason || '', adminNote: u.admin_note || '',
+        lastSeenAt: u.last_seen_at || null, createdAt: u.created_at,
+        providers: u.providers ? u.providers.split(',') : [], orders: u.orders, spent: u.spent,
+      }))
+      .filter(u => {
+        if (filter === 'banned' && !u.isBanned) return false;
+        if (filter === 'admins' && !u.isAdmin) return false;
+        return !q || [String(u.id), u.email || '', u.name || '', u.adminNote || ''].join(' ').toLowerCase().includes(q);
+      })
       .slice(0, 200);
-    return { users: rows.map(u => ({ ...publicUser(u), createdAt: u.created_at, providers: u.providers ? u.providers.split(',') : [], password: undefined, orders: u.orders, spent: u.spent })) };
+    return { users: rows };
+  },
+
+  'GET /api/admin/users/:id': ({ user, params }) => {
+    requireAdmin(user);
+    const u = db.prepare('SELECT * FROM users WHERE id = ?').get(Number(params.id));
+    if (!u) throw httpError(404, 'Пользователь не найден.');
+    const identities = db.prepare('SELECT provider, subject, created_at FROM identities WHERE user_id = ? ORDER BY created_at').all(u.id);
+    const orders = db.prepare('SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC LIMIT 100').all(u.id);
+    const paidOrders = orders.filter(o => ['paid', 'processing', 'done'].includes(o.status));
+    const spent = paidOrders.reduce((s, o) => s + o.amount, 0);
+    const activeSessions = db.prepare('SELECT COUNT(*) n FROM sessions WHERE user_id = ? AND expires_at > ?').get(u.id, Date.now()).n;
+    return {
+      user: {
+        ...publicUser(u),
+        hasPassword: !!u.pass_hash,
+        consentAt: u.consent_at,
+        createdAt: u.created_at,
+        lastSeenAt: u.last_seen_at || null,
+        isBanned: !!u.is_banned,
+        banReason: u.ban_reason || '',
+        adminNote: u.admin_note || '',
+        activeSessions,
+        identities,
+        stats: { totalOrders: orders.length, paidOrders: paidOrders.length, spent, avgCheck: paidOrders.length ? Math.round(spent / paidOrders.length) : 0 },
+        orders: orders.map(o => ({ ...publicOrder(o), promoCode: o.promo_code || null, discount: o.discount || 0, paymentId: o.payment_id, updatedAt: o.updated_at })),
+      },
+    };
+  },
+
+  'POST /api/admin/users/:id': ({ user, params, body }) => {
+    requireAdmin(user);
+    const uid = Number(params.id);
+    const u = db.prepare('SELECT * FROM users WHERE id = ?').get(uid);
+    if (!u) throw httpError(404, 'Пользователь не найден.');
+    const changes = [];
+    if (typeof body.isBanned === 'boolean') {
+      if (uid === user.id && body.isBanned) throw httpError(400, 'Нельзя заблокировать самого себя.');
+      const reason = body.isBanned ? String(body.banReason || '').trim().slice(0, 200) : null;
+      db.prepare('UPDATE users SET is_banned = ?, ban_reason = ? WHERE id = ?').run(body.isBanned ? 1 : 0, reason, uid);
+      if (body.isBanned) db.prepare('DELETE FROM sessions WHERE user_id = ?').run(uid);
+      changes.push(body.isBanned ? `бан (${reason || 'без причины'})` : 'разбан');
+    }
+    if (typeof body.adminNote === 'string') {
+      const note = body.adminNote.trim().slice(0, 500) || null;
+      db.prepare('UPDATE users SET admin_note = ? WHERE id = ?').run(note, uid);
+      changes.push('обновлена заметка');
+    }
+    if (typeof body.isAdmin === 'boolean') {
+      if (uid === user.id && !body.isAdmin) throw httpError(400, 'Нельзя снять права админа с самого себя.');
+      db.prepare('UPDATE users SET is_admin = ? WHERE id = ?').run(body.isAdmin ? 1 : 0, uid);
+      changes.push(body.isAdmin ? 'выдан админ' : 'снят админ');
+    }
+    if (changes.length) logAdmin(user, 'user.update', `#${uid} (${u.name})`, changes.join(', '));
+    return { ok: true };
+  },
+
+  'GET /api/admin/catalog': ({ user }) => {
+    requireAdmin(user);
+    return getEffectiveCatalog({ includeHidden: true });
+  },
+
+  'POST /api/admin/catalog/:gameId': ({ user, params, body }) => {
+    requireAdmin(user);
+    const base = gamesById.get(params.gameId);
+    if (!base) throw httpError(404, 'Игра не найдена.');
+    if (body.reset) {
+      db.prepare('DELETE FROM catalog_overrides WHERE game_id = ?').run(base.id);
+      logAdmin(user, 'catalog.reset', base.id, `${base.name}: сброс к базовым ценам`);
+      return { ok: true };
+    }
+    const prev = db.prepare('SELECT * FROM catalog_overrides WHERE game_id = ?').get(base.id);
+    let pkgOv = {};
+    let customOv = null;
+    try { if (prev?.packages_json) pkgOv = JSON.parse(prev.packages_json); } catch {}
+    try { if (prev?.custom_json) customOv = JSON.parse(prev.custom_json); } catch {}
+    const hidden = typeof body.hidden === 'boolean' ? (body.hidden ? 1 : 0) : (prev ? prev.hidden : 0);
+    if (body.packages && typeof body.packages === 'object') {
+      for (const [pid, conf] of Object.entries(body.packages)) {
+        if (!base.packages.some(p => p.id === pid)) continue;
+        const next = { ...(pkgOv[pid] || {}) };
+        if (conf.price !== undefined) {
+          const pr = Math.round(Number(conf.price));
+          if (!(pr > 0 && pr <= 1_000_000)) throw httpError(400, `Некорректная цена для пакета ${pid}.`);
+          next.price = pr;
+        }
+        if (typeof conf.hidden === 'boolean') next.hidden = conf.hidden;
+        pkgOv[pid] = next;
+      }
+    }
+    if (body.custom && base.custom && typeof body.custom === 'object') {
+      customOv = { ...(customOv || {}) };
+      if (body.custom.fee !== undefined) {
+        const fee = Number(body.custom.fee);
+        if (!(fee >= 0 && fee <= 50)) throw httpError(400, 'Комиссия должна быть от 0% до 50%.');
+        customOv.fee = fee;
+      }
+      if (body.custom.min !== undefined) {
+        const mn = Math.round(Number(body.custom.min));
+        if (!(mn >= 10 && mn <= 500_000)) throw httpError(400, 'Некорректная минимальная сумма.');
+        customOv.min = mn;
+      }
+      if (body.custom.max !== undefined) {
+        const mx = Math.round(Number(body.custom.max));
+        if (!(mx >= 100 && mx <= 1_000_000)) throw httpError(400, 'Некорректная максимальная сумма.');
+        customOv.max = mx;
+      }
+    }
+    db.prepare(`INSERT INTO catalog_overrides (game_id, hidden, packages_json, custom_json, updated_at, updated_by)
+      VALUES (?, ?, ?, ?, datetime('now'), ?)
+      ON CONFLICT(game_id) DO UPDATE SET hidden = excluded.hidden, packages_json = excluded.packages_json,
+        custom_json = excluded.custom_json, updated_at = datetime('now'), updated_by = excluded.updated_by`)
+      .run(base.id, hidden, JSON.stringify(pkgOv), customOv ? JSON.stringify(customOv) : null, user.name || user.email);
+    logAdmin(user, 'catalog.update', base.id, `${base.name}: ${hidden ? 'скрыта' : 'видна'}${body.packages ? ', обновлены цены/пакеты' : ''}${body.custom ? ', обновлена комиссия/лимиты' : ''}`);
+    return { ok: true };
+  },
+
+  'GET /api/admin/promos': ({ user }) => {
+    requireAdmin(user);
+    return { promos: db.prepare('SELECT * FROM promos ORDER BY created_at DESC').all() };
+  },
+
+  'POST /api/admin/promos': ({ user, body }) => {
+    requireAdmin(user);
+    const action = body.action || 'create';
+    const code = String(body.code || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 24);
+    if (!code) throw httpError(400, 'Укажите код промокода (латиница и цифры).');
+    if (action === 'delete') {
+      db.prepare('DELETE FROM promos WHERE code = ?').run(code);
+      logAdmin(user, 'promo.delete', code, 'удалён');
+      return { ok: true };
+    }
+    if (action === 'toggle') {
+      const p = db.prepare('SELECT active FROM promos WHERE code = ?').get(code);
+      if (!p) throw httpError(404, 'Промокод не найден.');
+      db.prepare('UPDATE promos SET active = ? WHERE code = ?').run(p.active ? 0 : 1, code);
+      logAdmin(user, 'promo.toggle', code, p.active ? 'выключен' : 'включён');
+      return { ok: true };
+    }
+    const type = body.type === 'fixed' ? 'fixed' : 'percent';
+    const value = Math.round(Number(body.value));
+    if (type === 'percent' && !(value >= 1 && value <= 90)) throw httpError(400, 'Процент скидки от 1 до 90.');
+    if (type === 'fixed' && !(value >= 1 && value <= 100_000)) throw httpError(400, 'Скидка от 1 до 100 000 ₽.');
+    const minAmount = Math.max(0, Math.round(Number(body.minAmount || 0)));
+    const maxUses = body.maxUses ? Math.max(1, Math.round(Number(body.maxUses))) : null;
+    db.prepare(`INSERT INTO promos (code, type, value, min_amount, max_uses, active, created_by)
+      VALUES (?, ?, ?, ?, ?, 1, ?)
+      ON CONFLICT(code) DO UPDATE SET type = excluded.type, value = excluded.value, min_amount = excluded.min_amount, max_uses = excluded.max_uses, active = 1`)
+      .run(code, type, value, minAmount, maxUses, user.name || user.email);
+    logAdmin(user, 'promo.create', code, `${type === 'percent' ? value + '%' : value + ' ₽'}${minAmount ? ', от ' + minAmount + ' ₽' : ''}${maxUses ? ', лимит ' + maxUses : ''}`);
+    return { ok: true };
+  },
+
+  'GET /api/admin/broadcast/count': ({ user }) => {
+    requireAdmin(user);
+    const ids = new Set([
+      ...db.prepare('SELECT chat_id id FROM tg_users').all().map(r => String(r.id)),
+      ...db.prepare(`SELECT subject id FROM identities WHERE provider = 'telegram'`).all().map(r => String(r.id)),
+    ]);
+    return { count: ids.size, botEnabled: !!TG_TOKEN };
+  },
+
+  'POST /api/admin/broadcast': async ({ user, body }) => {
+    requireAdmin(user);
+    if (!TG_TOKEN) throw httpError(400, 'Telegram-бот не подключён.');
+    const text = String(body.text || '').trim();
+    if (text.length < 3 || text.length > 3500) throw httpError(400, 'Текст рассылки от 3 до 3500 символов.');
+    const ids = [...new Set([
+      ...db.prepare('SELECT chat_id id FROM tg_users').all().map(r => String(r.id)),
+      ...db.prepare(`SELECT subject id FROM identities WHERE provider = 'telegram'`).all().map(r => String(r.id)),
+    ])];
+    let sent = 0, failed = 0;
+    for (const chatId of ids) {
+      try {
+        await tgCall('sendMessage', { chat_id: chatId, text, parse_mode: 'HTML', disable_web_page_preview: true });
+        sent++;
+      } catch { failed++; }
+      await new Promise(r => setTimeout(r, 40));
+    }
+    logAdmin(user, 'broadcast', `${sent}/${ids.length}`, text.slice(0, 120));
+    return { total: ids.length, sent, failed };
+  },
+
+  'GET /api/admin/log': ({ user }) => {
+    requireAdmin(user);
+    return { logs: db.prepare('SELECT * FROM admin_log ORDER BY id DESC LIMIT 100').all() };
   },
 
 
@@ -727,6 +1036,7 @@ const routes = {
     const email = String(body.email || '').trim().toLowerCase();
     const u = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
     if (!u || !u.pass_hash || !checkPassword(String(body.password || ''), u.pass_hash)) throw httpError(401, 'Неверный email или пароль.');
+    if (u.is_banned) throw httpError(403, `Аккаунт заблокирован${u.ban_reason ? ': ' + u.ban_reason : '.'}`);
     createSession(res, u.id);
     return { user: publicUser(u) };
   },
@@ -745,8 +1055,9 @@ const routes = {
 
   'POST /api/orders': ({ user, body }) => {
     requireUser(user);
-    const game = gamesById.get(body.gameId);
-    if (!game || game.partner) throw httpError(400, 'Такой игры нет в каталоге.');
+    const eff = getEffectiveCatalog({ includeHidden: false });
+    const game = eff.games.find(g => g.id === body.gameId);
+    if (!game || game.partner) throw httpError(400, 'Такой игры нет в каталоге или она временно скрыта.');
     const account = String(body.account || '').trim().slice(0, 120);
     if (account.length < 2) throw httpError(400, `Заполните поле «${game.field.label}».`);
     let title, amount, packageId = null;
@@ -762,9 +1073,19 @@ const routes = {
       amount = pkg.price;
       packageId = pkg.id;
     }
+    let promoCode = null, discount = 0;
+    if (body.promoCode) {
+      const pr = evaluatePromo(body.promoCode, amount);
+      if (pr) {
+        promoCode = pr.code;
+        discount = pr.discount;
+        amount = pr.finalAmount;
+        db.prepare('UPDATE promos SET uses = uses + 1 WHERE code = ?').run(promoCode);
+      }
+    }
     const id = 'VG-' + crypto.randomBytes(4).toString('hex').toUpperCase();
-    db.prepare('INSERT INTO orders (id, user_id, game_id, package_id, title, account, amount) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(id, user.id, game.id, packageId, title, account, amount);
+    db.prepare('INSERT INTO orders (id, user_id, game_id, package_id, title, account, amount, promo_code, discount) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(id, user.id, game.id, packageId, title, account, amount, promoCode, discount);
     return { order: publicOrder(db.prepare('SELECT * FROM orders WHERE id = ?').get(id)) };
   },
 
@@ -1002,6 +1323,47 @@ function migrate() {
         created_at TEXT NOT NULL DEFAULT (datetime('now'))
       );
       PRAGMA user_version = 2;
+    `);
+  }
+  if (version < 3) {
+    // v3: бан/заметки пользователей, оверрайды каталога (скрытие/цены), промокоды и журнал админки.
+    const uCols = new Set(db.prepare('PRAGMA table_info(users)').all().map(c => c.name));
+    if (!uCols.has('is_banned')) db.exec('ALTER TABLE users ADD COLUMN is_banned INTEGER NOT NULL DEFAULT 0');
+    if (!uCols.has('ban_reason')) db.exec('ALTER TABLE users ADD COLUMN ban_reason TEXT');
+    if (!uCols.has('admin_note')) db.exec('ALTER TABLE users ADD COLUMN admin_note TEXT');
+    if (!uCols.has('last_seen_at')) db.exec('ALTER TABLE users ADD COLUMN last_seen_at TEXT');
+    const oCols = new Set(db.prepare('PRAGMA table_info(orders)').all().map(c => c.name));
+    if (!oCols.has('promo_code')) db.exec('ALTER TABLE orders ADD COLUMN promo_code TEXT');
+    if (!oCols.has('discount')) db.exec('ALTER TABLE orders ADD COLUMN discount INTEGER NOT NULL DEFAULT 0');
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS catalog_overrides (
+        game_id TEXT PRIMARY KEY,
+        hidden INTEGER NOT NULL DEFAULT 0,
+        packages_json TEXT,
+        custom_json TEXT,
+        updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_by TEXT
+      );
+      CREATE TABLE IF NOT EXISTS promos (
+        code TEXT PRIMARY KEY,
+        type TEXT NOT NULL DEFAULT 'percent',
+        value INTEGER NOT NULL,
+        min_amount INTEGER NOT NULL DEFAULT 0,
+        max_uses INTEGER,
+        uses INTEGER NOT NULL DEFAULT 0,
+        active INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        created_by TEXT
+      );
+      CREATE TABLE IF NOT EXISTS admin_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        admin_name TEXT NOT NULL,
+        action TEXT NOT NULL,
+        target TEXT,
+        details TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      PRAGMA user_version = 3;
     `);
   }
 }

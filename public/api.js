@@ -150,6 +150,8 @@ window.API = (function () {
   return {
     isDemo: detect,
     config: () => call('GET', 'config'),
+    catalog: async () => (await detect()) ? getCatalog() : real('GET', 'catalog'),
+    checkPromo: (code, amount) => call('POST', 'promo/check', { code, amount }),
     me: () => call('GET', 'me'),
     login: b => call('POST', 'auth/login', b),
     register: b => call('POST', 'auth/register', b),
@@ -169,8 +171,18 @@ window.API = (function () {
     admin: {
       stats: () => call('GET', 'admin/stats'),
       orders: (status, q) => call('GET', `admin/orders?${new URLSearchParams({ status: status || '', q: q || '' })}`),
+      createOrder: b => call('POST', 'admin/orders', b),
       setStatus: (id, status) => call('POST', `admin/orders/${encodeURIComponent(id)}/status`, { status }),
-      users: q => call('GET', `admin/users?${new URLSearchParams({ q: q || '' })}`),
+      users: (q, filter) => call('GET', `admin/users?${new URLSearchParams({ q: q || '', filter: filter || '' })}`),
+      userDetail: id => call('GET', `admin/users/${encodeURIComponent(id)}`),
+      updateUser: (id, b) => call('POST', `admin/users/${encodeURIComponent(id)}`, b),
+      catalog: () => call('GET', 'admin/catalog'),
+      updateGame: (gameId, b) => call('POST', `admin/catalog/${encodeURIComponent(gameId)}`, b),
+      promos: () => call('GET', 'admin/promos'),
+      savePromo: b => call('POST', 'admin/promos', b),
+      broadcastCount: () => call('GET', 'admin/broadcast/count'),
+      broadcast: text => call('POST', 'admin/broadcast', { text }),
+      logs: () => call('GET', 'admin/log'),
     },
   };
 })();

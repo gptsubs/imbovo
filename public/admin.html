@@ -9,9 +9,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Unbounded:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=1796403930">
-<link rel="stylesheet" href="admin.css?v=1796403930">
-<script src="theme.js?v=1796403930"></script>
+<link rel="stylesheet" href="styles.css?v=1796412295">
+<link rel="stylesheet" href="admin.css?v=1796412295">
+<script src="theme.js?v=1796412295"></script>
 </head>
 <body class="adm">
 <header class="adm-top">
@@ -20,6 +20,8 @@
   <span class="adm-demo" id="demoNote" hidden>Демо: данные из этого браузера</span>
   <div class="adm-sp"></div>
   <span class="adm-me" id="me"></span>
+  <button type="button" class="adm-btn adm-btn-accent" id="admAddOrder" hidden>+ Заказ</button>
+  <button type="button" class="adm-btn" id="admRefresh" title="Обновить данные">Обновить</button>
   <button type="button" class="adm-btn" id="admTheme" title="Сменить тему">Тема</button>
   <a class="adm-btn" href="./">На сайт</a>
 </header>
@@ -29,18 +31,28 @@
 
   <div class="adm-bar">
     <div class="adm-tabs" role="tablist">
-      <button type="button" class="on" data-tab="orders">Заказы</button>
+      <button type="button" class="on" data-tab="orders">Заказы <span class="tab-cnt" id="queueCnt" hidden>0</span></button>
+      <button type="button" data-tab="catalog">Товары и цены</button>
       <button type="button" data-tab="users">Пользователи</button>
+      <button type="button" data-tab="promos">Скидки</button>
+      <button type="button" data-tab="broadcast">Рассылка</button>
+      <button type="button" data-tab="logs">Журнал</button>
     </div>
-    <div class="adm-filters">
+    <div class="adm-filters" id="filtersBox">
       <select id="statusFilter" aria-label="Статус">
         <option value="">Все статусы</option>
+        <option value="queue">⏳ Ждут выдачи</option>
+      </select>
+      <select id="userFilter" aria-label="Фильтр пользователей" hidden>
+        <option value="">Все пользователи</option>
+        <option value="banned">🚫 Чёрный список</option>
+        <option value="admins">👑 Админы</option>
       </select>
       <input id="search" type="search" placeholder="Поиск: номер, аккаунт, email, ник" aria-label="Поиск">
     </div>
   </div>
 
-  <div class="adm-table" id="table"></div>
+  <div class="adm-content" id="table"></div>
 </main>
 
 <div class="adm-deny" id="deny" hidden>
@@ -49,8 +61,37 @@
   <a class="cta" href="./">На главную</a>
 </div>
 
+<!-- ───────── Карточка пользователя ───────── -->
+<div class="modal" id="userModal" hidden>
+  <div class="dialog adm-dialog-lg" id="userModalBody"></div>
+</div>
+
+<!-- ───────── Ручное добавление заказа ───────── -->
+<div class="modal" id="addOrderModal" hidden>
+  <form class="dialog" id="addOrderForm" novalidate>
+    <button type="button" class="icon-btn x" data-close aria-label="Закрыть">✕</button>
+    <h2>Добавить заказ</h2>
+    <p class="sub-t">Ручное создание заказа для клиента (оплата через переводы, поддержку и т.п.).</p>
+    <label class="field"><span>Пользователь</span><select id="aoUser" class="adm-input" required></select></label>
+    <label class="field"><span>Игра</span><select id="aoGame" class="adm-input" required></select></label>
+    <label class="field" id="aoPkgRow"><span>Пакет</span><select id="aoPkg" class="adm-input"></select></label>
+    <label class="field"><span>Сумма, ₽</span><input id="aoAmount" type="number" min="1" required></label>
+    <label class="field"><span>Куда зачислить (ID / ник / логин)</span><input id="aoAccount" placeholder="ник или ID игрока" required></label>
+    <label class="field"><span>Статус</span>
+      <select id="aoStatus" class="adm-input">
+        <option value="paid">Оплачен</option>
+        <option value="processing">Выдаётся</option>
+        <option value="done">Выполнен</option>
+        <option value="pending">Ждёт оплаты</option>
+      </select>
+    </label>
+    <p class="err" id="aoErr" hidden></p>
+    <button class="cta" type="submit" id="aoSubmit">Создать заказ</button>
+  </form>
+</div>
+
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-<script src="api.js?v=1796403932"></script>
-<script src="admin.js?v=1796403932"></script>
+<script src="api.js?v=1796412295"></script>
+<script src="admin.js?v=1796412295"></script>
 </body>
 </html>
