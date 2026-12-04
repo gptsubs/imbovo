@@ -13,13 +13,23 @@ loadEnv(path.join(ROOT, '.env'));
 const PORT = Number(process.env.PORT || 3000);
 const PUBLIC_URL = (process.env.PUBLIC_URL || `http://localhost:${PORT}`).replace(/\/$/, '');
 const COOKIE_SECURE = PUBLIC_URL.startsWith('https://');
-const PAYMENT_MODE = process.env.PAYMENT_MODE || 'test'; // test | yookassa
+const PAYMENT_MODE = process.env.PAYMENT_MODE || 'test'; // test | cispay | yookassa
+const FULFILLMENT_MODE = process.env.FULFILLMENT_MODE || (PAYMENT_MODE === 'test' ? 'auto_demo' : 'manual'); // manual | auto_demo
 const YK_SHOP = process.env.YOOKASSA_SHOP_ID || '';
 const YK_SECRET = process.env.YOOKASSA_SECRET_KEY || '';
+const CISPAY_SHOP_ID = process.env.CISPAY_SHOP_ID || '';
+const CISPAY_API_KEY = process.env.CISPAY_API_KEY || '';
+const CISPAY_API_URL = (process.env.CISPAY_API_URL || 'https://api.cispay.app').replace(/\/$/, '');
+const CISPAY_METHOD = process.env.CISPAY_METHOD || ''; // '' (выбор на странице) | SBP | CARD | CRYPTO
+const CISPAY_ALLOW_SANDBOX = process.env.CISPAY_ALLOW_SANDBOX === 'true';
 const SESSION_DAYS = 30;
 
 if (PAYMENT_MODE === 'yookassa' && (!YK_SHOP || !YK_SECRET)) {
   console.error('PAYMENT_MODE=yookassa, но не заданы YOOKASSA_SHOP_ID / YOOKASSA_SECRET_KEY');
+  process.exit(1);
+}
+if (PAYMENT_MODE === 'cispay' && (!CISPAY_SHOP_ID || !CISPAY_API_KEY)) {
+  console.error('PAYMENT_MODE=cispay, но не заданы CISPAY_SHOP_ID / CISPAY_API_KEY');
   process.exit(1);
 }
 
@@ -125,8 +135,17 @@ function rateLimited(req) {
   hits.set(ip, list);
   return list.length > 10;
 }
+setInterval(() => {
+  const now = Date.now();
+  for (const [ip, list] of hits) {
+    const fresh = list.filter(t => now - t < 60_000);
+    if (fresh.length) hits.set(ip, fresh); else hits.delete(ip);
+  }
+  try { db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(now); } catch {}
+}, 10 * 60_000).unref();
 
-// ───────── Заказы ─────────
+// ───────── Заказы и платежи ─────────
+const ORDER_STATUS_RU = { pending: 'Ждёт оплаты', paid: 'Оплачен', processing: 'Выдаётся', done: 'Выполнен', canceled: 'Отменён', refunded: 'Возврат' };
 const publicOrder = o => o && ({
   id: o.id, gameId: o.game_id, title: o.title, account: o.account, amount: o.amount,
   status: o.status, createdAt: o.created_at,
@@ -135,11 +154,18 @@ const setStatus = (id, status, paymentId) => db.prepare(
   `UPDATE orders SET status = ?, payment_id = COALESCE(?, payment_id), updated_at = datetime('now') WHERE id = ?`
 ).run(status, paymentId ?? null, id);
 
-// После оплаты заказ уходит в выдачу. Здесь подключается API поставщика доната;
-// в тестовом режиме выдача имитируется через несколько секунд.
-function fulfil(orderId) {
-  setStatus(orderId, 'processing');
-  setTimeout(() => setStatus(orderId, 'done'), 4000);
+// После оплаты: в тестовом режиме имитируем выдачу; в боевом (manual) — оставляем на ручную выдачу и шлём алерт админу в ТГ.
+function onOrderPaid(orderId, paymentId) {
+  setStatus(orderId, 'paid', paymentId);
+  const o = db.prepare('SELECT o.*, u.name user_name, u.email user_email FROM orders o JOIN users u ON u.id = o.user_id WHERE o.id = ?').get(orderId);
+  if (o) {
+    notifyAdminOrder(o).catch(e => console.error('tg admin notify:', e.message));
+    notifyCustomerOrderStatus(o, 'paid').catch(e => console.error('tg customer notify:', e.message));
+  }
+  if (FULFILLMENT_MODE === 'auto_demo') {
+    setStatus(orderId, 'processing');
+    setTimeout(() => setStatus(orderId, 'done'), 4000);
+  }
 }
 
 async function yookassa(method, urlPath, body) {
@@ -155,6 +181,49 @@ async function yookassa(method, urlPath, body) {
   const data = await r.json();
   if (!r.ok) throw new Error(`ЮKassa ${r.status}: ${data.description || 'ошибка'}`);
   return data;
+}
+
+// cisPay Merchant API (https://api.cispay.app/docs): суммы в копейках, подпись вебхука HMAC-SHA256(X-Api-Key, rawBody).
+async function cispay(method, urlPath, body) {
+  const r = await fetch(`${CISPAY_API_URL}${urlPath}`, {
+    method,
+    headers: {
+      'X-Shop-ID': CISPAY_SHOP_ID,
+      'X-Api-Key': CISPAY_API_KEY,
+      'Content-Type': 'application/json',
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const msg = typeof data.detail === 'string' ? data.detail : Array.isArray(data.detail) ? data.detail.map(d => d.msg).join('; ') : data.message || 'ошибка';
+    throw new Error(`cisPay ${r.status}: ${msg}`);
+  }
+  return data;
+}
+
+function verifyCispaySignature(rawBody, signature) {
+  if (!CISPAY_API_KEY || !signature || !rawBody) return false;
+  const expected = crypto.createHmac('sha256', CISPAY_API_KEY).update(rawBody).digest('hex');
+  const got = String(signature).trim().toLowerCase();
+  return expected.length === got.length && crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(got));
+}
+
+async function syncOrderWithGateway(o) {
+  if (!o || o.status !== 'pending' || !o.payment_id) return o;
+  if (PAYMENT_MODE === 'cispay') {
+    const p = await cispay('GET', `/payments/status?id=${encodeURIComponent(o.payment_id)}`);
+    if (p.status === 'PAID' && Number(p.amount) === o.amount * 100 && (CISPAY_ALLOW_SANDBOX || !p.is_sandbox)) {
+      onOrderPaid(o.id, p.id);
+    } else if (p.status === 'REFUNDED') {
+      setStatus(o.id, 'refunded');
+    }
+  } else if (PAYMENT_MODE === 'yookassa') {
+    const p = await yookassa('GET', `/payments/${encodeURIComponent(o.payment_id)}`);
+    if (p.status === 'succeeded' && p.amount.value === o.amount.toFixed(2)) onOrderPaid(o.id, p.id);
+    else if (p.status === 'canceled') setStatus(o.id, 'canceled');
+  }
+  return db.prepare('SELECT * FROM orders WHERE id = ?').get(o.id);
 }
 
 // ───────── Быстрый вход: Google, Discord, Steam, Telegram ─────────
@@ -174,10 +243,237 @@ const OAUTH = {
   },
 };
 const TG_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
+const TG_BOT_USERNAME = (process.env.TELEGRAM_BOT_USERNAME || 'vaigame_bot').replace(/^@/, '');
+const TG_SUPPORT_CHAT = (process.env.TELEGRAM_SUPPORT_CHAT_ID || '').trim();
+const TG_WEBHOOK_SECRET = TG_TOKEN ? crypto.createHmac('sha256', TG_TOKEN).update('vaigame-tg-webhook').digest('hex').slice(0, 48) : '';
 const STEAM_KEY = process.env.STEAM_API_KEY || '';
 const STEAM_ON = process.env.STEAM_LOGIN !== 'off';
 const callbackUrl = provider => `${PUBLIC_URL}/api/auth/${provider}/callback`;
 const authDone = (ok, reason) => ({ redirect: `${PUBLIC_URL}/#/${ok ? 'auth-ok' : 'auth-error' + (reason ? '?' + encodeURIComponent(reason) : '')}` });
+
+// ───────── Telegram-бот поддержки и уведомлений о заказах ─────────
+const escHtml = s => String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+async function tgCall(method, payload) {
+  if (!TG_TOKEN) return null;
+  const r = await fetch(`https://api.telegram.org/bot${TG_TOKEN}/${method}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.ok) throw new Error(`TG ${method}: ${j.description || r.status}`);
+  return j.result;
+}
+
+function tgMainKeyboard() {
+  return {
+    inline_keyboard: [
+      [{ text: '📦 Мои заказы', callback_data: 'faq:orders' }, { text: '💬 Написать оператору', callback_data: 'faq:operator' }],
+      [{ text: '⚡ Сроки выдачи', callback_data: 'faq:delivery' }, { text: '💳 Способы оплаты', callback_data: 'faq:pay' }],
+      [{ text: '🛡 Безопасность', callback_data: 'faq:safety' }, { text: '↩️ Возврат средств', callback_data: 'faq:refund' }],
+      [{ text: '🌐 Открыть Vaigame', url: PUBLIC_URL }],
+    ],
+  };
+}
+
+function tgAdminOrderKeyboard(orderId, status) {
+  const row = [];
+  if (status !== 'processing' && status !== 'done') row.push({ text: '⏳ В работу', callback_data: `ord:processing:${orderId}` });
+  if (status !== 'done') row.push({ text: '✅ Выполнен', callback_data: `ord:done:${orderId}` });
+  if (status !== 'canceled' && status !== 'done') row.push({ text: '❌ Отменить', callback_data: `ord:canceled:${orderId}` });
+  return row.length ? { inline_keyboard: [row] } : undefined;
+}
+
+function formatAdminOrderCard(o) {
+  return [
+    `🛒 <b>Заказ ${escHtml(o.id)}</b> · ${escHtml(ORDER_STATUS_RU[o.status] || o.status)}`,
+    `Товар: <b>${escHtml(o.title)}</b>`,
+    `Куда: <code>${escHtml(o.account)}</code>`,
+    `Сумма: <b>${Number(o.amount).toLocaleString('ru-RU')} ₽</b>`,
+    `Клиент: ${escHtml(o.user_name || '—')}${o.user_email ? ` (${escHtml(o.user_email)})` : ''}`,
+    `Админка: ${PUBLIC_URL}/admin.html`,
+  ].join('\n');
+}
+
+async function notifyAdminOrder(o) {
+  if (!TG_TOKEN || !TG_SUPPORT_CHAT) return;
+  await tgCall('sendMessage', {
+    chat_id: TG_SUPPORT_CHAT,
+    text: formatAdminOrderCard(o),
+    parse_mode: 'HTML',
+    disable_web_page_preview: true,
+    reply_markup: tgAdminOrderKeyboard(o.id, o.status),
+  });
+}
+
+async function notifyCustomerOrderStatus(o, status) {
+  if (!TG_TOKEN || !o) return;
+  const tgIdent = db.prepare(`SELECT subject FROM identities WHERE user_id = ? AND provider = 'telegram'`).get(o.user_id);
+  if (!tgIdent) return;
+  const msgs = {
+    paid: `✅ Оплата по заказу <b>${escHtml(o.id)}</b> получена!\n${escHtml(o.title)} → <code>${escHtml(o.account)}</code>.\nМы уже передали заказ в выдачу.`,
+    processing: `⏳ Заказ <b>${escHtml(o.id)}</b> взят в работу.\n${escHtml(o.title)} скоро будет зачислен на <code>${escHtml(o.account)}</code>.`,
+    done: `🎉 Заказ <b>${escHtml(o.id)}</b> выполнен!\n${escHtml(o.title)} зачислен на <code>${escHtml(o.account)}</code>. Спасибо за покупку в Vaigame!`,
+    canceled: `❌ Заказ <b>${escHtml(o.id)}</b> отменён. Если есть вопросы — напишите нам прямо сюда.`,
+    refunded: `↩️ По заказу <b>${escHtml(o.id)}</b> оформлен возврат средств.`,
+  };
+  if (!msgs[status]) return;
+  await tgCall('sendMessage', { chat_id: tgIdent.subject, text: msgs[status], parse_mode: 'HTML' });
+}
+
+function getCustomerOrdersByTg(tgId) {
+  const ident = db.prepare(`SELECT user_id FROM identities WHERE provider = 'telegram' AND subject = ?`).get(String(tgId));
+  if (!ident) return [];
+  return db.prepare('SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC LIMIT 5').all(ident.user_id);
+}
+
+async function handleTelegramUpdate(u) {
+  if (!TG_TOKEN || !u) return;
+
+  // 1) Нажатия на inline-кнопки
+  if (u.callback_query) {
+    const cq = u.callback_query;
+    const chatId = String(cq.message?.chat?.id || '');
+    const data = String(cq.data || '');
+
+    // Админ меняет статус заказа прямо из Telegram
+    if (data.startsWith('ord:') && TG_SUPPORT_CHAT && chatId === TG_SUPPORT_CHAT) {
+      const [, nextStatus, orderId] = data.split(':');
+      if (ORDER_STATUSES.includes(nextStatus) && orderId) {
+        const o = db.prepare('SELECT o.*, u.name user_name, u.email user_email FROM orders o JOIN users u ON u.id = o.user_id WHERE o.id = ?').get(orderId);
+        if (o) {
+          setStatus(orderId, nextStatus);
+          o.status = nextStatus;
+          await tgCall('answerCallbackQuery', { callback_query_id: cq.id, text: `${orderId}: ${ORDER_STATUS_RU[nextStatus]}` }).catch(() => {});
+          await tgCall('editMessageText', {
+            chat_id: chatId, message_id: cq.message.message_id,
+            text: formatAdminOrderCard(o), parse_mode: 'HTML', disable_web_page_preview: true,
+            reply_markup: tgAdminOrderKeyboard(o.id, nextStatus),
+          }).catch(() => {});
+          notifyCustomerOrderStatus(o, nextStatus).catch(() => {});
+          return;
+        }
+      }
+      await tgCall('answerCallbackQuery', { callback_query_id: cq.id, text: 'Заказ не найден' }).catch(() => {});
+      return;
+    }
+
+    await tgCall('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+    const FAQ_ANSWERS = {
+      delivery: '⚡ <b>Сроки выдачи</b>\nОбычно 1–5 минут после оплаты (максимум до 24 часов). Статус заказа всегда виден в разделе «Мои покупки» на сайте.',
+      pay: '💳 <b>Способы оплаты</b>\nСБП, банковские карты РФ и криптовалюта (USDT) через платёжную страницу.',
+      safety: '🛡 <b>Безопасность аккаунта</b>\nМы пополняем только официальными способами (по ID, нику, логину или официальным кодом). Пароль от аккаунта никогда не спрашиваем.',
+      refund: '↩️ <b>Возврат средств</b>\nЕсли товар не был зачислен — вернём полную сумму. Напишите номер заказа (например, <code>VG-...</code>) оператору.',
+    };
+    if (data === 'faq:operator') {
+      db.prepare(`INSERT INTO tg_users (chat_id, awaiting_support, updated_at) VALUES (?, 1, datetime('now'))
+        ON CONFLICT(chat_id) DO UPDATE SET awaiting_support = 1, updated_at = datetime('now')`).run(chatId);
+      await tgCall('sendMessage', {
+        chat_id: chatId, parse_mode: 'HTML',
+        text: '💬 Напишите ваш вопрос одним или несколькими сообщениями (можно с номером заказа <code>VG-...</code> и скриншотом) — оператор ответит прямо здесь.',
+      });
+    } else if (data === 'faq:orders') {
+      const list = getCustomerOrdersByTg(cq.from.id);
+      const text = list.length
+        ? '📦 <b>Ваши последние заказы:</b>\n\n' + list.map(o => `• <code>${escHtml(o.id)}</code> — ${escHtml(o.title)} (${Number(o.amount).toLocaleString('ru-RU')} ₽) · <b>${escHtml(ORDER_STATUS_RU[o.status] || o.status)}</b>`).join('\n')
+        : `📦 Не нашли заказов, привязанных к этому Telegram.\nЕсли вы оформляли заказ через email/Google/Steam, напишите номер заказа (<code>VG-...</code>) — оператор проверит статус.\nЛичный кабинет: ${PUBLIC_URL}/#/account`;
+      await tgCall('sendMessage', { chat_id: chatId, text, parse_mode: 'HTML', disable_web_page_preview: true, reply_markup: tgMainKeyboard() });
+    } else if (data.startsWith('faq:') && FAQ_ANSWERS[data.slice(4)]) {
+      await tgCall('sendMessage', { chat_id: chatId, text: FAQ_ANSWERS[data.slice(4)], parse_mode: 'HTML', reply_markup: tgMainKeyboard() });
+    }
+    return;
+  }
+
+  // 2) Обычные сообщения
+  const msg = u.message;
+  if (!msg || !msg.chat) return;
+  const chatId = String(msg.chat.id);
+  const text = (msg.text || msg.caption || '').trim();
+
+  // Команда /myid — помогает владельцу узнать ID чата/группы для TELEGRAM_SUPPORT_CHAT_ID
+  if (/^\/myid(@\w+)?$/i.test(text)) {
+    await tgCall('sendMessage', {
+      chat_id: chatId, parse_mode: 'HTML',
+      text: `ID этого чата: <code>${escHtml(chatId)}</code>\nУкажите его в <code>TELEGRAM_SUPPORT_CHAT_ID</code> на сервере, чтобы получать заказы и отвечать клиентам.`,
+    });
+    return;
+  }
+
+  // Ответ оператора из админского чата (Reply на пересланное сообщение клиента)
+  if (TG_SUPPORT_CHAT && chatId === TG_SUPPORT_CHAT) {
+    const replyTo = msg.reply_to_message?.message_id;
+    if (!replyTo) return;
+    const link = db.prepare('SELECT chat_id, order_id FROM tg_messages WHERE admin_msg_id = ?').get(replyTo);
+    if (!link) return;
+    if (msg.text) {
+      await tgCall('sendMessage', {
+        chat_id: link.chat_id, parse_mode: 'HTML',
+        text: `👨‍💻 <b>Поддержка Vaigame</b>${link.order_id ? ` (${escHtml(link.order_id)})` : ''}:\n${escHtml(msg.text)}`,
+      });
+    } else {
+      await tgCall('copyMessage', { chat_id: link.chat_id, from_chat_id: chatId, message_id: msg.message_id });
+    }
+    return;
+  }
+
+  // В приватном чате: /start, /start support, /start order_VG-...
+  if (msg.chat.type !== 'private') return;
+  if (/^\/start\b/i.test(text)) {
+    const arg = text.split(/\s+/)[1] || '';
+    if (arg.startsWith('order_')) {
+      const orderId = arg.slice(6).replace(/[^A-Za-z0-9-]/g, '').slice(0, 24);
+      db.prepare(`INSERT INTO tg_users (chat_id, active_order_id, awaiting_support, updated_at) VALUES (?, ?, 1, datetime('now'))
+        ON CONFLICT(chat_id) DO UPDATE SET active_order_id = excluded.active_order_id, awaiting_support = 1, updated_at = datetime('now')`).run(chatId, orderId || null);
+      await tgCall('sendMessage', {
+        chat_id: chatId, parse_mode: 'HTML',
+        text: `👋 Вы обратились по заказу <b>${escHtml(orderId)}</b>.\nНапишите ваш вопрос или отправьте код подтверждения/скриншот прямо сюда — оператор ответит в ближайшее время.`,
+        reply_markup: tgMainKeyboard(),
+      });
+      return;
+    }
+    if (arg === 'support') {
+      db.prepare(`INSERT INTO tg_users (chat_id, awaiting_support, updated_at) VALUES (?, 1, datetime('now'))
+        ON CONFLICT(chat_id) DO UPDATE SET awaiting_support = 1, updated_at = datetime('now')`).run(chatId);
+    }
+    await tgCall('sendMessage', {
+      chat_id: chatId, parse_mode: 'HTML',
+      text: '👋 Привет! Это поддержка <b>Vaigame</b>.\nВыберите тему кнопкой ниже или просто напишите ваш вопрос (если по заказу — укажите номер <code>VG-...</code>).',
+      reply_markup: tgMainKeyboard(),
+    });
+    return;
+  }
+
+  // Любое другое сообщение клиента пересылаем в чат поддержки
+  const orderMatch = text.match(/\bVG-[A-F0-9]{6,10}\b/i);
+  const state = db.prepare('SELECT active_order_id FROM tg_users WHERE chat_id = ?').get(chatId);
+  const orderId = orderMatch ? orderMatch[0].toUpperCase() : (state?.active_order_id || null);
+  if (orderMatch) {
+    db.prepare(`INSERT INTO tg_users (chat_id, active_order_id, awaiting_support, updated_at) VALUES (?, ?, 1, datetime('now'))
+      ON CONFLICT(chat_id) DO UPDATE SET active_order_id = excluded.active_order_id, awaiting_support = 1, updated_at = datetime('now')`).run(chatId, orderId);
+  }
+  if (!TG_SUPPORT_CHAT) {
+    await tgCall('sendMessage', {
+      chat_id: chatId, parse_mode: 'HTML',
+      text: '✅ Сообщение получено! Оператор скоро подключится.\nТакже вы можете выбрать частый вопрос ниже:',
+      reply_markup: tgMainKeyboard(),
+    });
+    return;
+  }
+  const fromName = [msg.from?.first_name, msg.from?.last_name].filter(Boolean).join(' ') || 'Клиент';
+  const fromTag = msg.from?.username ? `@${msg.from.username}` : `id ${msg.from?.id}`;
+  const header = `💬 <b>${escHtml(fromName)}</b> (${escHtml(fromTag)})${orderId ? ` · заказ <code>${escHtml(orderId)}</code>` : ''}\n<i>Ответьте (Reply) на это сообщение, чтобы написать клиенту.</i>`;
+  let sent;
+  if (msg.text) {
+    sent = await tgCall('sendMessage', { chat_id: TG_SUPPORT_CHAT, parse_mode: 'HTML', text: `${header}\n\n${escHtml(msg.text)}` });
+  } else {
+    await tgCall('sendMessage', { chat_id: TG_SUPPORT_CHAT, parse_mode: 'HTML', text: header });
+    sent = await tgCall('copyMessage', { chat_id: TG_SUPPORT_CHAT, from_chat_id: chatId, message_id: msg.message_id });
+  }
+  if (sent?.message_id) {
+    db.prepare('INSERT OR REPLACE INTO tg_messages (admin_msg_id, chat_id, order_id) VALUES (?, ?, ?)').run(sent.message_id, chatId, orderId);
+  }
+  await tgCall('sendMessage', { chat_id: chatId, text: '✅ Передали оператору, скоро ответим!' });
+}
 
 function newState(res) {
   const state = crypto.randomBytes(18).toString('base64url');
@@ -268,6 +564,7 @@ function verifyTelegram(data) {
 const ORDER_STATUSES = ['pending', 'paid', 'processing', 'done', 'canceled', 'refunded'];
 const routes = {
   'GET /api/health': () => ({ ok: true, paymentMode: PAYMENT_MODE }),
+  'GET /api/config': () => ({ paymentMode: PAYMENT_MODE, fulfillmentMode: FULFILLMENT_MODE, supportBot: TG_TOKEN ? TG_BOT_USERNAME : null }),
 
   // ───── Быстрый вход ─────
   'GET /api/auth/providers': () => ({
@@ -331,30 +628,36 @@ const routes = {
   'GET /api/admin/orders': ({ user, url }) => {
     requireAdmin(user);
     const status = url.searchParams.get('status') || '';
-    const q = `%${(url.searchParams.get('q') || '').trim()}%`;
+    const q = (url.searchParams.get('q') || '').trim().toLowerCase();
     const rows = db.prepare(`SELECT o.*, u.email, u.name FROM orders o JOIN users u ON u.id = o.user_id
-      WHERE (? = '' OR o.status = ?) AND (o.id LIKE ? OR o.account LIKE ? OR o.title LIKE ? OR COALESCE(u.email,'') LIKE ? OR u.name LIKE ?)
-      ORDER BY o.created_at DESC LIMIT 200`).all(status, status, q, q, q, q, q);
+      WHERE (? = '' OR o.status = ?) ORDER BY o.created_at DESC LIMIT 500`).all(status, status)
+      .filter(o => !q || [o.id, o.account, o.title, o.email || '', o.name || ''].join(' ').toLowerCase().includes(q))
+      .slice(0, 200);
     return { orders: rows.map(o => ({ ...publicOrder(o), userId: o.user_id, userName: o.name, userEmail: o.email, paymentId: o.payment_id, updatedAt: o.updated_at })) };
   },
 
   'POST /api/admin/orders/:id/status': ({ user, params, body }) => {
     requireAdmin(user);
     if (!ORDER_STATUSES.includes(body.status)) throw httpError(400, 'Неизвестный статус.');
-    if (!db.prepare('SELECT 1 FROM orders WHERE id = ?').get(params.id)) throw httpError(404, 'Заказ не найден.');
+    const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(params.id);
+    if (!o) throw httpError(404, 'Заказ не найден.');
     setStatus(params.id, body.status);
+    if (o.status !== body.status) {
+      notifyCustomerOrderStatus(o, body.status).catch(e => console.error('tg status notify:', e.message));
+    }
     return { ok: true };
   },
 
   'GET /api/admin/users': ({ user, url }) => {
     requireAdmin(user);
-    const q = `%${(url.searchParams.get('q') || '').trim()}%`;
+    const q = (url.searchParams.get('q') || '').trim().toLowerCase();
     const rows = db.prepare(`SELECT u.id, u.email, u.name, u.is_admin, u.created_at,
         (SELECT GROUP_CONCAT(provider) FROM identities i WHERE i.user_id = u.id) providers,
         (SELECT COUNT(*) FROM orders o WHERE o.user_id = u.id) orders,
         (SELECT COALESCE(SUM(amount),0) FROM orders o WHERE o.user_id = u.id AND o.status IN ('paid','processing','done')) spent
-      FROM users u WHERE COALESCE(u.email,'') LIKE ? OR u.name LIKE ? OR CAST(u.id AS TEXT) = ?
-      ORDER BY u.created_at DESC LIMIT 200`).all(q, q, (url.searchParams.get('q') || '').trim());
+      FROM users u ORDER BY u.created_at DESC LIMIT 500`).all()
+      .filter(u => !q || [String(u.id), u.email || '', u.name || ''].join(' ').toLowerCase().includes(q))
+      .slice(0, 200);
     return { users: rows.map(u => ({ ...publicUser(u), createdAt: u.created_at, providers: u.providers ? u.providers.split(',') : [], password: undefined, orders: u.orders, spent: u.spent })) };
   },
 
@@ -425,23 +728,75 @@ const routes = {
 
   'POST /api/orders/:id/pay': async ({ user, params }) => {
     requireUser(user);
-    const o = db.prepare('SELECT * FROM orders WHERE id = ? AND user_id = ?').get(params.id, user.id);
+    let o = db.prepare('SELECT * FROM orders WHERE id = ? AND user_id = ?').get(params.id, user.id);
     if (!o) throw httpError(404, 'Заказ не найден.');
     if (o.status !== 'pending') throw httpError(400, 'Заказ уже оплачен.');
     if (PAYMENT_MODE === 'test') {
-      setStatus(o.id, 'paid', 'test-' + o.id);
-      fulfil(o.id);
+      onOrderPaid(o.id, 'test-' + o.id);
       return { order: publicOrder(db.prepare('SELECT * FROM orders WHERE id = ?').get(o.id)) };
+    }
+    if (PAYMENT_MODE === 'cispay') {
+      // Если ранее уже создавали платёж, проверим, не оплачен ли он уже.
+      if (o.payment_id) {
+        try {
+          o = await syncOrderWithGateway(o);
+          if (o.status !== 'pending') return { order: publicOrder(o) };
+        } catch {}
+      }
+      // Уникальный order_id на каждую попытку оплаты (cisPay отклоняет дубликат order_id ошибкой 400).
+      const attemptId = `${o.id}-${Date.now().toString(36)}`;
+      const payload = {
+        amount: Math.round(o.amount * 100),
+        currency: 'RUB',
+        order_id: attemptId,
+        customer_id: String(user.id).slice(0, 40),
+        redirect_success_url: `${PUBLIC_URL}/#/account?paid=${encodeURIComponent(o.id)}`,
+        redirect_fail_url: `${PUBLIC_URL}/#/account?pay_failed=${encodeURIComponent(o.id)}`,
+        description: `Заказ ${o.id}: ${o.title}`.slice(0, 128),
+        payload: o.id,
+        ...(CISPAY_METHOD ? { payment_method: CISPAY_METHOD } : {}),
+      };
+      const payment = await cispay('POST', '/payments', payload);
+      setStatus(o.id, 'pending', payment.id);
+      return { confirmationUrl: payment.payment_url };
     }
     const payment = await yookassa('POST', '/payments', {
       amount: { value: o.amount.toFixed(2), currency: 'RUB' },
       capture: true,
-      confirmation: { type: 'redirect', return_url: `${PUBLIC_URL}/#/account` },
+      confirmation: { type: 'redirect', return_url: `${PUBLIC_URL}/#/account?paid=${encodeURIComponent(o.id)}` },
       description: `Заказ ${o.id}: ${o.title}`.slice(0, 128),
       metadata: { orderId: o.id },
     });
     setStatus(o.id, 'pending', payment.id);
     return { confirmationUrl: payment.confirmation.confirmation_url };
+  },
+
+  'POST /api/orders/:id/sync': async ({ user, params }) => {
+    requireUser(user);
+    let o = db.prepare('SELECT * FROM orders WHERE id = ? AND user_id = ?').get(params.id, user.id);
+    if (!o) throw httpError(404, 'Заказ не найден.');
+    try { o = await syncOrderWithGateway(o); } catch (e) { console.error('sync:', e.message); }
+    return { order: publicOrder(o) };
+  },
+
+  // cisPay присылает уведомления сюда. Проверяем HMAC-SHA256(X-Api-Key, rawBody) из заголовка X-Signature.
+  'POST /api/payments/cispay': async ({ req, body, rawBody }) => {
+    if (PAYMENT_MODE !== 'cispay') return { ok: true };
+    if (!verifyCispaySignature(rawBody, req.headers['x-signature'])) throw httpError(401, 'Invalid signature');
+    // События подписок имеют поле event — пропускаем их.
+    if (body?.event) return { ok: true };
+    if (body?.is_sandbox && !CISPAY_ALLOW_SANDBOX) return { ok: true };
+    const orderId = body?.payload || String(body?.order_id || '').replace(/-[a-z0-9]+$/i, '');
+    const o = (body?.id && db.prepare('SELECT * FROM orders WHERE payment_id = ?').get(body.id))
+      || (orderId && db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId));
+    if (!o) return { ok: true };
+    if (body.status === 'PAID' && o.status === 'pending' && Number(body.amount) === Math.round(o.amount * 100)) {
+      onOrderPaid(o.id, body.id);
+    } else if (body.status === 'REFUNDED' && o.status !== 'refunded') {
+      setStatus(o.id, 'refunded', body.id);
+      notifyCustomerOrderStatus(o, 'refunded').catch(() => {});
+    }
+    return { ok: true };
   },
 
   // ЮKassa присылает уведомления сюда. Статус платежа перепроверяется запросом к API,
@@ -452,8 +807,19 @@ const routes = {
     const p = await yookassa('GET', `/payments/${encodeURIComponent(paymentId)}`);
     const o = db.prepare('SELECT * FROM orders WHERE payment_id = ?').get(p.id);
     if (!o || o.status !== 'pending') return { ok: true };
-    if (p.status === 'succeeded' && p.amount.value === o.amount.toFixed(2)) { setStatus(o.id, 'paid'); fulfil(o.id); }
+    if (p.status === 'succeeded' && p.amount.value === o.amount.toFixed(2)) onOrderPaid(o.id, p.id);
     else if (p.status === 'canceled') setStatus(o.id, 'canceled');
+    return { ok: true };
+  },
+
+  // Вебхук Telegram-бота поддержки и уведомлений (@vaigame_bot).
+  'POST /api/telegram/webhook': async ({ req, body }) => {
+    if (!TG_TOKEN) return { ok: true };
+    const got = String(req.headers['x-telegram-bot-api-secret-token'] || '');
+    if (!got || got.length !== TG_WEBHOOK_SECRET.length || !crypto.timingSafeEqual(Buffer.from(got), Buffer.from(TG_WEBHOOK_SECRET))) {
+      throw httpError(403, 'Invalid secret token');
+    }
+    await handleTelegramUpdate(body).catch(e => console.error('tg webhook:', e));
     return { ok: true };
   },
 };
@@ -474,11 +840,14 @@ function matchRoute(method, pathname) {
   return null;
 }
 
-async function readJson(req) {
+async function readRawBody(req) {
   let size = 0; const chunks = [];
-  for await (const c of req) { size += c.length; if (size > 64 * 1024) throw httpError(413, 'Слишком большой запрос.'); chunks.push(c); }
-  if (!chunks.length) return {};
-  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw httpError(400, 'Некорректный JSON.'); }
+  for await (const c of req) { size += c.length; if (size > 256 * 1024) throw httpError(413, 'Слишком большой запрос.'); chunks.push(c); }
+  return Buffer.concat(chunks);
+}
+function parseJsonBuf(buf) {
+  if (!buf || !buf.length) return {};
+  try { return JSON.parse(buf.toString('utf8')); } catch { throw httpError(400, 'Некорректный JSON.'); }
 }
 
 // ───────── Статика ─────────
@@ -514,10 +883,12 @@ const server = http.createServer(async (req, res) => {
     const route = matchRoute(req.method, url.pathname);
     if (!route) throw httpError(404, 'Нет такого метода API.');
     // Защита от CSRF: браузер не отправит этот заголовок с чужого сайта без CORS, а CORS мы не разрешаем.
-    // Вебхук ЮKassa приходит без заголовка, но его данные перепроверяются через API.
-    if (req.method === 'POST' && url.pathname !== '/api/payments/yookassa' && req.headers['x-vaigame'] !== '1') throw httpError(403, 'Запрос отклонён.');
-    const body = req.method === 'POST' ? await readJson(req) : {};
-    const data = await route.handler({ req, res, body, url, params: route.params, user: currentUser(req) });
+    // Вебхуки платёжек и Telegram проверяются криптографическими подписями/токенами.
+    const WEBHOOKS = new Set(['/api/payments/yookassa', '/api/payments/cispay', '/api/telegram/webhook']);
+    if (req.method === 'POST' && !WEBHOOKS.has(url.pathname) && req.headers['x-vaigame'] !== '1') throw httpError(403, 'Запрос отклонён.');
+    const rawBody = req.method === 'POST' ? await readRawBody(req) : Buffer.alloc(0);
+    const body = req.method === 'POST' ? parseJsonBuf(rawBody) : {};
+    const data = await route.handler({ req, res, body, rawBody, url, params: route.params, user: currentUser(req) });
     if (data && data.redirect) { res.writeHead(302, { Location: data.redirect, 'Cache-Control': 'no-store' }); return res.end(); }
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify(data));
@@ -537,7 +908,16 @@ if (process.argv[2] === 'make-admin') {
   process.exit(r.changes ? 0 : 1);
 }
 
-server.listen(PORT, process.env.HOST || undefined, () => console.log(`Vaigame: ${PUBLIC_URL} (порт ${PORT}, оплата: ${PAYMENT_MODE})`));
+// Зарегистрировать вебхук Telegram-бота поддержки: node server.js set-tg-webhook
+if (process.argv[2] === 'set-tg-webhook') {
+  if (!TG_TOKEN) { console.error('Не задан TELEGRAM_BOT_TOKEN'); process.exit(1); }
+  const hookUrl = `${PUBLIC_URL}/api/telegram/webhook`;
+  tgCall('setWebhook', { url: hookUrl, secret_token: TG_WEBHOOK_SECRET, allowed_updates: ['message', 'callback_query'] })
+    .then(() => { console.log(`Telegram webhook установлен: ${hookUrl}`); process.exit(0); })
+    .catch(e => { console.error(e.message); process.exit(1); });
+} else {
+  server.listen(PORT, process.env.HOST || undefined, () => console.log(`Vaigame: ${PUBLIC_URL} (порт ${PORT}, оплата: ${PAYMENT_MODE}, выдача: ${FULFILLMENT_MODE})`));
+}
 
 // Миграции базы. Версия хранится в PRAGMA user_version.
 function migrate() {
@@ -563,6 +943,24 @@ function migrate() {
       `);
     }
     db.exec('PRAGMA user_version = 1');
+  }
+  if (version < 2) {
+    // v2: таблицы для Telegram-бота поддержки (связь ответов оператора с клиентом и активный заказ).
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS tg_users (
+        chat_id TEXT PRIMARY KEY,
+        active_order_id TEXT,
+        awaiting_support INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE TABLE IF NOT EXISTS tg_messages (
+        admin_msg_id INTEGER PRIMARY KEY,
+        chat_id TEXT NOT NULL,
+        order_id TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      PRAGMA user_version = 2;
+    `);
   }
 }
 

@@ -9,6 +9,8 @@
   const PROV = { google: 'Google', discord: 'Discord', steam: 'Steam', telegram: 'Telegram' };
   let toastT;
   const toast = t => { const el = $('#toast'); el.textContent = t; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => (el.hidden = true), 2600); };
+  const themeBtn = $('#admTheme');
+  if (themeBtn) themeBtn.onclick = () => window.__setTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
 
   let games = {};
   try { (await (await fetch('catalog.json')).json()).games.forEach(g => (games[g.id] = g)); } catch (e) {}

@@ -11,8 +11,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Unbounded:wght@500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=1796397873">
-<script src="theme.js?v=1796397873"></script>
+<link rel="stylesheet" href="styles.css?v=1796403930">
+<script src="theme.js?v=1796403930"></script>
 </head>
 <body>
 
@@ -58,7 +58,11 @@
   <div class="side-label">Недавние</div>
   <div class="recent" id="recent"></div>
   <div class="side-foot">
-    <nav class="nav" style="margin-bottom:4px"><a href="admin.html" id="adminLink" hidden><svg class="i"><use href="#i-grid"/></svg><span class="lbl">Админка</span></a><a href="#/" data-scroll="faq"><svg class="i"><use href="#i-help"/></svg><span class="lbl">Поддержка 24/7</span></a></nav>
+    <nav class="nav" style="margin-bottom:4px">
+      <a href="admin.html" id="adminLink" hidden><svg class="i"><use href="#i-grid"/></svg><span class="lbl">Админка</span></a>
+      <button type="button" class="side-theme" id="sideThemeBtn"><svg class="i theme-light-ico"><use href="#i-moon"/></svg><svg class="i theme-dark-ico"><use href="#i-sun"/></svg><span class="lbl">Сменить тему</span></button>
+      <a href="https://t.me/vaigame_bot?start=support" target="_blank" rel="noopener" data-support-link><svg class="i"><use href="#i-help"/></svg><span class="lbl">Поддержка 24/7</span></a>
+    </nav>
     <button class="me" id="meBtn" type="button">
       <span class="ava" id="meAva">?</span>
       <div><b id="meName">Гость</b><small id="meSub">Войти или создать аккаунт</small></div>
@@ -206,7 +210,7 @@
         <div class="help-card">
           <h3 class="h2" style="font-size:22px">Не нашёл ответ?</h3>
           <p>Пиши в поддержку. Отвечаем 24/7, обычно за пару минут.</p>
-          <a class="cta" href="https://t.me/" target="_blank" rel="noopener">Написать в Telegram <svg class="i"><use href="#i-send"/></svg></a>
+          <a class="cta" href="https://t.me/vaigame_bot?start=support" target="_blank" rel="noopener" data-support-link>Написать в Telegram <svg class="i"><use href="#i-send"/></svg></a>
         </div>
       </div>
       <div>
@@ -236,7 +240,7 @@
     </div>
     <div><h4>Магазин</h4><a href="#/" data-scroll="games">Каталог игр</a><a href="#/game/steam">Пополнение Steam</a><a href="#/" data-scroll="subs">Нейросети</a><a href="#/account">Мои покупки</a></div>
     <div><h4>Документы</h4><a href="legal.html#offer">Публичная оферта</a><a href="legal.html#privacy">Политика конфиденциальности</a><a href="legal.html#cookies">Политика cookie</a><a href="legal.html#refund">Возврат средств</a></div>
-    <div><h4>Мы в соцсетях</h4><a href="https://t.me/" target="_blank" rel="noopener">Telegram</a><a href="https://vk.com/" target="_blank" rel="noopener">ВКонтакте</a><a href="https://www.tiktok.com/" target="_blank" rel="noopener">TikTok</a><a href="https://www.youtube.com/" target="_blank" rel="noopener">YouTube</a></div>
+    <div><h4>Поддержка</h4><a href="https://t.me/vaigame_bot?start=support" target="_blank" rel="noopener" data-support-link>Бот поддержки в Telegram</a><a href="#/" data-scroll="faq">Частые вопросы</a><a href="https://t.me/GPTSubsBot" target="_blank" rel="noopener">Нейросети (GPTSubs)</a></div>
   </div>
   <div class="f-big" aria-hidden="true">vaigame<em>.</em></div>
   <div class="f-bot"><span>© 2026 Vaigame. Товарные знаки и логотипы игр принадлежат их правообладателям.</span><button type="button" class="legal-link" id="cookieSettings">Настройки cookie</button></div>
@@ -281,7 +285,7 @@
 
 <div class="toast" id="toast" hidden></div>
 
-<script src="api.js?v=1796397873"></script>
-<script src="app.js?v=1796397873"></script>
+<script src="api.js?v=1796403930"></script>
+<script src="app.js?v=1796403930"></script>
 </body>
 </html>

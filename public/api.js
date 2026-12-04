@@ -39,10 +39,14 @@ window.API = (function () {
   async function mock(method, path, body) {
     const s = load();
     const me = s.users.find(u => u.id === s.me);
-    const key = method + ' ' + path.split('?')[0].replace(/^orders\/[^/]+\/pay$/, 'orders/:id/pay')
-      .replace(/^admin\/orders\/[^/]+\/status$/, 'admin/orders/:id/status').replace(/^auth\/(google|discord|steam|telegram)\/demo$/, 'auth/:provider/demo');
+    const key = method + ' ' + path.split('?')[0]
+      .replace(/^orders\/[^/]+\/pay$/, 'orders/:id/pay')
+      .replace(/^orders\/[^/]+\/sync$/, 'orders/:id/sync')
+      .replace(/^admin\/orders\/[^/]+\/status$/, 'admin/orders/:id/status')
+      .replace(/^auth\/(google|discord|steam|telegram)\/demo$/, 'auth/:provider/demo');
     const qs = new URLSearchParams(path.split('?')[1] || '');
     switch (key) {
+      case 'GET config': return { paymentMode: 'demo', fulfillmentMode: 'auto_demo', supportBot: 'vaigame_bot' };
       case 'GET auth/providers': return { google: true, discord: true, steam: true, telegram: true };
       case 'POST auth/:provider/demo': {
         // Имитация быстрого входа: настоящий вход заработает на сервере с ключами провайдеров.
@@ -125,6 +129,11 @@ window.API = (function () {
         const o = s.orders.find(x => x.id === id && me && x.userId === me.id) || fail('Заказ не найден.');
         o.status = 'processing'; o.paidAt = Date.now(); save(s); return { order: o };
       }
+      case 'POST orders/:id/sync': {
+        const id = path.split('/')[1];
+        const o = s.orders.find(x => x.id === id && me && x.userId === me.id) || fail('Заказ не найден.');
+        return { order: tick(o, s) };
+      }
     }
     fail('Нет такого метода.');
   }
@@ -139,6 +148,7 @@ window.API = (function () {
   }
   return {
     isDemo: detect,
+    config: () => call('GET', 'config'),
     me: () => call('GET', 'me'),
     login: b => call('POST', 'auth/login', b),
     register: b => call('POST', 'auth/register', b),
@@ -146,6 +156,7 @@ window.API = (function () {
     orders: () => call('GET', 'orders'),
     createOrder: b => call('POST', 'orders', b),
     pay: id => call('POST', `orders/${encodeURIComponent(id)}/pay`, {}),
+    syncOrder: id => call('POST', `orders/${encodeURIComponent(id)}/sync`, {}),
     providers: () => call('GET', 'auth/providers'),
     // Быстрый вход: на сервере — переход к Google/Discord/Steam/Telegram, в демо — имитация.
     oauth: async provider => {

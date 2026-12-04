@@ -10,10 +10,12 @@
   };
 
   // ───────── Тема и сайдбар (сразу, до сетевых запросов) ─────────
-  $('#themeBtn').onclick = () => {
+  const toggleTheme = () => {
     const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
     window.__setTheme(next);
   };
+  $('#themeBtn').onclick = toggleTheme;
+  if ($('#sideThemeBtn')) $('#sideThemeBtn').onclick = toggleTheme;
   const body = document.body;
   const syncCollapseLabel = () => {
     const collapsed = body.classList.contains('collapsed');
@@ -32,20 +34,30 @@
   $('#scrim').onclick = () => body.classList.remove('menu-open');
   $('#side').addEventListener('click', e => { if (e.target.closest('a')) body.classList.remove('menu-open'); });
 
-  const catalog = await (await fetch('catalog.json')).json();
-  const games = catalog.games;
-  const byId = Object.fromEntries(games.map(g => [g.id, g]));
-  const minPrice = g => g.custom ? `от ${g.custom.min} ₽` : 'от ' + rub(Math.min(...g.packages.map(p => p.price)));
-  let user = null;
-
-  if (await API.isDemo()) $('#demoBar').hidden = false;
-
   // ───────── Тосты ─────────
   let toastT;
   function toast(text) {
     const t = $('#toast'); t.textContent = text; t.hidden = false;
     clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), 2800);
   }
+
+  let catalog;
+  try { catalog = await (await fetch('catalog.json')).json(); }
+  catch (e) { toast('Не удалось загрузить каталог. Обновите страницу.'); return; }
+  const games = catalog.games;
+  const byId = Object.fromEntries(games.map(g => [g.id, g]));
+  const minPrice = g => g.custom ? `от ${g.custom.min} ₽` : 'от ' + rub(Math.min(...g.packages.map(p => p.price)));
+  let user = null;
+  let supportBot = 'vaigame_bot';
+  const supportUrl = start => `https://t.me/${supportBot}?start=${encodeURIComponent(start || 'support')}`;
+
+  if (await API.isDemo()) $('#demoBar').hidden = false;
+  API.config().then(c => {
+    if (c && c.supportBot) {
+      supportBot = c.supportBot;
+      $$('[data-support-link]').forEach(a => (a.href = supportUrl('support')));
+    }
+  }).catch(() => {});
 
   // ───────── Cookie ─────────
   const consent = store.get('vaigame-cookies', null);
@@ -107,16 +119,47 @@
   renderRecent();
 
   // ───────── Поиск ─────────
+  const SEARCH_ALIASES = {
+    roblox: 'роблокс робуксы rbx robux',
+    'brawl-stars': 'бравл старс бравлстарс гемы бс bs',
+    steam: 'стим баланс кошелек',
+    standoff2: 'стандофф стандоф стэндофф голда со2 so2',
+    pubg: 'пабг пубг мобайл юс юси',
+    genshin: 'геншин импакт примогемы кристаллы',
+    fortnite: 'фортнайт вбаксы в-баксы',
+    'clash-royale': 'клэш клеш рояль роял',
+    valorant: 'валорант валик вп',
+    mlbb: 'мобайл леджендс мобла млбб алмазы',
+    'telegram-stars': 'телеграм тг звезды звёзды старс tg',
+    'clash-of-clans': 'клэш клеш оф клэнс кланс кок coc',
+    'free-fire': 'фри фаер фрифаер фф ff',
+    hsr: 'хонкай стар рейл хср',
+    minecraft: 'майнкрафт майн майнкоины',
+    'arknights-endfield': 'аркнайтс эндфилд',
+    'delta-force': 'дельта форс',
+    zzz: 'зенлесс ззз зенлес',
+    'wuthering-waves': 'вува вузеринг вейвс wuwa',
+    'where-winds-meet': 'ветер виндс',
+    'blood-strike': 'блад страйк бладстрайк',
+    chatgpt: 'чатгпт чат гпт гпт openai опенэй',
+    claude: 'клод клауд anthropic',
+    elevenlabs: 'элевенлабс илевенлабс озвучка',
+    spotify: 'спотифай споти музыка',
+    xbox: 'иксбокс геймпасс гейм пасс',
+    psn: 'псн плэйстейшн плейстейшн плойка ps5 ps4',
+    discord: 'дискорд нитро дс ds',
+    'telegram-premium': 'телеграм премиум тг прем tg',
+  };
   const q = $('#q'), sug = $('#suggest');
   let hl = -1;
   function search() {
     const v = q.value.trim().toLowerCase();
     if (!v) { sug.hidden = true; return; }
-    const found = games.filter(g => (g.name + ' ' + g.cur).toLowerCase().includes(v)).slice(0, 8);
+    const found = games.filter(g => (g.name + ' ' + g.cur + ' ' + (SEARCH_ALIASES[g.id] || '')).toLowerCase().includes(v)).slice(0, 8);
     hl = -1;
     sug.innerHTML = found.length
       ? found.map(g => `<a ${link(g)}><img src="${icon(g)}" alt="" width="36" height="36"><span>${esc(g.name)}<small>${esc(g.cur)} · ${priceOf(g)}</small></span></a>`).join('')
-      : '<p>Ничего не нашли. Попробуйте «Roblox» или «Steam».</p>';
+      : '<p>Ничего не нашли. Попробуйте «Roblox», «Стим» или «Бравл».</p>';
     sug.hidden = false;
   }
   q.addEventListener('input', search);
@@ -237,6 +280,7 @@
     if (!store.get('vaigame-cookies', null)) setConsent('necessary');
     $('#authModal').hidden = true;
     renderUser();
+    refreshOrdersDot();
     toast(`Вы вошли${how ? ' через ' + how : ''}. Привет, ${user.name}!`);
     if (afterAuth) { const f = afterAuth; afterAuth = null; f(); } else route();
   }
@@ -264,7 +308,7 @@
       const back = store.get('vaigame-after-auth', null); store.set('vaigame-after-auth', null);
       history.replaceState(null, '', location.pathname + location.search + (back || '#/'));
       try { user = (await API.me()).user; } catch (e) {}
-      if (user) { if (!store.get('vaigame-cookies', null)) setConsent('necessary'); renderUser(); toast(`Вы вошли. Привет, ${user.name}!`); }
+      if (user) { if (!store.get('vaigame-cookies', null)) setConsent('necessary'); renderUser(); refreshOrdersDot(); toast(`Вы вошли. Привет, ${user.name}!`); }
       route();
       return true;
     }
@@ -296,6 +340,7 @@
       $('#authModal').hidden = true;
       $('#authPass').value = '';
       renderUser();
+      refreshOrdersDot();
       toast(authMode === 'register' ? `Добро пожаловать, ${user.name}!` : `С возвращением, ${user.name}!`);
       if (afterAuth) { const f = afterAuth; afterAuth = null; f(); } else route();
     } catch (ex) { err.textContent = ex.message; err.hidden = false; }
@@ -308,6 +353,7 @@
     if (!user) return openAuth('Войдите, чтобы оформить заказ. Это займёт полминуты.', () => checkout(payload, errEl));
     try {
       const { order } = await API.createOrder(payload);
+      refreshOrdersDot();
       showPay(order);
     } catch (ex) { errEl.textContent = ex.message; errEl.hidden = false; }
   }
@@ -333,17 +379,31 @@
     };
   }
 
+  function refreshOrdersDot(orders) {
+    const dot = $('#ordersDot');
+    if (!dot) return;
+    if (!user) { dot.hidden = true; return; }
+    if (orders) {
+      dot.hidden = !orders.some(o => o.status === 'pending' || o.status === 'paid' || o.status === 'processing');
+      return;
+    }
+    API.orders().then(r => refreshOrdersDot(r.orders)).catch(() => { dot.hidden = true; });
+  }
+
   function paid(order, g) {
+    refreshOrdersDot();
     $('#payBody').innerHTML = `
       <div class="big-ok"><svg class="i"><use href="#i-check"/></svg></div>
       <h2>Оплачено!</h2>
       <p class="sub-t">${esc(order.title)} для <b>${esc(order.account)}</b>.</p>
-      <div class="pay-box" id="payStatus"><span class="spinner"></span>Выдаём донат, обычно это занимает пару минут.</div>
-      <a class="cta" href="#/account" data-close>Мои покупки</a>`;
+      <div class="pay-box" id="payStatus"><span class="spinner"></span>Заказ <b>${esc(order.id)}</b> принят в выдачу, обычно это занимает пару минут.</div>
+      <a class="cta" href="#/account" data-close>Мои покупки</a>
+      <a class="btn-line" href="${supportUrl('order_' + order.id)}" target="_blank" rel="noopener" style="display:block;text-align:center;margin-top:10px">Поддержка по заказу</a>`;
     const poll = setInterval(async () => {
       if ($('#payModal').hidden) return clearInterval(poll);
       try {
         const { orders } = await API.orders();
+        refreshOrdersDot(orders);
         const o = orders.find(x => x.id === order.id);
         if (o && o.status === 'done') { clearInterval(poll); $('#payStatus').innerHTML = '✅ Готово! Донат уже на аккаунте.'; }
       } catch (e) {}
@@ -379,12 +439,12 @@
           <div style="margin-top:14px">
             <div class="row"><span>Игра</span><b>${esc(g.name)}</b></div>
             <div class="row"><span>Товар</span><b id="sItem">—</b></div>
-            <div class="row"><span>Комиссия</span><b>0 ₽</b></div>
+            <div class="row"><span>Комиссия</span><b id="sFee">0 ₽</b></div>
           </div>
           <div class="sum"><span>К оплате</span><b id="sTotal">—</b></div>
           <p class="err" id="gErr" hidden></p>
           <button class="cta" id="gBuy" type="button" style="width:100%;margin-top:18px">Перейти к оплате <svg class="i"><use href="#i-arrow"/></svg></button>
-          <p class="note">Оплата: СБП, карты РФ, SberPay. Нажимая кнопку, вы принимаете <a class="legal-link" href="legal.html#offer" target="_blank">оферту</a>.</p>
+          <p class="note">Оплата: СБП, карты РФ, криптовалюта. Нажимая кнопку, вы принимаете <a class="legal-link" href="legal.html#offer" target="_blank">оферту</a>.</p>
         </aside>
       </div>`;
 
@@ -392,15 +452,25 @@
     const update = () => {
       if (custom) {
         const v = parseInt($('#gAmount').value.replace(/\D/g, ''), 10) || 0;
+        const total = Math.round(v * (1 + g.custom.fee));
         $('#sItem').textContent = 'Пополнение на ' + rub(v);
-        $('#sTotal').textContent = rub(Math.round(v * (1 + g.custom.fee)));
+        $('#sFee').textContent = rub(Math.max(0, total - v));
+        $('#sTotal').textContent = rub(total);
       } else {
         $('#sItem').textContent = pkg.title;
+        $('#sFee').textContent = '0 ₽';
         $('#sTotal').textContent = rub(pkg.price);
       }
     };
+    const submitGame = () => checkout({
+      gameId: g.id,
+      packageId: pkg && pkg.id,
+      amount: custom ? parseInt($('#gAmount').value.replace(/\D/g, ''), 10) : undefined,
+      account: $('#gAccount').value,
+    }, $('#gErr'));
     if (custom) {
       $('#gAmount').addEventListener('input', update);
+      $('#gAmount').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submitGame(); } });
       $('#gQuick').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) { $('#gAmount').value = b.dataset.v; update(); } });
     } else {
       $('#view-game .packs').addEventListener('click', e => {
@@ -410,17 +480,13 @@
         update();
       });
     }
+    $('#gAccount').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submitGame(); } });
     update();
-    $('#gBuy').onclick = () => checkout({
-      gameId: g.id,
-      packageId: pkg && pkg.id,
-      amount: custom ? parseInt($('#gAmount').value.replace(/\D/g, ''), 10) : undefined,
-      account: $('#gAccount').value,
-    }, $('#gErr'));
+    $('#gBuy').onclick = submitGame;
   }
 
   // ───────── Мои покупки ─────────
-  const ST = { pending: 'Ждёт оплаты', paid: 'Оплачен', processing: 'Выдаётся', done: 'Выполнен', canceled: 'Отменён' };
+  const ST = { pending: 'Ждёт оплаты', paid: 'Оплачен', processing: 'Выдаётся', done: 'Выполнен', canceled: 'Отменён', refunded: 'Возврат' };
   let accPoll;
   async function renderAccount() {
     const v = $('#view-account');
@@ -430,11 +496,27 @@
       $('#accLogin').onclick = () => openAuth();
       return;
     }
+    // Обработка возврата с платёжной страницы (?paid=VG-... или ?pay_failed=VG-...).
+    const qs = new URLSearchParams(location.hash.split('?')[1] || '');
+    const paidId = qs.get('paid'), failedId = qs.get('pay_failed');
+    if (paidId || failedId) {
+      history.replaceState(null, '', location.pathname + location.search + '#/account');
+      if (paidId) {
+        try {
+          const r = await API.syncOrder(paidId);
+          toast(r.order?.status === 'pending' ? `Проверяем оплату заказа ${paidId}…` : `Оплата по заказу ${paidId} подтверждена!`);
+        } catch (e) { toast(`Проверяем оплату заказа ${paidId}…`); }
+      } else if (failedId) {
+        toast(`Оплата по заказу ${failedId} не завершена. Можно попробовать снова.`);
+      }
+    }
     let orders = [];
     try { orders = (await API.orders()).orders; } catch (e) { toast(e.message); }
+    refreshOrdersDot(orders);
+    const initial = (user.name || '?').trim()[0]?.toUpperCase() || '?';
     v.innerHTML = `
       <div class="acc-head">
-        <div class="acc-who"><span class="ava">${esc(user.name[0].toUpperCase())}</span><div><h1>${esc(user.name)}</h1><p>${esc(user.email)}</p></div></div>
+        <div class="acc-who"><span class="ava">${esc(initial)}</span><div><h1>${esc(user.name)}</h1><p>${esc(user.email || 'Аккаунт Vaigame')}</p></div></div>
         <button class="btn-line" id="logout" type="button"><svg class="i" style="vertical-align:-4px;margin-right:6px"><use href="#i-logout"/></svg>Выйти</button>
       </div>
       <section class="sec" style="margin-top:36px">
@@ -446,14 +528,17 @@
             <div><b>${esc(o.title)}</b><small>${esc(o.id)} · ${esc(o.account)} · ${new Date(o.createdAt.replace(' ', 'T') + (o.createdAt.includes('Z') || o.createdAt.includes('+') ? '' : 'Z')).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</small></div>
             <span class="sumo">${rub(o.amount)}</span>
             <span class="st ${o.status}">${ST[o.status] || o.status}</span>
-            ${o.status === 'pending' ? `<div class="act"><button class="btn-line" data-pay="${esc(o.id)}" type="button">Оплатить</button></div>` : ''}
+            <div class="act">
+              ${o.status === 'pending' ? `<button class="btn-line" data-pay="${esc(o.id)}" type="button">Оплатить</button>` : ''}
+              <a class="btn-line" href="${supportUrl('order_' + o.id)}" target="_blank" rel="noopener">Поддержка</a>
+            </div>
           </div>`;
         }).join('') : `<div class="blank">Заказов пока нет.<br><a class="cta" href="#/">Выбрать игру</a></div>`}</div>
       </section>`;
-    $('#logout').onclick = async () => { await API.logout().catch(() => {}); user = null; renderUser(); toast('Вы вышли из аккаунта'); location.hash = '#/'; };
+    $('#logout').onclick = async () => { await API.logout().catch(() => {}); user = null; renderUser(); refreshOrdersDot(); toast('Вы вышли из аккаунта'); location.hash = '#/'; };
     v.querySelectorAll('[data-pay]').forEach(b => (b.onclick = () => showPay(orders.find(o => o.id === b.dataset.pay))));
     if (orders.some(o => o.status === 'paid' || o.status === 'processing' || o.status === 'pending')) {
-      accPoll = setInterval(() => { if (location.hash === '#/account' && $('#payModal').hidden) renderAccount(); }, 5000);
+      accPoll = setInterval(() => { if (location.hash.startsWith('#/account') && $('#payModal').hidden) renderAccount(); }, 5000);
     }
   }
 
@@ -477,5 +562,6 @@
 
   try { user = (await API.me()).user; } catch (e) {}
   renderUser();
+  refreshOrdersDot();
   if (!(await handleAuthReturn())) route();
 })();

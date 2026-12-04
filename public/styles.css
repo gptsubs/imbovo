@@ -93,8 +93,10 @@ svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-widt
 .side-sep,.side-foot::before{content:"";display:block;height:2px;border-radius:2px;background:linear-gradient(90deg,#3b1fb8 0%,#7b3cff 35%,#b79bff 70%,rgba(183,155,255,0) 100%)}
 .side-sep{margin:2px 0 10px;flex:none}
 .nav{display:flex;flex-direction:column;gap:2px}
-.nav a{display:flex;align-items:center;gap:12px;padding:9px 12px;min-height:38px;border-radius:10px;font-size:14.5px;line-height:20px;color:var(--ink-2);white-space:nowrap;overflow:hidden;flex:none}
-.nav a:hover{background:var(--side-hover);color:var(--ink)}
+.nav a,.nav button.side-theme{display:flex;align-items:center;gap:12px;padding:9px 12px;min-height:38px;border-radius:10px;font-size:14.5px;line-height:20px;color:var(--ink-2);white-space:nowrap;overflow:hidden;flex:none;width:100%;text-align:left}
+.nav a:hover,.nav button.side-theme:hover{background:var(--side-hover);color:var(--ink)}
+.nav button.side-theme{display:none}
+.nav button.side-theme svg{pointer-events:none}
 .nav a.active{background:var(--surface);color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.06),0 0 0 1px var(--line)}
 .nav a .lbl{overflow:hidden;text-overflow:ellipsis}
 .nav a .badge{margin-left:auto;font-size:11px;font-weight:700;background:var(--lime);color:var(--lime-ink);padding:2px 7px;border-radius:99px;flex:none}
@@ -328,8 +330,9 @@ body.collapsed .side-head{flex-direction:column;gap:8px;padding:4px 0 12px}
 .st{font-size:12.5px;font-weight:700;padding:5px 10px;border-radius:99px;white-space:nowrap;background:var(--chip)}
 .st.done{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
 .st.processing,.st.paid{background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)}
-.st.canceled{background:color-mix(in srgb,var(--danger) 16%,transparent);color:var(--danger)}
-.order .act{grid-column:2/-1}
+.st.canceled,.st.refunded{background:color-mix(in srgb,var(--danger) 16%,transparent);color:var(--danger)}
+.order .act{grid-column:2/-1;display:flex;gap:8px;flex-wrap:wrap}
+.order .act .btn-line{padding:9px 14px;font-size:13.5px}
 .blank{border:1px dashed var(--line);border-radius:24px;padding:40px;text-align:center;color:var(--muted)}
 .blank .cta{margin-top:16px}
 
@@ -353,7 +356,7 @@ body.collapsed .side-head{flex-direction:column;gap:8px;padding:4px 0 12px}
 .spinner{width:22px;height:22px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--lime-2);animation:spin .8s linear infinite;display:inline-block;vertical-align:middle;margin-right:8px}
 @keyframes spin{to{transform:rotate(360deg)}}
 
-.cookie{position:fixed;left:calc(var(--side-w) + 24px);right:24px;bottom:max(24px,env(safe-area-inset-bottom,0px));z-index:55;max-width:760px;margin:0 auto;background:var(--panel);color:var(--panel-ink);border:1px solid var(--panel-line);border-radius:24px;padding:20px 22px;display:flex;gap:18px;align-items:center;box-shadow:var(--shadow)}
+.cookie{position:fixed;left:calc(var(--side-w) + 24px);right:24px;bottom:max(24px,env(safe-area-inset-bottom,0px));z-index:32;max-width:760px;margin:0 auto;background:var(--panel);color:var(--panel-ink);border:1px solid var(--panel-line);border-radius:24px;padding:20px 22px;display:flex;gap:18px;align-items:center;box-shadow:var(--shadow)}
 .cookie p{font-size:14.5px;line-height:1.5;color:#d4d4d9}
 .cookie p b{color:#fff}
 .cookie .btns{display:flex;gap:8px;flex:none}
@@ -396,6 +399,7 @@ footer{margin-top:72px;background:var(--panel);color:var(--panel-ink);border-rad
   body.collapsed .brand .stk{display:flex}
   body.collapsed .side-head{flex-direction:row;gap:0;padding:4px 4px 12px}
   .collapse-btn{display:none}
+  .nav button.side-theme{display:flex}
   .mobile-menu{display:grid;place-items:center;flex:none;width:52px;height:52px;border-radius:16px;background:var(--chip)}
   .wrap{padding:16px max(16px,env(safe-area-inset-right,0px)) 0 max(16px,env(safe-area-inset-left,0px))}
   .top-actions .sq.opt{display:none}
