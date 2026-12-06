@@ -392,9 +392,11 @@
   });
 
   // ───────── Оформление и оплата ─────────
+  // payload может быть функцией: тогда данные формы читаются уже после входа (подставится email аккаунта).
   async function checkout(payload, errEl) {
     errEl.hidden = true;
     if (!user) return openAuth('Войдите, чтобы оформить заказ. Это займёт полминуты.', () => checkout(payload, errEl));
+    if (typeof payload === 'function') { payload = payload(); if (!payload) return; }
     try {
       const { order } = await API.createOrder(payload);
       refreshOrdersDot();
@@ -502,6 +504,7 @@
     store.set('vaigame-recent', recent); renderRecent();
     const cat = catalog.categories.find(c => c.id === g.cat);
     const custom = !!g.custom;
+    const isEmailField = /email|почт/i.test(g.field?.label || '');
     $('#view-game').innerHTML = `
       <nav class="crumbs"><a href="#/">Главная</a><span>/</span><span>${esc(cat.name)}</span><span>/</span><span>${esc(g.name)}</span></nav>
       <div class="g-head"><img src="${icon(g)}" alt="" width="112" height="112"><div><h1>${esc(g.name)}</h1><p>${esc(g.cur)} · выдача за 1–5 минут · без пароля от аккаунта</p></div></div>
@@ -516,7 +519,8 @@
           </div>
           <div class="g-block">
             <div class="step-title"><i>2</i>${/код/i.test(g.field.label) ? 'Куда отправить код' : 'Куда зачислить'}</div>
-            <label class="field"><span>${esc(g.field.label)}</span><input id="gAccount" placeholder="${esc(g.field.placeholder)}" autocomplete="off"></label>
+            <label class="field"><span>${esc(g.field.label)}</span><input id="gAccount" placeholder="${esc(g.field.placeholder)}" autocomplete="off"${isEmailField ? ` type="email" inputmode="email" value="${esc(user?.email || '')}"` : ''}></label>
+            <p class="err" id="gAccErr" hidden></p>
             <p class="note">Проверьте данные перед оплатой. Пароль от игрового аккаунта мы не спрашиваем никогда.</p>
           </div>
         </div>
@@ -591,12 +595,28 @@
       }
       update();
     };
-    const submitGame = () => checkout({
-      gameId: g.id,
-      packageId: pkg && pkg.id,
-      amount: custom ? parseInt($('#gAmount').value.replace(/\D/g, ''), 10) : undefined,
-      account: $('#gAccount').value,
-      promoCode: appliedPromo ? appliedPromo.code : undefined,
+    const accErr = $('#gAccErr'), accInput = $('#gAccount');
+    const accFail = text => {
+      accErr.textContent = text; accErr.hidden = false;
+      accInput.classList.add('invalid');
+      accInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      accInput.focus({ preventScroll: true });
+      return null;
+    };
+    accInput.addEventListener('input', () => { accErr.hidden = true; accInput.classList.remove('invalid'); });
+    const submitGame = () => checkout(() => {
+      let account = accInput.value.trim();
+      // Вошли с почтой (Google, email) — подставляем её, если поле пустое.
+      if (!account && isEmailField && user?.email) { account = user.email; accInput.value = account; }
+      if (account.length < 2) return accFail(`Заполните поле «${g.field.label}».`);
+      if (isEmailField && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(account)) return accFail('Проверьте email — похоже, в нём ошибка.');
+      return {
+        gameId: g.id,
+        packageId: pkg && pkg.id,
+        amount: custom ? parseInt($('#gAmount').value.replace(/\D/g, ''), 10) : undefined,
+        account,
+        promoCode: appliedPromo ? appliedPromo.code : undefined,
+      };
     }, $('#gErr'));
     if (custom) {
       $('#gAmount').addEventListener('input', update);

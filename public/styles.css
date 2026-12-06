@@ -255,6 +255,7 @@ body.collapsed .side-head{flex-direction:column;gap:8px;padding:4px 0 12px}
 .field>span{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
 .field input{width:100%;height:54px;border-radius:14px;border:1px solid var(--line);background:var(--surface);font-weight:600;font-size:16px;padding:0 16px;outline:0;transition:border-color .2s}
 .field input:focus{border-color:var(--ink)}
+.field input.invalid,.dark .field input.invalid{border-color:var(--danger)}
 .dark .field>span{color:var(--panel-muted)}
 .dark .field input{border-color:var(--panel-line);background:#18181b;color:#fff}
 .dark .field input:focus{border-color:var(--lime-hi)}
