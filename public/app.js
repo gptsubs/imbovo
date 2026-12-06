@@ -517,12 +517,6 @@
                  <label class="field"><span>Своя сумма, от ${g.custom.min} до ${rub(g.custom.max)}</span><input id="gAmount" inputmode="numeric" value="1000"></label>`
               : `<div class="packs">${g.packages.map((p, i) => `<button type="button" class="pack${i === 0 ? ' on' : ''}" data-id="${p.id}"><b>${esc(p.title)}</b><span>${rub(p.price)}</span></button>`).join('')}</div>`}
           </div>
-          <div class="g-block">
-            <div class="step-title"><i>2</i>${/код/i.test(g.field.label) ? 'Куда отправить код' : 'Куда зачислить'}</div>
-            <label class="field"><span>${esc(g.field.label)}</span><input id="gAccount" placeholder="${esc(g.field.placeholder)}" autocomplete="off"${isEmailField ? ` type="email" inputmode="email" value="${esc(user?.email || '')}"` : ''}></label>
-            <p class="err" id="gAccErr" hidden></p>
-            <p class="note">Проверьте данные перед оплатой. Пароль от игрового аккаунта мы не спрашиваем никогда.</p>
-          </div>
         </div>
         <aside class="card dark summary">
           <h3>Ваш заказ</h3>
@@ -531,6 +525,11 @@
             <div class="row"><span>Товар</span><b id="sItem">—</b></div>
             <div class="row"><span>Комиссия</span><b id="sFee">0 ₽</b></div>
             <div class="row" id="sDiscRow" hidden><span>Скидка</span><b id="sDisc" style="color:var(--ok)">—</b></div>
+          </div>
+          <div class="sum-acc">
+            <label class="field"><span>${esc(g.field.label)}</span><input id="gAccount" placeholder="${esc(g.field.placeholder)}" autocomplete="off"${isEmailField ? ` type="email" inputmode="email" value="${esc(user?.email || '')}"` : ''}></label>
+            <p class="err" id="gAccErr" hidden></p>
+            <p class="note">${isEmailField ? 'Код также появится в «Моих покупках».' : 'Проверьте данные перед оплатой.'} Пароль от аккаунта мы не спрашиваем никогда.</p>
           </div>
           <div class="promo-row"><input id="gPromo" placeholder="Промокод (если есть)" autocomplete="off" maxlength="24"><button type="button" id="gPromoBtn">Применить</button></div>
           <p class="note" id="gPromoMsg" hidden style="margin-top:6px"></p>
