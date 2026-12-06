@@ -550,7 +550,9 @@
           ${g.recordWarning ? `<p class="rec-note"><svg class="i"><use href="#i-rec"/></svg><span>Код выдаётся в «Моих покупках». Перед открытием кода обязательно включите запись экрана — без видеозаписи претензии «код уже активирован» не принимаются. После открытия кода возврат невозможен.</span></p>` : ''}
           <p class="note">Оплата: СБП, карты РФ, криптовалюта. Нажимая кнопку, вы принимаете <a class="legal-link" href="legal.html#offer" target="_blank">оферту</a>.</p>
         </aside>
-      </div>`;
+      </div>
+      <section class="sec" id="gReviews"></section>`;
+    loadGameReviews(g);
 
     let pkg = g.packages[0];
     let appliedPromo = null;
@@ -728,8 +730,10 @@
             ${o.hasCode && !['canceled', 'refunded'].includes(o.status) ? (o.code
               ? `<div class="code-box"><span>Ваш код</span><code>${esc(o.code)}</code><button class="btn-line" data-copy="${esc(o.id)}" type="button">Копировать</button><small>Открыт ${fmtDate(o.codeRevealedAt)}</small></div>`
               : `<div class="code-box locked"><span>Код готов</span><button class="cta" data-reveal="${esc(o.id)}" type="button">Получить код</button><small>Пока код не открыт, деньги можно вернуть через поддержку.</small></div>`) : ''}
+            ${o.review ? `<div class="my-rv">${starsHtml(o.review.rating)}<span>${o.review.hidden ? 'Ваш отзыв скрыт модератором' : o.review.text ? esc(o.review.text.length > 90 ? o.review.text.slice(0, 90) + '…' : o.review.text) : 'Ваша оценка'}</span><button type="button" data-review="${esc(o.id)}">Изменить</button></div>` : ''}
             <div class="act">
               ${o.status === 'pending' ? `<button class="btn-line" data-pay="${esc(o.id)}" type="button">Оплатить</button>` : ''}
+              ${o.status === 'done' && !o.review ? `<button class="btn-line rv-btn" data-review="${esc(o.id)}" type="button">★ Оставить отзыв</button>` : ''}
               <a class="btn-line" href="${supportUrl('order_' + o.id)}" target="_blank" rel="noopener">Поддержка</a>
             </div>
           </div>`;
@@ -772,6 +776,7 @@
     $('#logout').onclick = async () => { await API.logout().catch(() => {}); user = null; renderUser(); refreshOrdersDot(); toast('Вы вышли из аккаунта'); location.hash = '#/'; };
     v.querySelectorAll('[data-pay]').forEach(b => (b.onclick = () => showPay(orders.find(o => o.id === b.dataset.pay))));
     v.querySelectorAll('[data-reveal]').forEach(b => (b.onclick = () => showReveal(orders.find(o => o.id === b.dataset.reveal))));
+    v.querySelectorAll('[data-review]').forEach(b => (b.onclick = () => showReviewForm(orders.find(o => o.id === b.dataset.review))));
     v.querySelectorAll('[data-copy]').forEach(b => (b.onclick = () => {
       const o = orders.find(x => x.id === b.dataset.copy);
       navigator.clipboard?.writeText(o.code).then(() => toast('Код скопирован'), () => toast('Не удалось скопировать — выделите код вручную'));
@@ -781,21 +786,134 @@
     }
   }
 
+  // ───────── Отзывы ─────────
+  const plural = (n, a, b, c) => { const m = n % 10, h = n % 100; return m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 12 || h > 14) ? b : c; };
+  const starsHtml = n => `<span class="stars" aria-label="Оценка ${n} из 5">${'★'.repeat(n)}<i>${'★'.repeat(5 - n)}</i></span>`;
+  const fmtDay = s => s ? new Date(s.replace(' ', 'T') + (/Z|\+/.test(s) ? '' : 'Z')).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+  const rvCard = (r, { showGame = true } = {}) => {
+    const g = byId[r.gameId];
+    const item = r.title ? r.title.replace(/^[^:]+:\s*/, '') : '';
+    return `<article class="rv">
+      <div class="rv-top">${starsHtml(r.rating)}<small>${fmtDay(r.createdAt)}</small></div>
+      ${r.text ? `<p>${esc(r.text)}</p>` : '<p class="rv-empty">Оценка без комментария</p>'}
+      <div class="who"><span class="ava">${avaHtml({ name: r.userName, avatar: r.avatar })}</span><div><b>${esc(r.userName)}</b>
+        <small>${showGame && g ? `<a href="#/game/${esc(g.id)}">${esc(g.name)}</a>${item ? ' · ' : ''}` : ''}${esc(item)}</small></div></div>
+    </article>`;
+  };
+  const rvTagText = r => `${r.avg.toFixed(1).replace('.', ',')} ★ · ${r.total} ${plural(r.total, 'отзыв', 'отзыва', 'отзывов')}`;
+  const rvEmpty = (what = '') => `<div class="rv rv-cta"><b>Пока нет отзывов${what}</b><p>Оставить отзыв можно в «Моих покупках», когда заказ выполнен. Ваш может стать первым!</p><a class="btn-line" href="#/account">Мои покупки</a></div>`;
+
+  async function loadHomeReviews() {
+    const box = $('#homeReviews'); if (!box) return;
+    try {
+      const r = await API.reviews({ limit: 6 });
+      $('#rvTag').hidden = !r.total; if (r.total) $('#rvTag').textContent = rvTagText(r);
+      box.innerHTML = r.reviews.length ? r.reviews.map(x => rvCard(x)).join('') : rvEmpty();
+    } catch (e) { box.innerHTML = rvEmpty(); }
+  }
+
+  async function loadGameReviews(g) {
+    const box = $('#gReviews'); if (!box) return;
+    let r;
+    try { r = await API.reviews({ game: g.id, limit: 6 }); } catch (e) { box.hidden = true; return; }
+    if (!box.isConnected) return;
+    box.innerHTML = `
+      <div class="sec-head"><h2 class="h2">Отзывы о ${esc(g.name)}${r.total ? `<span class="tag">${rvTagText(r)}</span>` : ''}</h2>${r.total > r.reviews.length ? `<a class="more" href="#/reviews?game=${esc(g.id)}">Все отзывы →</a>` : ''}</div>
+      <div class="reviews">${r.reviews.length ? r.reviews.map(x => rvCard(x, { showGame: false })).join('') : rvEmpty(` о ${esc(g.name)}`)}</div>`;
+  }
+
+  async function renderReviews() {
+    const v = $('#view-reviews');
+    const qs = new URLSearchParams(location.hash.split('?')[1] || '');
+    const game = byId[qs.get('game')] ? qs.get('game') : '';
+    const cat = !game && catalog.categories.some(c => c.id === qs.get('cat')) ? qs.get('cat') : '';
+    const filter = game ? { game } : cat ? { cat } : {};
+    const cats = catalog.categories.filter(c => games.some(g => g.cat === c.id && !g.partner));
+    v.innerHTML = `
+      <div class="rv-page">
+        <h1 class="page-h1">Отзывы${game ? ` о ${esc(byId[game].name)}` : ''}</h1>
+        <div class="rv-sum" id="rvSum"></div>
+        <div class="chips rv-chips">
+          <a class="chip${!game && !cat ? ' on' : ''}" href="#/reviews">Все</a>
+          ${cats.map(c => `<a class="chip${cat === c.id ? ' on' : ''}" href="#/reviews?cat=${esc(c.id)}">${esc(c.name)}</a>`).join('')}
+          ${game ? `<a class="chip on" href="#/reviews">${esc(byId[game].name)} ✕</a>` : ''}
+        </div>
+        <div class="reviews rv-list" id="rvList"></div>
+        <button class="btn-line rv-more" id="rvMore" type="button" hidden>Показать ещё</button>
+      </div>`;
+    let offset = 0;
+    const more = async first => {
+      const btn = $('#rvMore'); btn.disabled = true;
+      let r;
+      try { r = await API.reviews({ ...filter, limit: 12, offset }); } catch (e) { toast(e.message); btn.disabled = false; return; }
+      if (!$('#rvList')) return;
+      if (first) {
+        $('#rvSum').innerHTML = r.total ? `
+          <div class="rv-avg"><b>${r.avg.toFixed(1).replace('.', ',')}</b>${starsHtml(Math.round(r.avg))}<small>${r.total} ${plural(r.total, 'отзыв', 'отзыва', 'отзывов')}</small></div>
+          <div class="rv-bars">${[5, 4, 3, 2, 1].map(n => `<div class="rv-bar"><span>${n} ★</span><i><b style="width:${Math.round(r.dist[n] / r.total * 100)}%"></b></i><span>${r.dist[n]}</span></div>`).join('')}</div>` : '';
+        $('#rvList').innerHTML = r.reviews.length ? '' : rvEmpty(game ? ` о ${esc(byId[game].name)}` : cat ? ' в этой категории' : '');
+      }
+      $('#rvList').insertAdjacentHTML('beforeend', r.reviews.map(x => rvCard(x)).join(''));
+      offset += r.reviews.length;
+      btn.hidden = offset >= r.total; btn.disabled = false;
+    };
+    $('#rvMore').onclick = () => more(false);
+    more(true);
+  }
+
+  // Отзыв к выполненному заказу: звёзды + необязательный комментарий.
+  function showReviewForm(order) {
+    let rating = order.review?.rating || 0;
+    const HINT = ['', 'Плохо', 'Так себе', 'Нормально', 'Хорошо', 'Отлично'];
+    $('#payBody').innerHTML = `
+      <button type="button" class="icon-btn x" data-close aria-label="Закрыть"><svg class="i"><use href="#i-x"/></svg></button>
+      <h2>${order.review ? 'Изменить отзыв' : 'Оставить отзыв'}</h2>
+      <p class="sub-t">${esc(order.title)} · заказ <b>${esc(order.id)}</b></p>
+      <div class="star-pick" id="starPick" role="radiogroup" aria-label="Оценка">${[1, 2, 3, 4, 5].map(i => `<button type="button" data-r="${i}" role="radio" aria-label="${i} из 5">★</button>`).join('')}<span id="starHint"></span></div>
+      <label class="field rv-field"><span>Комментарий — необязательно</span><textarea id="rvText" maxlength="1000" rows="4" placeholder="Как всё прошло? Быстро ли пришло?">${esc(order.review?.text || '')}</textarea></label>
+      <p class="note">Отзыв увидят все: на странице игры и в общем списке. Имя и фото — из вашего профиля.</p>
+      <p class="err" id="rvErr" hidden></p>
+      <button class="cta" id="rvSend" type="button" style="width:100%;margin-top:14px">Опубликовать</button>`;
+    const paint = n => {
+      $$('#starPick [data-r]').forEach(b => { b.classList.toggle('on', +b.dataset.r <= n); b.setAttribute('aria-checked', +b.dataset.r === rating); });
+      $('#starHint').textContent = HINT[n] || 'Поставьте оценку';
+    };
+    $$('#starPick [data-r]').forEach(b => {
+      b.onmouseenter = () => paint(+b.dataset.r);
+      b.onclick = () => { rating = +b.dataset.r; paint(rating); $('#rvErr').hidden = true; };
+    });
+    $('#starPick').onmouseleave = () => paint(rating);
+    paint(rating);
+    $('#payModal').hidden = false;
+    $('#rvSend').onclick = async () => {
+      if (!rating) { $('#rvErr').textContent = 'Поставьте оценку от 1 до 5 звёзд.'; $('#rvErr').hidden = false; return; }
+      const btn = $('#rvSend'); btn.disabled = true;
+      try {
+        await API.reviewOrder(order.id, rating, $('#rvText').value);
+        $('#payModal').hidden = true;
+        toast('Спасибо за отзыв!');
+        renderAccount(); loadHomeReviews();
+      } catch (ex) { $('#rvErr').textContent = ex.message; $('#rvErr').hidden = false; btn.disabled = false; }
+    };
+  }
+
   // ───────── Роутинг ─────────
   function route() {
     const h = location.hash || '#/';
     const m = h.match(/^#\/game\/([\w-]+)/);
-    const view = m && byId[m[1]] && !byId[m[1]].partner ? 'game' : h.startsWith('#/account') ? 'account' : 'home';
+    const view = m && byId[m[1]] && !byId[m[1]].partner ? 'game' : h.startsWith('#/account') ? 'account' : h.startsWith('#/reviews') ? 'reviews' : 'home';
     $('#view-home').hidden = view !== 'home';
     $('#view-game').hidden = view !== 'game';
     $('#view-account').hidden = view !== 'account';
+    $('#view-reviews').hidden = view !== 'reviews';
+    if (view === 'reviews') renderReviews();
     $$('#nav a[data-nav]').forEach(a => a.classList.toggle('active', a.dataset.nav === view));
     if (view !== 'account') clearInterval(accPoll);
     if (view === 'game') renderGame(byId[m[1]]);
     if (view === 'account') renderAccount();
     sug.hidden = true; q.blur();
     if (view !== 'home' || h === '#/') window.scrollTo(0, 0);
-    document.title = view === 'game' ? `${byId[m[1]].name}: купить ${byId[m[1]].cur.toLowerCase()} — Vaigame` : view === 'account' ? 'Мои покупки — Vaigame' : 'Vaigame — донат в игры';
+    document.title = view === 'game' ? `${byId[m[1]].name}: купить ${byId[m[1]].cur.toLowerCase()} — Vaigame` : view === 'account' ? 'Мои покупки — Vaigame' : view === 'reviews' ? 'Отзывы покупателей — Vaigame' : 'Vaigame — донат в игры';
   }
   window.addEventListener('hashchange', route);
 
@@ -803,4 +921,5 @@
   renderUser();
   refreshOrdersDot();
   if (!(await handleAuthReturn())) { route(); flushPendingGameRequest(); }
+  loadHomeReviews();
 })();

@@ -714,6 +714,25 @@ function verifyTelegram(data) {
   return data;
 }
 
+// ───────── Отзывы ─────────
+const publicReview = r => ({
+  id: r.id, rating: r.rating, text: r.text, gameId: r.game_id, title: r.title || null,
+  userName: r.user_name || 'Покупатель', avatar: r.avatar ? `avatars/${r.avatar}` : null,
+  createdAt: r.created_at, edited: r.updated_at !== r.created_at,
+});
+// Фильтр по игре или категории каталога (category → список игр этой категории).
+function reviewFilter(url) {
+  const game = url.searchParams.get('game');
+  const cat = url.searchParams.get('cat');
+  if (game) return { where: 'r.game_id = ?', args: [game] };
+  if (cat) {
+    const ids = catalog.games.filter(g => g.cat === cat).map(g => g.id);
+    if (!ids.length) return { where: '0', args: [] };
+    return { where: `r.game_id IN (${ids.map(() => '?').join(',')})`, args: ids };
+  }
+  return { where: '1', args: [] };
+}
+
 // ───────── API ─────────
 const ORDER_STATUSES = ['pending', 'paid', 'processing', 'done', 'canceled', 'refunded'];
 const routes = {
@@ -1147,6 +1166,61 @@ const routes = {
 
   'GET /api/me': ({ user }) => ({ user }),
 
+  // ───── Отзывы ─────
+  'GET /api/reviews': ({ url }) => {
+    const f = reviewFilter(url);
+    const limit = Math.min(30, Math.max(1, Number(url.searchParams.get('limit')) || 12));
+    const offset = Math.max(0, Number(url.searchParams.get('offset')) || 0);
+    const st = db.prepare(`SELECT COUNT(*) n, AVG(rating) avg, SUM(rating=5) r5, SUM(rating=4) r4, SUM(rating=3) r3, SUM(rating=2) r2, SUM(rating=1) r1
+      FROM reviews r WHERE r.hidden = 0 AND ${f.where}`).get(...f.args);
+    const rows = db.prepare(`SELECT r.*, u.name user_name, u.avatar, o.title FROM reviews r
+      JOIN users u ON u.id = r.user_id LEFT JOIN orders o ON o.id = r.order_id
+      WHERE r.hidden = 0 AND ${f.where} ORDER BY r.created_at DESC, r.id DESC LIMIT ? OFFSET ?`).all(...f.args, limit, offset);
+    return {
+      total: st.n, avg: st.n ? Math.round(st.avg * 10) / 10 : null,
+      dist: { 5: st.r5 || 0, 4: st.r4 || 0, 3: st.r3 || 0, 2: st.r2 || 0, 1: st.r1 || 0 },
+      reviews: rows.map(publicReview),
+    };
+  },
+
+  'POST /api/orders/:id/review': ({ req, user, params, body }) => {
+    requireUser(user);
+    if (rateLimited(req)) throw httpError(429, 'Слишком много попыток. Подождите минуту.');
+    const o = db.prepare('SELECT * FROM orders WHERE id = ? AND user_id = ?').get(params.id, user.id);
+    if (!o) throw httpError(404, 'Заказ не найден.');
+    if (o.status !== 'done') throw httpError(400, 'Отзыв можно оставить после выполнения заказа.');
+    const rating = Math.round(Number(body.rating));
+    if (!(rating >= 1 && rating <= 5)) throw httpError(400, 'Поставьте оценку от 1 до 5 звёзд.');
+    const text = String(body.text || '').replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim().slice(0, 1000);
+    db.prepare(`INSERT INTO reviews (order_id, user_id, game_id, rating, text) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(order_id) DO UPDATE SET rating = excluded.rating, text = excluded.text, updated_at = datetime('now')`)
+      .run(o.id, user.id, o.game_id, rating, text);
+    return { review: { rating, text } };
+  },
+
+  'GET /api/admin/reviews': ({ user, url }) => {
+    requireAdmin(user);
+    const q = (url.searchParams.get('q') || '').trim().toLowerCase();
+    const rows = db.prepare(`SELECT r.*, u.name user_name, u.email user_email, u.avatar, o.title FROM reviews r
+      JOIN users u ON u.id = r.user_id LEFT JOIN orders o ON o.id = r.order_id ORDER BY r.created_at DESC LIMIT 500`).all()
+      .filter(r => !q || [r.text, r.user_name, r.user_email || '', r.order_id, r.game_id, r.title || ''].join(' ').toLowerCase().includes(q));
+    return { reviews: rows.map(r => ({ ...publicReview(r), orderId: r.order_id, userId: r.user_id, userEmail: r.user_email, hidden: !!r.hidden })) };
+  },
+
+  'POST /api/admin/reviews/:id': ({ user, params, body }) => {
+    requireAdmin(user);
+    const r = db.prepare('SELECT * FROM reviews WHERE id = ?').get(params.id);
+    if (!r) throw httpError(404, 'Отзыв не найден.');
+    if (body.delete) {
+      db.prepare('DELETE FROM reviews WHERE id = ?').run(r.id);
+      logAdmin(user, 'review.delete', r.order_id, `${r.rating}★ ${r.text.slice(0, 60)}`);
+    } else if (typeof body.hidden === 'boolean') {
+      db.prepare('UPDATE reviews SET hidden = ? WHERE id = ?').run(body.hidden ? 1 : 0, r.id);
+      logAdmin(user, 'review.hide', r.order_id, body.hidden ? 'скрыт' : 'показан');
+    }
+    return { ok: true };
+  },
+
   // ───── Профиль: аватарка и привязанные способы входа ─────
   'GET /api/me/profile': ({ user }) => {
     requireUser(user);
@@ -1239,7 +1313,11 @@ const routes = {
 
   'GET /api/orders': ({ user }) => {
     requireUser(user);
-    return { orders: db.prepare('SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC LIMIT 100').all(user.id).map(publicOrder) };
+    const revs = new Map(db.prepare('SELECT order_id, rating, text, hidden FROM reviews WHERE user_id = ?').all(user.id).map(r => [r.order_id, r]));
+    return { orders: db.prepare('SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC LIMIT 100').all(user.id).map(o => {
+      const r = revs.get(o.id);
+      return { ...publicOrder(o), review: r ? { rating: r.rating, text: r.text, hidden: !!r.hidden } : null };
+    }) };
   },
 
   // Клиент открывает выданный код. Момент первого открытия фиксируется (время, IP, браузер) —
@@ -1613,6 +1691,25 @@ function migrate() {
     db.exec(`
       ALTER TABLE users ADD COLUMN avatar TEXT;
       PRAGMA user_version = 6;
+    `);
+  }
+  if (version < 7) {
+    // v7: отзывы — один на выполненный заказ, с модерацией (hidden).
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS reviews (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        order_id TEXT NOT NULL UNIQUE REFERENCES orders(id) ON DELETE CASCADE,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        game_id TEXT NOT NULL,
+        rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
+        text TEXT NOT NULL DEFAULT '',
+        hidden INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS reviews_game ON reviews(game_id, created_at);
+      CREATE INDEX IF NOT EXISTS reviews_time ON reviews(created_at);
+      PRAGMA user_version = 7;
     `);
   }
 }

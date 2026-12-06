@@ -196,6 +196,8 @@ window.API = (function () {
     pay: id => call('POST', `orders/${encodeURIComponent(id)}/pay`, {}),
     syncOrder: id => call('POST', `orders/${encodeURIComponent(id)}/sync`, {}),
     revealCode: id => call('POST', `orders/${encodeURIComponent(id)}/reveal`, { confirm: true }),
+    reviews: (params = {}) => call('GET', `reviews?${new URLSearchParams(params)}`),
+    reviewOrder: (id, rating, text) => call('POST', `orders/${encodeURIComponent(id)}/review`, { rating, text }),
     providers: () => call('GET', 'auth/providers'),
     // Быстрый вход: на сервере — переход к Google/Discord/Steam/Telegram, в демо — имитация.
     oauth: async provider => {
@@ -221,6 +223,8 @@ window.API = (function () {
       createOrder: b => call('POST', 'admin/orders', b),
       setStatus: (id, status) => call('POST', `admin/orders/${encodeURIComponent(id)}/status`, { status }),
       setCode: (id, code) => call('POST', `admin/orders/${encodeURIComponent(id)}/code`, { code }),
+      reviews: q => call('GET', `admin/reviews?${new URLSearchParams({ q: q || '' })}`),
+      updateReview: (id, b) => call('POST', `admin/reviews/${encodeURIComponent(id)}`, b),
       users: (q, filter) => call('GET', `admin/users?${new URLSearchParams({ q: q || '', filter: filter || '' })}`),
       userDetail: id => call('GET', `admin/users/${encodeURIComponent(id)}`),
       updateUser: (id, b) => call('POST', `admin/users/${encodeURIComponent(id)}`, b),

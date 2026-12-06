@@ -78,8 +78,8 @@
     $$('.adm-tabs button').forEach(x => x.classList.toggle('on', x.dataset.tab === tab));
     $('#statusFilter').hidden = tab !== 'orders';
     $('#userFilter').hidden = tab !== 'users';
-    $('#search').hidden = !['orders', 'users', 'catalog', 'requests'].includes(tab);
-    $('#search').placeholder = tab === 'catalog' ? 'Поиск игры...' : tab === 'requests' ? 'Поиск: игра, пользователь, email' : tab === 'users' ? 'Поиск: имя, email, ID, заметка' : 'Поиск: номер, аккаунт, email, ник';
+    $('#search').hidden = !['orders', 'users', 'catalog', 'requests', 'reviews'].includes(tab);
+    $('#search').placeholder = tab === 'catalog' ? 'Поиск игры...' : tab === 'requests' ? 'Поиск: игра, пользователь, email' : tab === 'reviews' ? 'Поиск: текст, имя, email, заказ, игра' : tab === 'users' ? 'Поиск: имя, email, ID, заметка' : 'Поиск: номер, аккаунт, email, ник';
   }
 
   async function renderTab() {
@@ -310,6 +310,36 @@
         } catch (ex) { toast(ex.message); }
         btn.disabled = false; btn.textContent = `Отправить рассылку (${info.count})`;
       };
+      return;
+    }
+
+    if (tab === 'reviews') {
+      const { reviews } = await API.admin.reviews(q);
+      const st = n => '★'.repeat(n) + '<i>' + '★'.repeat(5 - n) + '</i>';
+      box.innerHTML = `<div class="adm-table">${reviews.length ? `<table><thead><tr><th>Дата</th><th>Оценка</th><th>Отзыв</th><th>Товар / заказ</th><th>Автор</th><th></th></tr></thead><tbody>${reviews.map(r => `
+        <tr${r.hidden ? ' class="row-muted"' : ''}>
+          <td>${when(r.createdAt)}${r.edited ? '<small>изменён</small>' : ''}</td>
+          <td class="rv-st">${st(r.rating)}</td>
+          <td class="rv-txt">${r.text ? esc(r.text) : '<small>без комментария</small>'}${r.hidden ? ' <span class="adm-pill bad">скрыт</span>' : ''}</td>
+          <td>${esc(gamesMap[r.gameId]?.name || r.gameId)}<small class="mono">${esc(r.orderId)}</small></td>
+          <td><button type="button" class="user-link" data-uid="${r.userId}">${esc(r.userName)}</button><small>${esc(r.userEmail || 'id ' + r.userId)}</small></td>
+          <td style="text-align:right;white-space:nowrap">
+            <button type="button" class="adm-btn adm-btn-sm" data-rv-hide="${r.id}" data-hidden="${r.hidden ? 1 : 0}">${r.hidden ? 'Показать' : 'Скрыть'}</button>
+            <button type="button" class="adm-btn adm-btn-sm adm-btn-danger" data-rv-del="${r.id}">Удалить</button>
+          </td>
+        </tr>`).join('')}</tbody></table>`
+        : '<p class="empty">Отзывов пока нет. Покупатели оставляют их в «Моих покупках» после выполнения заказа.</p>'}</div>`;
+      box.querySelectorAll('[data-uid]').forEach(b => (b.onclick = () => openUserModal(b.dataset.uid)));
+      box.querySelectorAll('[data-rv-hide]').forEach(b => (b.onclick = async () => {
+        const hide = b.dataset.hidden !== '1';
+        try { await API.admin.updateReview(b.dataset.rvHide, { hidden: hide }); toast(hide ? 'Отзыв скрыт с сайта' : 'Отзыв снова виден'); renderTab(); }
+        catch (e) { toast(e.message); }
+      }));
+      box.querySelectorAll('[data-rv-del]').forEach(b => (b.onclick = async () => {
+        if (!confirm('Удалить отзыв навсегда? Покупатель сможет оставить новый.')) return;
+        try { await API.admin.updateReview(b.dataset.rvDel, { delete: true }); toast('Отзыв удалён'); renderTab(); }
+        catch (e) { toast(e.message); }
+      }));
       return;
     }
 

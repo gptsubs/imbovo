@@ -11,8 +11,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Unbounded:wght@500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=1796597416">
-<script src="theme.js?v=1796597416"></script>
+<link rel="stylesheet" href="styles.css?v=1796599276">
+<script src="theme.js?v=1796599276"></script>
 </head>
 <body>
 
@@ -56,7 +56,7 @@
     <a href="#/" data-nav="home"><svg class="i"><use href="#i-home"/></svg><span class="lbl">Главная</span></a>
     <a href="#/" data-scroll="games"><svg class="i"><use href="#i-grid"/></svg><span class="lbl">Каталог игр</span></a>
     <a href="#/account" data-nav="account"><svg class="i"><use href="#i-bag"/></svg><span class="lbl">Мои покупки</span></a>
-    <a href="#/" data-scroll="reviews"><svg class="i"><use href="#i-star"/></svg><span class="lbl">Отзывы</span></a>
+    <a href="#/reviews" data-nav="reviews"><svg class="i"><use href="#i-star"/></svg><span class="lbl">Отзывы</span></a>
   </nav>
   <div class="side-label">Недавние</div>
   <div class="recent" id="recent"></div>
@@ -233,12 +233,8 @@
     </section>
 
     <section class="sec" id="reviews">
-      <div class="sec-head"><h2 class="h2">Отзывы<span class="tag">4.9 ★</span></h2></div>
-      <div class="reviews">
-        <div class="rv"><div class="stars">★★★★★</div><p>Взял код на 1 000 робуксов, пришёл на почту минуты через две. Всё активировалось сразу.</p><div class="who"><span class="ava">М</span><div><b>Максим</b><small>Roblox · 2 дня назад</small></div></div></div>
-        <div class="rv"><div class="stars">★★★★★</div><p>Пополняю Steam тут уже полгода, курс лучше, чем у всех, кого пробовал. Поддержка отвечает даже ночью.</p><div class="who"><span class="ava">А</span><div><b>Алина</b><small>Steam · неделю назад</small></div></div></div>
-        <div class="rv"><div class="stars">★★★★★</div><p>Взял Благословение полой луны — пришло за пару минут. Теперь пополняю Genshin только здесь.</p><div class="who"><span class="ava">Д</span><div><b>Даня</b><small>Genshin Impact · 3 дня назад</small></div></div></div>
-      </div>
+      <div class="sec-head"><h2 class="h2">Отзывы<span class="tag" id="rvTag" hidden></span></h2><a class="more" href="#/reviews">Все отзывы →</a></div>
+      <div class="reviews" id="homeReviews"></div>
     </section>
 
     <section class="sec faq" id="faq">
@@ -265,6 +261,9 @@
 
   <!-- ───────── Кабинет ───────── -->
   <div id="view-account" hidden></div>
+
+  <!-- ───────── Все отзывы ───────── -->
+  <div id="view-reviews" hidden></div>
 
 </div>
 
@@ -322,7 +321,7 @@
 
 <div class="toast" id="toast" hidden></div>
 
-<script src="api.js?v=1796597416"></script>
-<script src="app.js?v=1796597416"></script>
+<script src="api.js?v=1796599276"></script>
+<script src="app.js?v=1796599276"></script>
 </body>
 </html>
