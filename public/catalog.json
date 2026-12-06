@@ -5,7 +5,7 @@
     { "id": "tg", "name": "Telegram" }
   ],
   "games": [
-    { "id": "steam", "name": "Steam", "cur": "Баланс", "cat": "steam", "icon": "steam.webp", "popular": true, "custom": { "min": 100, "max": 50000, "fee": 9 },
+    { "id": "steam", "name": "Steam", "cur": "Баланс", "cat": "steam", "icon": "steam.webp", "popular": true, "custom": { "min": 100, "max": 50000, "fee": 0 },
       "field": { "label": "Логин Steam", "placeholder": "логин, а не ник" },
       "packages": [] },
     { "id": "roblox", "name": "Roblox", "cur": "Робуксы", "cat": "cur", "icon": "roblox.webp", "popular": true,
