@@ -82,7 +82,6 @@
   const popular = games.filter(g => g.popular);
   const fresh = games.filter(g => g.fresh);
   $('#fresh').innerHTML = fresh.map(tile).join('');
-  $('#statCount').textContent = String(games.length);
   const words = ['Робуксы', 'UC', 'Steam', 'Кристаллы', 'Осколки', 'Монохромы', 'Лунит', 'VP', 'Алмазы', 'Minecoins', 'Telegram Stars', 'Голда', 'Telegram Premium'];
   $('#mq').innerHTML = [...words, ...words].map(w => `<span>${w}</span>`).join('');
 
@@ -209,26 +208,62 @@
   hero.addEventListener('dragstart', e => e.preventDefault());
   go(0); restart();
 
-  // ───────── Быстрое пополнение Steam ─────────
-  const amt = $('#steamAmt');
-  if (!byId.steam) {
-    $('#steamForm').hidden = true;
-  } else {
-    const steamFee = Number(byId.steam.custom?.fee || 0);
-    const steamSum = () => parseInt(amt.value.replace(/\D/g, ''), 10) || 0;
-    const calc = () => {
-      const total = Math.round(steamSum() * (1 + steamFee / 100));
-      $('#steamPay').textContent = rub(total);
-      if ($('#steamFeeNote')) $('#steamFeeNote').textContent = `Только для аккаунтов с регионом Россия. Комиссия ${steamFee}%.`;
-    };
-    calc();
-    amt.addEventListener('input', calc);
-    $('#quick').addEventListener('click', e => { if (e.target.tagName === 'BUTTON') { amt.value = e.target.textContent.replace(/\s/g, ''); calc(); } });
-    $('#steamForm').addEventListener('submit', e => {
-      e.preventDefault();
-      checkout({ gameId: 'steam', amount: steamSum(), account: $('#steamLogin').value }, $('#steamErr'));
-    });
+  // ───────── Запрос новой игры в каталог ─────────
+  const PENDING_REQ_KEY = 'pending_game_request';
+  const grInput = $('#gameReqInput'), grBtn = $('#gameReqBtn'), grMsg = $('#gameReqMsg'), grHint = $('#gameReqHint');
+  const setGrMsg = (text, kind) => {
+    if (!grMsg) return;
+    if (!text) { grMsg.hidden = true; grMsg.textContent = ''; grMsg.className = 'gr-msg'; return; }
+    grMsg.textContent = text;
+    grMsg.className = 'gr-msg ' + (kind || 'ok');
+    grMsg.hidden = false;
+  };
+  const syncGrHint = () => {
+    if (!grHint) return;
+    grHint.textContent = user
+      ? 'Можно отправить до 3 запросов в сутки — самые популярные добавим первыми'
+      : 'Для отправки нужен вход в аккаунт — так защищаемся от спама и сможем сообщить, когда добавим игру';
+  };
+  async function sendGameRequest(rawQuery, { fromPending = false } = {}) {
+    const clean = String(rawQuery || '').replace(/[\x00-\x1F\x7F]/g, ' ').replace(/\s+/g, ' ').trim();
+    setGrMsg('');
+    if (clean.length < 2) {
+      setGrMsg('Введите название игры или сервиса (минимум 2 символа).', 'err');
+      grInput?.focus();
+      return;
+    }
+    if (!user) {
+      try { sessionStorage.setItem(PENDING_REQ_KEY, clean); } catch (e) {}
+      openAuth('Войдите, чтобы отправить запрос на добавление игры.', () => flushPendingGameRequest());
+      return;
+    }
+    if (grBtn) grBtn.disabled = true;
+    try {
+      await API.requestGame(clean);
+      if (grInput) grInput.value = '';
+      setGrMsg('Запрос принят! Учтём при следующем обновлении каталога', 'ok');
+      if (fromPending) $('#game-request')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } catch (ex) {
+      setGrMsg(ex.message || 'Не удалось отправить запрос. Попробуйте ещё раз.', 'err');
+      if (fromPending) $('#game-request')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } finally {
+      if (grBtn) grBtn.disabled = false;
+    }
   }
+  async function flushPendingGameRequest() {
+    if (!user) return;
+    let pending = null;
+    try { pending = sessionStorage.getItem(PENDING_REQ_KEY); } catch (e) {}
+    if (!pending) return;
+    try { sessionStorage.removeItem(PENDING_REQ_KEY); } catch (e) {}
+    if (grInput) grInput.value = pending;
+    await sendGameRequest(pending, { fromPending: true });
+  }
+  $('#gameReqForm')?.addEventListener('submit', e => {
+    e.preventDefault();
+    sendGameRequest(grInput.value);
+  });
+  grInput?.addEventListener('input', () => { if (grMsg && !grMsg.hidden) setGrMsg(''); });
 
   // Ссылки «к разделу на главной» и сброс фильтра категорий при возврате на главную / в каталог.
   document.addEventListener('click', e => {
@@ -247,6 +282,7 @@
     $('#meName').textContent = user ? user.name : 'Гость';
     $('#meSub').textContent = user ? (user.email || 'Аккаунт Vaigame') : 'Войти или создать аккаунт';
     $('#adminLink').hidden = !(user && user.isAdmin);
+    syncGrHint();
   }
   const openAccount = () => (user ? (location.hash = '#/account') : openAuth());
   $('#meBtn').onclick = openAccount;
@@ -287,7 +323,8 @@
     renderUser();
     refreshOrdersDot();
     toast(`Вы вошли${how ? ' через ' + how : ''}. Привет, ${user.name}!`);
-    if (afterAuth) { const f = afterAuth; afterAuth = null; f(); } else route();
+    if (afterAuth) { const f = afterAuth; afterAuth = null; f(); }
+    else { route(); flushPendingGameRequest(); }
   }
   $$('.soc').forEach(b => (b.onclick = async () => {
     const err = $('#authErr'); err.hidden = true;
@@ -315,6 +352,7 @@
       try { user = (await API.me()).user; } catch (e) {}
       if (user) { if (!store.get('vaigame-cookies', null)) setConsent('necessary'); renderUser(); refreshOrdersDot(); toast(`Вы вошли. Привет, ${user.name}!`); }
       route();
+      flushPendingGameRequest();
       return true;
     }
     if (h.startsWith('#/auth-error')) {
@@ -347,7 +385,8 @@
       renderUser();
       refreshOrdersDot();
       toast(authMode === 'register' ? `Добро пожаловать, ${user.name}!` : `С возвращением, ${user.name}!`);
-      if (afterAuth) { const f = afterAuth; afterAuth = null; f(); } else route();
+      if (afterAuth) { const f = afterAuth; afterAuth = null; f(); }
+      else { route(); flushPendingGameRequest(); }
     } catch (ex) { err.textContent = ex.message; err.hidden = false; }
     btn.disabled = false;
   });
@@ -611,5 +650,5 @@
   try { user = (await API.me()).user; } catch (e) {}
   renderUser();
   refreshOrdersDot();
-  if (!(await handleAuthReturn())) route();
+  if (!(await handleAuthReturn())) { route(); flushPendingGameRequest(); }
 })();

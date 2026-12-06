@@ -273,6 +273,26 @@ body.collapsed .side-head{flex-direction:column;gap:8px;padding:4px 0 12px}
 .step b{font-size:15px}
 .step p{font-size:13.5px;margin-top:4px}
 
+/* ───────── Запрос новой игры ───────── */
+.game-req{position:relative;overflow:hidden;border-radius:var(--radius);background:radial-gradient(48% 95% at 94% 12%,rgba(123,60,255,.22),transparent 68%),var(--panel);color:var(--panel-ink);border:1px solid var(--panel-line);padding:28px 32px;display:grid;grid-template-columns:.92fr 1.2fr;gap:28px;align-items:center}
+.gr-copy .pg-eyebrow{margin-bottom:14px}
+.gr-title{font-family:var(--display);font-weight:700;font-size:24px;letter-spacing:-.03em;line-height:1.15;color:#fff;text-wrap:balance}
+.gr-sub{color:var(--panel-muted);font-size:14.5px;line-height:1.5;margin-top:10px;max-width:440px}
+.gr-sup{display:inline-flex;align-items:center;gap:4px;margin-top:16px;color:var(--lime-hi);font-size:13px;font-weight:600;transition:opacity .15s}
+.gr-sup:hover{opacity:.82;text-decoration:underline;text-underline-offset:3px}
+.gr-box{background:rgba(255,255,255,.03);border:1px solid var(--panel-line);border-radius:20px;padding:20px 22px;min-width:0}
+.gr-lbl{display:block;font-size:13px;font-weight:500;color:#d6d6dc;margin-bottom:10px}
+.gr-row{display:flex;gap:10px;align-items:center}
+.gr-row input{flex:1;min-width:0;height:50px;border-radius:14px;border:1px solid var(--panel-line);background:#18181b;color:#fff;font-weight:500;font-size:15px;padding:0 16px;outline:0;transition:border-color .2s}
+.gr-row input::placeholder{color:var(--panel-muted)}
+.gr-row input:focus{border-color:var(--lime-hi)}
+.gr-row .cta{height:50px;padding:0 22px;border-radius:14px;white-space:nowrap;flex:none}
+.gr-note{display:flex;align-items:flex-start;gap:8px;margin-top:12px;font-size:12.5px;line-height:1.45;color:var(--panel-muted)}
+.gr-note svg.i{width:15px;height:15px;color:var(--lime-hi);margin-top:1px}
+.gr-msg{margin-top:10px;font-size:13.5px;font-weight:600;line-height:1.4}
+.gr-msg.ok{color:var(--ok)}
+.gr-msg.err{color:var(--danger)}
+
 .marquee{margin-top:56px;border-block:1px solid var(--line);overflow:hidden;padding:18px 0;mask:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent);-webkit-mask:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent)}
 .mq{display:flex;gap:40px;width:max-content;animation:mq 40s linear infinite}
 .marquee:hover .mq{animation-play-state:paused}
@@ -449,8 +469,10 @@ footer{margin-top:72px;background:var(--panel);color:var(--panel-ink);border-rad
   .big-num{font-size:84px;top:auto;bottom:24px;transform:none}
   .hero-ctrl{right:16px;bottom:14px;gap:8px}
   .hero-arr{width:32px;height:32px}
-  .steps,.reviews,.faq,.f-top,.promo-gpt{grid-template-columns:1fr}
+  .steps,.reviews,.faq,.f-top,.promo-gpt,.game-req{grid-template-columns:1fr}
   .promo-gpt{padding:28px 22px;gap:22px}
+  .game-req{padding:24px 20px;gap:20px}
+  .gr-box{padding:16px}
   .b-stat{grid-column:span 12}
   .new-panel .grid{grid-template-columns:repeat(3,1fr)}
   footer{padding:36px 20px 24px}
@@ -467,5 +489,7 @@ footer{margin-top:72px;background:var(--panel);color:var(--panel-ink);border-rad
   .grid{grid-template-columns:repeat(3,1fr);gap:18px 10px}
   .tile{border-radius:18px}
   .packs{grid-template-columns:1fr 1fr}
+  .gr-row{flex-direction:column;align-items:stretch}
+  .gr-row .cta{width:100%}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

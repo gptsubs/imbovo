@@ -135,6 +135,40 @@ window.API = (function () {
         const o = s.orders.find(x => x.id === id && me && x.userId === me.id) || fail('Заказ не найден.');
         return { order: tick(o, s) };
       }
+      case 'POST game-requests': {
+        if (!me) fail('Войдите в аккаунт.');
+        const clean = String(body.query || '').replace(/[\x00-\x1F\x7F]/g, ' ').replace(/\s+/g, ' ').trim();
+        if (clean.length < 2 || clean.length > 80) fail('Укажите название игры или сервиса (от 2 до 80 символов).');
+        s.gameRequests = s.gameRequests || [];
+        const dayAgo = Date.now() - 864e5;
+        const recent = s.gameRequests.filter(r => r.userId === me.id && new Date(r.createdAt).getTime() >= dayAgo).length;
+        if (recent >= 3) fail('Вы уже отправили 3 запроса за сегодня. Попробуйте завтра');
+        const item = { id: Date.now(), userId: me.id, query: clean, normalizedQuery: clean.toLowerCase(), createdAt: new Date().toISOString() };
+        s.gameRequests.push(item); save(s);
+        return { ok: true, id: item.id, query: clean, remaining: Math.max(0, 2 - recent) };
+      }
+      case 'GET admin/game-requests': {
+        const q = (qs.get('q') || '').toLowerCase();
+        const list = (s.gameRequests || []).map(r => {
+          const u = s.users.find(x => x.id === r.userId) || {};
+          return { ...r, userName: u.name, userEmail: u.email || null };
+        }).reverse();
+        const grp = {};
+        list.forEach(r => {
+          const g = grp[r.normalizedQuery] || (grp[r.normalizedQuery] = { normalizedQuery: r.normalizedQuery, displayQuery: r.query, count: 0, users: new Set(), lastAt: r.createdAt });
+          g.count++; g.users.add(r.userId);
+          if (r.createdAt > g.lastAt) g.lastAt = r.createdAt;
+        });
+        const top = Object.values(grp).map(g => ({ normalizedQuery: g.normalizedQuery, displayQuery: g.displayQuery, count: g.count, uniqueUsers: g.users.size, lastAt: g.lastAt }))
+          .filter(r => !q || r.normalizedQuery.includes(q))
+          .sort((a, b) => b.count - a.count);
+        const items = list.filter(r => !q || [r.query, r.userName, r.userEmail].join(' ').toLowerCase().includes(q));
+        return { top, items };
+      }
+      case 'POST admin/game-requests/delete': {
+        s.gameRequests = (s.gameRequests || []).filter(r => body.id ? r.id !== Number(body.id) : r.normalizedQuery !== String(body.normalizedQuery || '').toLowerCase());
+        save(s); return { ok: true };
+      }
     }
     fail('Нет такого метода.');
   }
@@ -158,6 +192,7 @@ window.API = (function () {
     logout: () => call('POST', 'auth/logout', {}),
     orders: () => call('GET', 'orders'),
     createOrder: b => call('POST', 'orders', b),
+    requestGame: query => call('POST', 'game-requests', { query }),
     pay: id => call('POST', `orders/${encodeURIComponent(id)}/pay`, {}),
     syncOrder: id => call('POST', `orders/${encodeURIComponent(id)}/sync`, {}),
     providers: () => call('GET', 'auth/providers'),
@@ -182,6 +217,8 @@ window.API = (function () {
       savePromo: b => call('POST', 'admin/promos', b),
       broadcastCount: () => call('GET', 'admin/broadcast/count'),
       broadcast: text => call('POST', 'admin/broadcast', { text }),
+      gameRequests: q => call('GET', `admin/game-requests?${new URLSearchParams({ q: q || '' })}`),
+      deleteGameRequest: b => call('POST', 'admin/game-requests/delete', b),
       logs: () => call('GET', 'admin/log'),
     },
   };

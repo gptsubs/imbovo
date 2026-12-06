@@ -739,6 +739,8 @@ const routes = {
       pendingFulfill: one(`SELECT COUNT(*) n FROM orders WHERE status IN ('paid','processing')`).n,
       hiddenGames: one('SELECT COUNT(*) n FROM catalog_overrides WHERE hidden = 1').n,
       activePromos: one('SELECT COUNT(*) n FROM promos WHERE active = 1').n,
+      gameRequests: one('SELECT COUNT(*) n FROM game_requests').n,
+      gameRequestsToday: one(`SELECT COUNT(*) n FROM game_requests WHERE created_at >= date('now')`).n,
       revenue: one(`SELECT COALESCE(SUM(amount),0) s FROM orders WHERE status IN ('paid','processing','done')`).s,
       revenueToday: one(`SELECT COALESCE(SUM(amount),0) s FROM orders WHERE status IN ('paid','processing','done') AND created_at >= date('now')`).s,
       byStatus: Object.fromEntries(db.prepare('SELECT status, COUNT(*) n FROM orders GROUP BY status').all().map(r => [r.status, r.n])),
@@ -1010,6 +1012,68 @@ const routes = {
   'GET /api/admin/log': ({ user }) => {
     requireAdmin(user);
     return { logs: db.prepare('SELECT * FROM admin_log ORDER BY id DESC LIMIT 100').all() };
+  },
+
+  'GET /api/admin/game-requests': ({ user, url }) => {
+    requireAdmin(user);
+    const q = (url.searchParams.get('q') || '').trim().toLowerCase();
+    const topRows = db.prepare(`
+      SELECT normalized_query normalizedQuery,
+             MIN(query) displayQuery,
+             COUNT(*) count,
+             COUNT(DISTINCT user_id) uniqueUsers,
+             MAX(created_at) lastAt
+      FROM game_requests
+      GROUP BY normalized_query
+      ORDER BY count DESC, lastAt DESC
+      LIMIT 200
+    `).all().filter(r => !q || r.normalizedQuery.includes(q) || r.displayQuery.toLowerCase().includes(q));
+    const itemRows = db.prepare(`
+      SELECT r.id, r.user_id userId, r.query, r.normalized_query normalizedQuery, r.created_at createdAt,
+             u.name userName, u.email userEmail
+      FROM game_requests r
+      JOIN users u ON u.id = r.user_id
+      ORDER BY r.created_at DESC
+      LIMIT 300
+    `).all()
+      .filter(r => !q || [r.query, r.normalizedQuery, r.userName || '', r.userEmail || '', String(r.userId)].join(' ').toLowerCase().includes(q))
+      .slice(0, 200);
+    return { top: topRows, items: itemRows };
+  },
+
+  'POST /api/admin/game-requests/delete': ({ user, body }) => {
+    requireAdmin(user);
+    if (body.id) {
+      const row = db.prepare('SELECT query FROM game_requests WHERE id = ?').get(Number(body.id));
+      db.prepare('DELETE FROM game_requests WHERE id = ?').run(Number(body.id));
+      if (row) logAdmin(user, 'request.delete', `#${body.id}`, row.query);
+      return { ok: true };
+    }
+    if (body.normalizedQuery) {
+      const norm = String(body.normalizedQuery).trim().toLowerCase();
+      const r = db.prepare('DELETE FROM game_requests WHERE normalized_query = ?').run(norm);
+      logAdmin(user, 'request.clear', norm, `удалено запросов: ${r.changes}`);
+      return { ok: true, deleted: r.changes };
+    }
+    throw httpError(400, 'Укажите запрос для удаления.');
+  },
+
+  'POST /api/game-requests': ({ user, body }) => {
+    requireUser(user);
+    const clean = String(body.query || '')
+      .replace(/[\x00-\x1F\x7F]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (clean.length < 2 || clean.length > 80) {
+      throw httpError(400, 'Укажите название игры или сервиса (от 2 до 80 символов).');
+    }
+    const recent = db.prepare(`SELECT COUNT(*) n FROM game_requests WHERE user_id = ? AND created_at >= datetime('now', '-1 day')`).get(user.id).n;
+    if (recent >= 3) {
+      throw httpError(429, 'Вы уже отправили 3 запроса за сегодня. Попробуйте завтра');
+    }
+    const norm = clean.toLowerCase();
+    const { lastInsertRowid } = db.prepare('INSERT INTO game_requests (user_id, query, normalized_query) VALUES (?, ?, ?)').run(user.id, clean, norm);
+    return { ok: true, id: Number(lastInsertRowid), query: clean, remaining: Math.max(0, 2 - recent) };
   },
 
 
@@ -1364,6 +1428,21 @@ function migrate() {
         created_at TEXT NOT NULL DEFAULT (datetime('now'))
       );
       PRAGMA user_version = 3;
+    `);
+  }
+  if (version < 4) {
+    // v4: запросы на добавление игр в каталог с антиспам-индексами.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS game_requests (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        query TEXT NOT NULL,
+        normalized_query TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS game_requests_user_time ON game_requests(user_id, created_at);
+      CREATE INDEX IF NOT EXISTS game_requests_norm ON game_requests(normalized_query);
+      PRAGMA user_version = 4;
     `);
   }
 }

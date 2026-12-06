@@ -51,6 +51,8 @@
     const queue = s.pendingFulfill ?? ((s.byStatus?.paid || 0) + (s.byStatus?.processing || 0));
     const qEl = $('#queueCnt');
     if (qEl) { qEl.textContent = queue; qEl.hidden = !queue; }
+    const rEl = $('#reqCnt');
+    if (rEl) { rEl.textContent = s.gameRequests || 0; rEl.hidden = !(s.gameRequests > 0); }
     const top = (s.topGames || []).map(g => `<li><span>${esc(gamesMap[g.gameId]?.name || g.gameId)}</span><b>${rub(g.s)}</b></li>`).join('') || '<li class="mut">Пока нет оплат</li>';
     $('#stats').innerHTML = `
       <div class="kpi"><small>Выручка</small><b>${rub(s.revenue)}</b><span>сегодня ${rub(s.revenueToday)}</span></div>
@@ -74,8 +76,8 @@
     $$('.adm-tabs button').forEach(x => x.classList.toggle('on', x.dataset.tab === tab));
     $('#statusFilter').hidden = tab !== 'orders';
     $('#userFilter').hidden = tab !== 'users';
-    $('#search').hidden = !['orders', 'users', 'catalog'].includes(tab);
-    $('#search').placeholder = tab === 'catalog' ? 'Поиск игры...' : tab === 'users' ? 'Поиск: имя, email, ID, заметка' : 'Поиск: номер, аккаунт, email, ник';
+    $('#search').hidden = !['orders', 'users', 'catalog', 'requests'].includes(tab);
+    $('#search').placeholder = tab === 'catalog' ? 'Поиск игры...' : tab === 'requests' ? 'Поиск: игра, пользователь, email' : tab === 'users' ? 'Поиск: имя, email, ID, заметка' : 'Поиск: номер, аккаунт, email, ник';
   }
 
   async function renderTab() {
@@ -283,6 +285,46 @@
         } catch (ex) { toast(ex.message); }
         btn.disabled = false; btn.textContent = `Отправить рассылку (${info.count})`;
       };
+      return;
+    }
+
+    if (tab === 'requests') {
+      const { top, items } = await API.admin.gameRequests(q);
+      box.innerHTML = `
+        <div class="adm-panel" style="padding:18px 20px">
+          <h3>Топ запрашиваемых игр (${top.length})</h3>
+          <div class="adm-table" style="margin-top:10px">${top.length ? `<table><thead><tr><th>Игра / сервис</th><th>Запросов</th><th>Уникальных юзеров</th><th>Последний запрос</th><th></th></tr></thead><tbody>${top.map(r => `
+            <tr>
+              <td><b>${esc(r.displayQuery)}</b><small class="mono">${esc(r.normalizedQuery)}</small></td>
+              <td class="num"><span class="adm-pill adm-p">${r.count}</span></td>
+              <td class="num">${r.uniqueUsers}</td>
+              <td>${when(r.lastAt)}</td>
+              <td style="text-align:right"><button type="button" class="adm-btn adm-btn-sm adm-btn-danger" data-clear-req="${esc(r.normalizedQuery)}">Очистить</button></td>
+            </tr>`).join('')}</tbody></table>`
+            : '<p class="empty">Запросов на новые игры пока нет.</p>'}</div>
+        </div>
+        <div class="adm-panel" style="padding:18px 20px">
+          <h3>Все запросы (${items.length})</h3>
+          <div class="adm-table" style="margin-top:10px">${items.length ? `<table><thead><tr><th>Время</th><th>Игра / сервис</th><th>Пользователь</th><th></th></tr></thead><tbody>${items.map(r => `
+            <tr>
+              <td class="mono">${when(r.createdAt)}</td>
+              <td><b>${esc(r.query)}</b></td>
+              <td><button type="button" class="user-link" data-uid="${r.userId}">${esc(r.userName || '—')}</button><small>${esc(r.userEmail || 'id ' + r.userId)}</small></td>
+              <td style="text-align:right"><button type="button" class="adm-btn adm-btn-sm adm-btn-danger" data-del-req="${r.id}">Удалить</button></td>
+            </tr>`).join('')}</tbody></table>`
+            : '<p class="empty">Пока пусто.</p>'}</div>
+        </div>`;
+      box.querySelectorAll('[data-uid]').forEach(b => (b.onclick = () => openUserModal(b.dataset.uid)));
+      box.querySelectorAll('[data-clear-req]').forEach(b => (b.onclick = async () => {
+        const norm = b.dataset.clearReq;
+        if (!confirm(`Удалить все запросы для «${norm}»?`)) return;
+        try { await API.admin.deleteGameRequest({ normalizedQuery: norm }); toast('Запросы очищены'); stats(); renderTab(); }
+        catch (e) { toast(e.message); }
+      }));
+      box.querySelectorAll('[data-del-req]').forEach(b => (b.onclick = async () => {
+        try { await API.admin.deleteGameRequest({ id: Number(b.dataset.delReq) }); toast('Запрос удалён'); stats(); renderTab(); }
+        catch (e) { toast(e.message); }
+      }));
       return;
     }
 
