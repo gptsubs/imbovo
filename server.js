@@ -145,6 +145,8 @@ function getEffectiveCatalog({ includeHidden = false } = {}) {
       g.updatedAt = ov?.updated_at || null;
       g.updatedBy = ov?.updated_by || null;
     }
+    g.recordWarning = ov && ov.record_warning != null ? !!ov.record_warning : !!base.recordWarning;
+    if (includeHidden) g.baseRecordWarning = !!base.recordWarning;
     if (base.custom) {
       g.custom = {
         ...base.custom,
@@ -216,7 +218,16 @@ const ORDER_STATUS_RU = { pending: 'Ждёт оплаты', paid: 'Оплаче�
 const publicOrder = o => o && ({
   id: o.id, gameId: o.game_id, title: o.title, account: o.account, amount: o.amount,
   status: o.status, createdAt: o.created_at,
+  // Код отдаётся клиенту только после того, как он сам его открыл (POST /api/orders/:id/reveal).
+  hasCode: !!o.code, codeRevealedAt: o.code_revealed_at || null,
+  ...(o.code && o.code_revealed_at ? { code: o.code } : {}),
 });
+const adminOrderCode = o => ({ code: o.code || null, codeSetAt: o.code_set_at || null, codeRevealedAt: o.code_revealed_at || null, codeRevealIp: o.code_reveal_ip || null, codeRevealUa: o.code_reveal_ua || null });
+const recordWarningFor = gameId => {
+  const base = gamesById.get(gameId);
+  const ov = db.prepare('SELECT record_warning FROM catalog_overrides WHERE game_id = ?').get(gameId);
+  return ov && ov.record_warning != null ? !!ov.record_warning : !!base?.recordWarning;
+};
 const setStatus = (id, status, paymentId) => db.prepare(
   `UPDATE orders SET status = ?, payment_id = COALESCE(?, payment_id), updated_at = datetime('now') WHERE id = ?`
 ).run(status, paymentId ?? null, id);
@@ -422,7 +433,9 @@ async function notifyCustomerOrderStatus(o, status) {
   const msgs = {
     paid: `${tgEmoji('done')} <b>Оплата по заказу ${escHtml(o.id)} получена</b>\n<blockquote>${escHtml(o.title)} → <code>${escHtml(o.account)}</code>\nЗаказ передан в выдачу.</blockquote>`,
     processing: `${tgEmoji('work')} <b>Заказ ${escHtml(o.id)} взят в работу</b>\n<blockquote>${escHtml(o.title)} скоро будет зачислен на <code>${escHtml(o.account)}</code>.</blockquote>`,
-    done: `${tgEmoji('vaigame')} <b>Заказ ${escHtml(o.id)} выполнен!</b>\n<blockquote>${escHtml(o.title)} зачислен на <code>${escHtml(o.account)}</code>.\nСпасибо за покупку в Vaigame!</blockquote>`,
+    done: o.code
+      ? `${tgEmoji('vaigame')} <b>Код по заказу ${escHtml(o.id)} готов!</b>\n<blockquote>${escHtml(o.title)}\nОткройте код на сайте в разделе «Мои покупки»: ${escHtml(PUBLIC_URL)}/#/account${recordWarningFor(o.game_id) ? "\n⚠️ Перед открытием кода включите запись экрана." : ""}</blockquote>`
+      : `${tgEmoji('vaigame')} <b>Заказ ${escHtml(o.id)} выполнен!</b>\n<blockquote>${escHtml(o.title)} зачислен на <code>${escHtml(o.account)}</code>.\nСпасибо за покупку в Vaigame!</blockquote>`,
     canceled: `${tgEmoji('cancel')} <b>Заказ ${escHtml(o.id)} отменён</b>\n<blockquote>Если есть вопросы — напишите прямо в этот чат.</blockquote>`,
     refunded: `${tgEmoji('refund')} <b>Возврат по заказу ${escHtml(o.id)}</b>\n<blockquote>Средства возвращены тем же способом оплаты.</blockquote>`,
   };
@@ -758,7 +771,7 @@ const routes = {
     const rows = (status === 'queue' ? db.prepare(sql).all() : db.prepare(sql).all(status, status))
       .filter(o => !q || [o.id, o.account, o.title, o.email || '', o.name || '', o.promo_code || ''].join(' ').toLowerCase().includes(q))
       .slice(0, 200);
-    return { orders: rows.map(o => ({ ...publicOrder(o), userId: o.user_id, userName: o.name, userEmail: o.email, paymentId: o.payment_id, promoCode: o.promo_code || null, discount: o.discount || 0, updatedAt: o.updated_at })) };
+    return { orders: rows.map(o => ({ ...publicOrder(o), ...adminOrderCode(o), userId: o.user_id, userName: o.name, userEmail: o.email, paymentId: o.payment_id, promoCode: o.promo_code || null, discount: o.discount || 0, updatedAt: o.updated_at })) };
   },
 
   'POST /api/admin/orders': ({ user, body }) => {
@@ -802,6 +815,24 @@ const routes = {
       logAdmin(user, 'order.status', params.id, `${o.status} → ${body.status}`);
       notifyCustomerOrderStatus(o, body.status).catch(e => console.error('tg status notify:', e.message));
     }
+    return { ok: true };
+  },
+
+  'POST /api/admin/orders/:id/code': ({ user, params, body }) => {
+    requireAdmin(user);
+    const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(params.id);
+    if (!o) throw httpError(404, 'Заказ не найден.');
+    if (o.code_revealed_at) throw httpError(400, 'Клиент уже открыл этот код — заменить его нельзя.');
+    const code = String(body.code ?? '').trim().slice(0, 2000);
+    if (!code) {
+      db.prepare(`UPDATE orders SET code = NULL, code_set_at = NULL, updated_at = datetime('now') WHERE id = ?`).run(o.id);
+      logAdmin(user, 'order.code', o.id, 'код удалён');
+      return { ok: true };
+    }
+    if (['pending', 'canceled', 'refunded'].includes(o.status)) throw httpError(400, 'Код можно выдать только оплаченному заказу.');
+    db.prepare(`UPDATE orders SET code = ?, code_set_at = datetime('now'), status = 'done', updated_at = datetime('now') WHERE id = ?`).run(code, o.id);
+    logAdmin(user, 'order.code', o.id, o.code ? 'код заменён' : 'код выдан');
+    if (o.status !== 'done' || !o.code) notifyCustomerOrderStatus({ ...o, code }, 'done').catch(e => console.error('tg code notify:', e.message));
     return { ok: true };
   },
 
@@ -939,6 +970,10 @@ const routes = {
       ON CONFLICT(game_id) DO UPDATE SET hidden = excluded.hidden, packages_json = excluded.packages_json,
         custom_json = excluded.custom_json, updated_at = datetime('now'), updated_by = excluded.updated_by`)
       .run(base.id, hidden, JSON.stringify(pkgOv), customOv ? JSON.stringify(customOv) : null, user.name || user.email);
+    if (typeof body.recordWarning === 'boolean') {
+      db.prepare('UPDATE catalog_overrides SET record_warning = ? WHERE game_id = ?').run(body.recordWarning ? 1 : 0, base.id);
+      logAdmin(user, 'catalog.record_warning', base.id, `${base.name}: предупреждение о записи экрана ${body.recordWarning ? 'включено' : 'выключено'}`);
+    }
     logAdmin(user, 'catalog.update', base.id, `${base.name}: ${hidden ? 'скрыта' : 'видна'}${body.packages ? ', обновлены цены/пакеты' : ''}${body.custom ? ', обновлена комиссия/лимиты' : ''}`);
     return { ok: true };
   },
@@ -1115,6 +1150,23 @@ const routes = {
   'GET /api/orders': ({ user }) => {
     requireUser(user);
     return { orders: db.prepare('SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC LIMIT 100').all(user.id).map(publicOrder) };
+  },
+
+  // Клиент открывает выданный код. Момент первого открытия фиксируется (время, IP, браузер) —
+  // это доказательство в спорах «код уже был активирован».
+  'POST /api/orders/:id/reveal': ({ user, params, body, req }) => {
+    requireUser(user);
+    const o = db.prepare('SELECT * FROM orders WHERE id = ? AND user_id = ?').get(params.id, user.id);
+    if (!o) throw httpError(404, 'Заказ не найден.');
+    if (!o.code) throw httpError(400, 'Код по этому заказу ещё не выдан.');
+    if (['canceled', 'refunded'].includes(o.status)) throw httpError(400, 'Заказ отменён, код недоступен.');
+    if (!o.code_revealed_at) {
+      if (recordWarningFor(o.game_id) && body.confirm !== true) throw httpError(400, 'Подтвердите, что включили запись экрана.');
+      const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || '';
+      const ua = String(req.headers['user-agent'] || '').slice(0, 300);
+      db.prepare(`UPDATE orders SET code_revealed_at = datetime('now'), code_reveal_ip = ?, code_reveal_ua = ?, updated_at = datetime('now') WHERE id = ? AND code_revealed_at IS NULL`).run(ip, ua, o.id);
+    }
+    return { order: publicOrder(db.prepare('SELECT * FROM orders WHERE id = ?').get(o.id)) };
   },
 
   'POST /api/orders': ({ user, body }) => {
@@ -1443,6 +1495,18 @@ function migrate() {
       CREATE INDEX IF NOT EXISTS game_requests_user_time ON game_requests(user_id, created_at);
       CREATE INDEX IF NOT EXISTS game_requests_norm ON game_requests(normalized_query);
       PRAGMA user_version = 4;
+    `);
+  }
+  if (version < 5) {
+    // v5: коды в заказах (скрыты до открытия клиентом) и флаг «запись экрана» у товара.
+    db.exec(`
+      ALTER TABLE orders ADD COLUMN code TEXT;
+      ALTER TABLE orders ADD COLUMN code_set_at TEXT;
+      ALTER TABLE orders ADD COLUMN code_revealed_at TEXT;
+      ALTER TABLE orders ADD COLUMN code_reveal_ip TEXT;
+      ALTER TABLE orders ADD COLUMN code_reveal_ua TEXT;
+      ALTER TABLE catalog_overrides ADD COLUMN record_warning INTEGER;
+      PRAGMA user_version = 5;
     `);
   }
 }

@@ -68,6 +68,8 @@
   }
 
   // ───────── Вкладки ─────────
+  // Товар выдаётся кодом: включено предупреждение о записи экрана или поле заказа — «… для кода».
+  const isCodeGame = id => { const g = gamesMap[id]; return !!g && (g.recordWarning || /код/i.test(g.field?.label || '')); };
   let tab = 'orders';
   const expandedGames = new Set();
 
@@ -86,13 +88,20 @@
 
     if (tab === 'orders') {
       const { orders } = await API.admin.orders($('#statusFilter').value, q);
-      box.innerHTML = `<div class="adm-table">${orders.length ? `<table><thead><tr><th>Заказ</th><th>Товар</th><th>Куда</th><th>Покупатель</th><th>Сумма</th><th>Создан</th><th>Статус</th></tr></thead><tbody>${orders.map(o => `
+      box.innerHTML = `<div class="adm-table">${orders.length ? `<table><thead><tr><th>Заказ</th><th>Товар</th><th>Куда</th><th>Покупатель</th><th>Сумма</th><th>Создан</th><th>Код</th><th>Статус</th></tr></thead><tbody>${orders.map(o => `
         <tr><td class="mono">${esc(o.id)}${o.promoCode ? `<small>🏷 ${esc(o.promoCode)} (−${rub(o.discount)})</small>` : ''}</td>
           <td><div class="gm">${gamesMap[o.gameId] ? `<img src="assets/games/${esc(gamesMap[o.gameId].icon)}" alt="">` : ''}<span>${esc(o.title)}</span></div></td>
           <td class="mono">${esc(o.account)}</td>
           <td><button type="button" class="user-link" data-uid="${o.userId}">${esc(o.userName || '—')}</button><small>${esc(o.userEmail || 'id ' + o.userId)}</small></td>
           <td class="num">${rub(o.amount)}</td>
           <td>${when(o.createdAt)}</td>
+          <td class="code-cell">${o.code
+            ? `<span class="mono code-mask" title="${esc(o.code)}">${esc(o.code.slice(0, 4))}•••</span>${o.codeRevealedAt
+              ? `<small class="ok-t" title="IP ${esc(o.codeRevealIp || '—')} · ${esc(o.codeRevealUa || '')}">открыт ${when(o.codeRevealedAt)}</small>`
+              : `<small>не открыт</small><button type="button" class="adm-btn adm-btn-sm" data-code="${esc(o.id)}">Заменить</button>`}`
+            : !['paid', 'processing', 'done'].includes(o.status) ? '<small>—</small>'
+            : isCodeGame(o.gameId) ? `<button type="button" class="adm-btn adm-btn-sm${o.status === 'done' ? '' : ' adm-btn-accent'}" data-code="${esc(o.id)}">Выдать код</button>`
+            : `<button type="button" class="adm-btn adm-btn-sm adm-btn-ghost" data-code="${esc(o.id)}" title="Выдать код вручную">+ код</button>`}</td>
           <td><select class="stsel s-${esc(o.status)}" data-id="${esc(o.id)}">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}"${k === o.status ? ' selected' : ''}>${v}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table>`
         : '<p class="empty">Заказов не найдено.</p>'}</div>`;
       box.querySelectorAll('.stsel').forEach(sel => (sel.onchange = async () => {
@@ -100,6 +109,13 @@
         catch (e) { toast(e.message); }
       }));
       box.querySelectorAll('[data-uid]').forEach(b => (b.onclick = () => openUserModal(b.dataset.uid)));
+      box.querySelectorAll('[data-code]').forEach(b => (b.onclick = async () => {
+        const o = orders.find(x => x.id === b.dataset.code);
+        const code = prompt(`Код для заказа ${o.id} (${o.title}).\nКлиент увидит его в «Моих покупках» после нажатия «Получить код». Заказ станет «Выполнен».\nПустое поле — убрать код.`, o.code || '');
+        if (code === null) return;
+        try { await API.admin.setCode(o.id, code); toast(code.trim() ? `${o.id}: код выдан` : `${o.id}: код убран`); stats(); renderTab(); }
+        catch (e) { toast(e.message); }
+      }));
       return;
     }
 
@@ -117,10 +133,11 @@
           <div class="cat-head">
             <img src="assets/games/${esc(g.icon)}" alt="">
             <div class="cat-info">
-              <b>${esc(g.name)}</b> ${g.hidden ? '<span class="adm-pill bad">Скрыта</span>' : '<span class="adm-pill ok">На витрине</span>'} ${g.hasOverride ? '<span class="adm-pill adm-p">изменена</span>' : ''}
+              <b>${esc(g.name)}</b> ${g.hidden ? '<span class="adm-pill bad">Скрыта</span>' : '<span class="adm-pill ok">На витрине</span>'} ${g.hasOverride ? '<span class="adm-pill adm-p">изменена</span>' : ''} ${g.recordWarning ? '<span class="adm-pill adm-p" title="Перед открытием кода клиент видит требование записи экрана">🎥 запись экрана</span>' : ''}
               <small>${esc(g.cur)} · ${priceRange}${g.updatedBy ? ` · изм. ${esc(g.updatedBy)}` : ''}</small>
             </div>
             <div class="cat-actions">
+              <button type="button" class="adm-btn adm-btn-sm" data-rec-game="${esc(g.id)}" title="Предупреждение о записи экрана и невозврате перед открытием кода">🎥 ${g.recordWarning ? 'Запись: вкл' : 'Запись: выкл'}</button>
               <button type="button" class="adm-btn adm-btn-sm" data-toggle-game="${esc(g.id)}">${g.hidden ? 'Показать' : 'Скрыть'}</button>
               <button type="button" class="adm-btn adm-btn-sm" data-expand-game="${esc(g.id)}">${isOpen ? 'Свернуть цены ▲' : 'Цены и пакеты ▼'}</button>
               ${g.hasOverride ? `<button type="button" class="adm-btn adm-btn-sm adm-btn-danger" data-reset-game="${esc(g.id)}">Сброс</button>` : ''}
@@ -151,6 +168,14 @@
           await API.admin.updateGame(gid, { hidden: !g.hidden });
           toast(`${g.name}: ${!g.hidden ? 'скрыта с сайта' : 'возвращена на сайт'}`);
           stats(); renderTab();
+        } catch (e) { toast(e.message); }
+      }));
+      box.querySelectorAll('[data-rec-game]').forEach(b => (b.onclick = async () => {
+        const g = gamesMap[b.dataset.recGame];
+        try {
+          await API.admin.updateGame(g.id, { recordWarning: !g.recordWarning });
+          toast(`${g.name}: предупреждение о записи экрана ${!g.recordWarning ? 'включено' : 'выключено'}`);
+          renderTab();
         } catch (e) { toast(e.message); }
       }));
       box.querySelectorAll('[data-expand-game]').forEach(b => (b.onclick = () => {

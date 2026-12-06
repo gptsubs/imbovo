@@ -195,6 +195,7 @@ window.API = (function () {
     requestGame: query => call('POST', 'game-requests', { query }),
     pay: id => call('POST', `orders/${encodeURIComponent(id)}/pay`, {}),
     syncOrder: id => call('POST', `orders/${encodeURIComponent(id)}/sync`, {}),
+    revealCode: id => call('POST', `orders/${encodeURIComponent(id)}/reveal`, { confirm: true }),
     providers: () => call('GET', 'auth/providers'),
     // Быстрый вход: на сервере — переход к Google/Discord/Steam/Telegram, в демо — имитация.
     oauth: async provider => {
@@ -208,6 +209,7 @@ window.API = (function () {
       orders: (status, q) => call('GET', `admin/orders?${new URLSearchParams({ status: status || '', q: q || '' })}`),
       createOrder: b => call('POST', 'admin/orders', b),
       setStatus: (id, status) => call('POST', `admin/orders/${encodeURIComponent(id)}/status`, { status }),
+      setCode: (id, code) => call('POST', `admin/orders/${encodeURIComponent(id)}/code`, { code }),
       users: (q, filter) => call('GET', `admin/users?${new URLSearchParams({ q: q || '', filter: filter || '' })}`),
       userDetail: id => call('GET', `admin/users/${encodeURIComponent(id)}`),
       updateUser: (id, b) => call('POST', `admin/users/${encodeURIComponent(id)}`, b),

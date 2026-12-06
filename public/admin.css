@@ -125,3 +125,8 @@ body.adm{min-height:100vh}
   .adm-filters{min-width:100%}
   .adm-demo{display:none}
 }
+.code-cell{white-space:nowrap}
+.code-cell small{display:block;color:var(--muted);font-size:12px;margin:2px 0 4px}
+.code-cell .ok-t{color:var(--ok)}
+.code-mask{cursor:help}
+.adm-btn-ghost{background:transparent;border:1px dashed var(--line);color:var(--muted)}

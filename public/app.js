@@ -409,7 +409,8 @@
       <h2>Оплата заказа</h2>
       <p class="sub-t">${esc(order.title)}<br>Получатель: <b>${esc(order.account)}</b></p>
       <div class="pay-sum">${rub(order.amount)}</div>
-      <div class="pay-box">Заказ <b>${esc(order.id)}</b>. После оплаты донат придёт на аккаунт автоматически, статус будет в разделе «Мои покупки».</div>
+      <div class="pay-box">Заказ <b>${esc(order.id)}</b>. ${g?.recordWarning ? 'После оплаты код появится в разделе «Мои покупки».' : 'После оплаты донат придёт на аккаунт автоматически, статус будет в разделе «Мои покупки».'}</div>
+      ${g?.recordWarning ? `<p class="rec-note"><svg class="i"><use href="#i-rec"/></svg><span>Код выдаётся в «Моих покупках». Перед открытием кода обязательно включите запись экрана — без видеозаписи претензии «код уже активирован» не принимаются. После открытия кода возврат невозможен.</span></p>` : ''}
       <p class="err" id="payErr" hidden></p>
       <button class="cta" id="payBtn" type="button">Оплатить ${rub(order.amount)} <svg class="i"><use href="#i-bolt"/></svg></button>`;
     $('#payModal').hidden = false;
@@ -421,6 +422,47 @@
         paid(r.order, g);
       } catch (ex) { $('#payErr').textContent = ex.message; $('#payErr').hidden = false; btn.disabled = false; }
     };
+  }
+
+  const fmtDate = s => s ? new Date(s.replace(' ', 'T') + (/Z|\+/.test(s) ? '' : 'Z')).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+
+  // Открытие выданного кода. Если у товара включено предупреждение — сначала требование записи экрана.
+  async function doReveal(order, btn) {
+    if (btn) btn.disabled = true;
+    try {
+      const r = await API.revealCode(order.id);
+      $('#payModal').hidden = true;
+      toast('Код открыт');
+      renderAccount();
+      return r;
+    } catch (ex) {
+      if (btn) btn.disabled = false;
+      if ($('#revErr')) { $('#revErr').textContent = ex.message; $('#revErr').hidden = false; } else toast(ex.message);
+    }
+  }
+  function showReveal(order) {
+    const g = byId[order.gameId];
+    if (!g?.recordWarning) return doReveal(order);
+    $('#payBody').innerHTML = `
+      <button type="button" class="icon-btn x" data-close aria-label="Закрыть"><svg class="i"><use href="#i-x"/></svg></button>
+      <h2>Перед открытием кода</h2>
+      <p class="sub-t">${esc(order.title)} · заказ <b>${esc(order.id)}</b></p>
+      <div class="rec-warn">
+        <p><b>1. Включите запись экрана прямо сейчас</b>, до нажатия кнопки ниже.</p>
+        <p><b>2. На видео должно быть видно:</b> номер заказа ${esc(order.id)}, момент открытия кода и его активацию — без пауз и обрезки.</p>
+        <p><b>3. Без видеозаписи претензии «код уже активирован» не принимаются.</b></p>
+        <p><b>4. После открытия кода возврат невозможен</b> — кроме случая, когда на записи видно, что код был активирован до вас.</p>
+      </div>
+      <details class="rec-how"><summary>Как включить запись экрана</summary>
+        <p><b>iPhone:</b> Пункт управления → круглая кнопка записи (если её нет: Настройки → Пункт управления → добавить «Запись экрана»).</p>
+        <p><b>Android:</b> шторка уведомлений → «Запись экрана».</p>
+        <p><b>Windows:</b> Win + Alt + R (Xbox Game Bar) или Win + Shift + S → «Запись». <b>Mac:</b> Cmd + Shift + 5.</p>
+      </details>
+      <p class="err" id="revErr" hidden></p>
+      <button class="cta" id="revYes" type="button">Я записываю экран — показать код</button>
+      <button class="btn-line rev-later" data-close type="button">Позже — код останется в «Моих покупках»</button>`;
+    $('#payModal').hidden = false;
+    $('#revYes').onclick = () => doReveal(order, $('#revYes'));
   }
 
   function refreshOrdersDot(orders) {
@@ -491,6 +533,7 @@
           <div class="sum"><span>К оплате</span><b id="sTotal">—</b></div>
           <p class="err" id="gErr" hidden></p>
           <button class="cta" id="gBuy" type="button" style="width:100%;margin-top:18px">Перейти к оплате <svg class="i"><use href="#i-arrow"/></svg></button>
+          ${g.recordWarning ? `<p class="rec-note"><svg class="i"><use href="#i-rec"/></svg><span>Код выдаётся в «Моих покупках». Перед открытием кода обязательно включите запись экрана — без видеозаписи претензии «код уже активирован» не принимаются. После открытия кода возврат невозможен.</span></p>` : ''}
           <p class="note">Оплата: СБП, карты РФ, криптовалюта. Нажимая кнопку, вы принимаете <a class="legal-link" href="legal.html#offer" target="_blank">оферту</a>.</p>
         </aside>
       </div>`;
@@ -615,6 +658,9 @@
             <div><b>${esc(o.title)}</b><small>${esc(o.id)} · ${esc(o.account)} · ${new Date(o.createdAt.replace(' ', 'T') + (o.createdAt.includes('Z') || o.createdAt.includes('+') ? '' : 'Z')).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</small></div>
             <span class="sumo">${rub(o.amount)}</span>
             <span class="st ${o.status}">${ST[o.status] || o.status}</span>
+            ${o.hasCode && !['canceled', 'refunded'].includes(o.status) ? (o.code
+              ? `<div class="code-box"><span>Ваш код</span><code>${esc(o.code)}</code><button class="btn-line" data-copy="${esc(o.id)}" type="button">Копировать</button><small>Открыт ${fmtDate(o.codeRevealedAt)}</small></div>`
+              : `<div class="code-box locked"><span>Код готов</span><button class="cta" data-reveal="${esc(o.id)}" type="button">Получить код</button><small>Пока код не открыт, деньги можно вернуть через поддержку.</small></div>`) : ''}
             <div class="act">
               ${o.status === 'pending' ? `<button class="btn-line" data-pay="${esc(o.id)}" type="button">Оплатить</button>` : ''}
               <a class="btn-line" href="${supportUrl('order_' + o.id)}" target="_blank" rel="noopener">Поддержка</a>
@@ -624,6 +670,11 @@
       </section>`;
     $('#logout').onclick = async () => { await API.logout().catch(() => {}); user = null; renderUser(); refreshOrdersDot(); toast('Вы вышли из аккаунта'); location.hash = '#/'; };
     v.querySelectorAll('[data-pay]').forEach(b => (b.onclick = () => showPay(orders.find(o => o.id === b.dataset.pay))));
+    v.querySelectorAll('[data-reveal]').forEach(b => (b.onclick = () => showReveal(orders.find(o => o.id === b.dataset.reveal))));
+    v.querySelectorAll('[data-copy]').forEach(b => (b.onclick = () => {
+      const o = orders.find(x => x.id === b.dataset.copy);
+      navigator.clipboard?.writeText(o.code).then(() => toast('Код скопирован'), () => toast('Не удалось скопировать — выделите код вручную'));
+    }));
     if (orders.some(o => o.status === 'paid' || o.status === 'processing' || o.status === 'pending')) {
       accPoll = setInterval(() => { if (location.hash.startsWith('#/account') && $('#payModal').hidden) renderAccount(); }, 5000);
     }

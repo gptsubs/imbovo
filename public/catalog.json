@@ -8,7 +8,7 @@
     { "id": "steam", "name": "Steam", "cur": "Баланс", "cat": "steam", "icon": "steam.webp", "popular": true, "custom": { "min": 100, "max": 50000, "fee": 0 },
       "field": { "label": "Логин Steam", "placeholder": "логин, а не ник" },
       "packages": [] },
-    { "id": "roblox", "name": "Roblox", "cur": "Робуксы", "cat": "cur", "icon": "roblox.webp", "popular": true,
+    { "id": "roblox", "name": "Roblox", "cur": "Робуксы", "cat": "cur", "icon": "roblox.webp", "popular": true, "recordWarning": true,
       "field": { "label": "Email для кода", "placeholder": "mail@example.ru" },
       "packages": [ { "id": "r500", "title": "500 Robux (Код Global)", "price": 512 }, { "id": "gc10_us", "title": "Roblox Gift Card $10 (US)", "price": 899 }, { "id": "r1000", "title": "1 000 Robux (Код Global)", "price": 939 }, { "id": "r2000", "title": "2 000 Robux (Код Global)", "price": 2031 }, { "id": "r4500", "title": "4 500 Robux (Код Global)", "price": 5129 }, { "id": "r10000", "title": "10 000 Robux (Код Global)", "price": 9942 } ] },
     { "id": "pubg", "name": "PUBG Mobile", "cur": "UC", "cat": "cur", "icon": "pubg.webp", "popular": true,
