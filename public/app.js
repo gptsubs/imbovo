@@ -277,8 +277,10 @@
   });
 
   // ───────── Аккаунт ─────────
+  // Аватарка: фото, если загружено, иначе первая буква имени.
+  const avaHtml = u => u?.avatar ? `<img src="${esc(u.avatar)}" alt="">` : esc((u?.name || '?').trim()[0]?.toUpperCase() || '?');
   function renderUser() {
-    $('#meAva').textContent = user ? user.name[0].toUpperCase() : '?';
+    $('#meAva').innerHTML = avaHtml(user);
     $('#meName').textContent = user ? user.name : 'Гость';
     $('#meSub').textContent = user ? (user.email || 'Аккаунт Vaigame') : 'Войти или создать аккаунт';
     $('#adminLink').hidden = !(user && user.isAdmin);
@@ -339,9 +341,18 @@
     const h = location.hash;
     if (h.startsWith('#tgAuthResult=')) {
       history.replaceState(null, '', location.pathname + location.search + '#/');
+      let linking = false;
+      try { linking = localStorage.getItem('vaigame-tg-link') === '1'; localStorage.removeItem('vaigame-tg-link'); } catch (e) {}
       try {
         const b64 = h.slice('#tgAuthResult='.length).replace(/-/g, '+').replace(/_/g, '/');
         const data = JSON.parse(decodeURIComponent(escape(atob(b64))));
+        if (linking) {
+          try { await API.linkTelegram(data); location.hash = '#/account?linked=telegram'; }
+          catch (ex) { location.hash = '#/account?link_error=' + encodeURIComponent(ex.message); }
+          try { user = (await API.me()).user; } catch (e) {}
+          renderUser(); route();
+          return true;
+        }
         signedIn((await API.telegram(data)).user, 'Telegram');
       } catch (ex) { toast(ex.message || 'Не удалось войти через Telegram'); }
       return true;
@@ -648,6 +659,12 @@
     // Обработка возврата с платёжной страницы (?paid=VG-... или ?pay_failed=VG-...).
     const qs = new URLSearchParams(location.hash.split('?')[1] || '');
     const paidId = qs.get('paid'), failedId = qs.get('pay_failed');
+    const linked = qs.get('linked'), linkErr = qs.get('link_error');
+    if (linked || linkErr) {
+      history.replaceState(null, '', location.pathname + location.search + '#/account');
+      toast(linkErr || `${PROVIDER_NAMES[linked] || linked} привязан — теперь можно входить и через него.`);
+      try { user = (await API.me()).user; renderUser(); } catch (e) {}
+    }
     if (paidId || failedId) {
       history.replaceState(null, '', location.pathname + location.search + '#/account');
       if (paidId) {
@@ -659,15 +676,46 @@
         toast(`Оплата по заказу ${failedId} не завершена. Можно попробовать снова.`);
       }
     }
-    let orders = [];
-    try { orders = (await API.orders()).orders; } catch (e) { toast(e.message); }
+    let orders = [], profile = null, provs = {};
+    const [ro, rp, rv] = await Promise.allSettled([API.orders(), API.profile(), API.providers()]);
+    if (ro.status === 'fulfilled') orders = ro.value.orders; else toast(ro.reason.message);
+    if (rp.status === 'fulfilled') profile = rp.value;
+    if (rv.status === 'fulfilled') provs = rv.value;
     refreshOrdersDot(orders);
-    const initial = (user.name || '?').trim()[0]?.toUpperCase() || '?';
+    const linkedMap = Object.fromEntries((profile?.identities || []).map(i => [i.provider, i]));
+    const methodsCount = (profile?.identities || []).length + (profile?.hasPassword ? 1 : 0);
+    const PROV_ORDER = ['telegram', 'google', 'discord', 'steam'].filter(p => provs[p] || linkedMap[p]);
+    const day = s => fmtDate(s).replace(/,.*$/, '');
     v.innerHTML = `
       <div class="acc-head">
-        <div class="acc-who"><span class="ava">${esc(initial)}</span><div><h1>${esc(user.name)}</h1><p>${esc(user.email || 'Аккаунт Vaigame')}</p></div></div>
+        <div class="acc-who">
+          <label class="ava ava-edit" title="Сменить фото">${avaHtml(user)}<input type="file" id="avaFile" accept="image/png,image/jpeg,image/webp" hidden><span class="ava-cam"><svg class="i"><use href="#i-camera"/></svg></span></label>
+          <div><h1 id="accName">${esc(user.name)}</h1><p>${esc(user.email || 'Аккаунт Vaigame')}</p>
+            <div class="acc-links"><button type="button" id="avaPick">${user.avatar ? 'Сменить фото' : 'Загрузить фото'}</button>${user.avatar ? '<button type="button" id="avaDel">Удалить фото</button>' : ''}<button type="button" id="nameEdit">Изменить имя</button></div>
+          </div>
+        </div>
         <button class="btn-line" id="logout" type="button"><svg class="i" style="vertical-align:-4px;margin-right:6px"><use href="#i-logout"/></svg>Выйти</button>
       </div>
+      ${profile ? `<section class="sec" style="margin-top:36px">
+        <h2 class="h2">Способы входа</h2>
+        <p class="sec-sub">Привяжите несколько — тогда войдёте в этот же профиль любым из них.</p>
+        <div class="logins">
+          ${PROV_ORDER.map(p => {
+            const l = linkedMap[p];
+            return `<div class="login-row${l ? ' on' : ''}">
+              <span class="lg-ic lg-${p}"><svg><use href="#b-${p}"/></svg></span>
+              <div><b>${PROVIDER_NAMES[p]}</b><small>${l ? `Привязан ${day(l.linkedAt)}` : 'Не привязан'}</small></div>
+              ${l
+                ? `<button type="button" class="btn-line" data-unlink="${p}"${methodsCount <= 1 ? ' disabled title="Это единственный способ входа"' : ''}>Отвязать</button>`
+                : provs[p] ? `<button type="button" class="cta" data-link="${p}">Привязать</button>` : ''}
+            </div>`;
+          }).join('')}
+          <div class="login-row${profile.hasPassword ? ' on' : ''}">
+            <span class="lg-ic lg-mail"><svg class="i"><use href="#i-mail"/></svg></span>
+            <div><b>Почта и пароль</b><small>${profile.hasPassword ? esc(user.email) : user.email ? `${esc(user.email)} · пароль не задан` : 'Не задано'}</small></div>
+          </div>
+        </div>
+      </section>` : ''}
       <section class="sec" style="margin-top:36px">
         <h2 class="h2">Мои покупки</h2>
         <div class="orders">${orders.length ? orders.map(o => {
@@ -687,6 +735,40 @@
           </div>`;
         }).join('') : `<div class="blank">Заказов пока нет.<br><a class="cta" href="#/">Выбрать игру</a></div>`}</div>
       </section>`;
+    // Фото: обрезаем по центру в квадрат 256×256 прямо в браузере и отправляем WebP (или JPEG).
+    const pickAva = () => $('#avaFile').click();
+    $('#avaPick').onclick = pickAva;
+    $('#avaFile').onchange = async e => {
+      const f = e.target.files[0]; e.target.value = '';
+      if (!f) return;
+      if (f.size > 15 * 1024 * 1024) return toast('Файл больше 15 МБ — выберите поменьше.');
+      try {
+        const src = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(f); });
+        const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('Не получилось открыть картинку.')); i.src = src; });
+        const side = Math.min(img.naturalWidth, img.naturalHeight), S = 256;
+        const c = document.createElement('canvas'); c.width = c.height = S;
+        const ctx = c.getContext('2d'); ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, S, S);
+        let data = c.toDataURL('image/webp', 0.86);
+        if (!data.startsWith('data:image/webp')) data = c.toDataURL('image/jpeg', 0.88);
+        user = (await API.setAvatar(data)).user;
+        renderUser(); renderAccount(); toast('Фото обновлено');
+      } catch (ex) { toast(ex.message || 'Не удалось загрузить фото'); }
+    };
+    if ($('#avaDel')) $('#avaDel').onclick = async () => {
+      try { user = (await API.setAvatar(null)).user; renderUser(); renderAccount(); toast('Фото удалено'); } catch (ex) { toast(ex.message); }
+    };
+    $('#nameEdit').onclick = async () => {
+      const name = prompt('Как вас называть?', user.name);
+      if (name === null || name.trim() === user.name) return;
+      try { user = (await API.setName(name)).user; renderUser(); renderAccount(); toast('Имя изменено'); } catch (ex) { toast(ex.message); }
+    };
+    v.querySelectorAll('[data-link]').forEach(b => (b.onclick = () => { b.disabled = true; API.linkStart(b.dataset.link); }));
+    v.querySelectorAll('[data-unlink]').forEach(b => (b.onclick = async () => {
+      const p = b.dataset.unlink;
+      if (!confirm(`Отвязать ${PROVIDER_NAMES[p]}? Входить через него в этот профиль больше не получится.`)) return;
+      try { await API.unlink(p); toast(`${PROVIDER_NAMES[p]} отвязан`); renderAccount(); } catch (ex) { toast(ex.message); }
+    }));
     $('#logout').onclick = async () => { await API.logout().catch(() => {}); user = null; renderUser(); refreshOrdersDot(); toast('Вы вышли из аккаунта'); location.hash = '#/'; };
     v.querySelectorAll('[data-pay]').forEach(b => (b.onclick = () => showPay(orders.find(o => o.id === b.dataset.pay))));
     v.querySelectorAll('[data-reveal]').forEach(b => (b.onclick = () => showReveal(orders.find(o => o.id === b.dataset.reveal))));

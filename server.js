@@ -40,6 +40,9 @@ const gamesById = new Map(catalog.games.map(g => [g.id, g]));
 const DB_PATH = process.env.DB_PATH || path.join(ROOT, 'data', 'vaigame.db');
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 const db = new DatabaseSync(DB_PATH);
+const AVATAR_DIR = path.join(path.dirname(DB_PATH), 'avatars');
+fs.mkdirSync(AVATAR_DIR, { recursive: true });
+const AVATAR_FILE = /^u\d+-[a-f0-9]{12}\.(webp|png|jpg)$/;
 db.exec(`
   PRAGMA journal_mode = WAL;
   PRAGMA foreign_keys = ON;
@@ -106,7 +109,7 @@ function createSession(res, userId) {
 function currentUser(req) {
   const token = parseCookies(req).sid;
   if (!token) return null;
-  const u = db.prepare(`SELECT u.id, u.email, u.name, u.is_admin, u.is_banned, u.ban_reason FROM sessions s JOIN users u ON u.id = s.user_id
+  const u = db.prepare(`SELECT u.id, u.email, u.name, u.is_admin, u.is_banned, u.ban_reason, u.avatar FROM sessions s JOIN users u ON u.id = s.user_id
                      WHERE s.token_hash = ? AND s.expires_at > ?`).get(sha(token), Date.now());
   if (!u || u.is_banned) return null;
   db.prepare(`UPDATE users SET last_seen_at = datetime('now') WHERE id = ?`).run(u.id);
@@ -114,7 +117,7 @@ function currentUser(req) {
 }
 const ADMIN_EMAILS = (process.env.ADMIN_EMAILS || '').toLowerCase().split(',').map(s => s.trim()).filter(Boolean);
 const publicUser = u => ({
-  id: u.id, email: u.email || null, name: u.name,
+  id: u.id, email: u.email || null, name: u.name, avatar: u.avatar ? `avatars/${u.avatar}` : null,
   isAdmin: !!u.is_admin || (!!u.email && ADMIN_EMAILS.includes(u.email.toLowerCase())),
 });
 function logAdmin(admin, action, target, details) {
@@ -608,6 +611,35 @@ function checkState(req, res, state) {
   return !!saved && !!state && saved.length === state.length && crypto.timingSafeEqual(Buffer.from(saved), Buffer.from(state));
 }
 
+// Режим «привязать к текущему аккаунту»: метка ставится на старте входа и снимается в колбэке.
+const PROVIDER_RU = { google: 'Google', discord: 'Discord', steam: 'Steam', telegram: 'Telegram' };
+function takeLinkIntent(req, res) {
+  const on = parseCookies(req).oauth_link === '1';
+  if (on) setCookie(res, 'oauth_link', '', 0, '/api/auth');
+  return on ? currentUser(req) : null;
+}
+const linkDone = (provider, error) => ({ redirect: `${PUBLIC_URL}/#/account?${error ? 'link_error=' + encodeURIComponent(error) : 'linked=' + provider}` });
+function linkIdentity(user, provider, { subject, email }) {
+  subject = String(subject);
+  const owner = db.prepare('SELECT user_id FROM identities WHERE provider = ? AND subject = ?').get(provider, subject)?.user_id;
+  if (owner && owner !== user.id) throw httpError(409, `Этот аккаунт ${PROVIDER_RU[provider]} уже привязан к другому профилю Vaigame.`);
+  if (!owner) {
+    if (db.prepare('SELECT 1 FROM identities WHERE provider = ? AND user_id = ?').get(provider, user.id))
+      throw httpError(409, `К профилю уже привязан другой аккаунт ${PROVIDER_RU[provider]}. Сначала отвяжите его.`);
+    db.prepare('INSERT INTO identities (provider, subject, user_id) VALUES (?, ?, ?)').run(provider, subject, user.id);
+  }
+  // У профиля нет почты, а провайдер её подтвердил — сохраняем, если она не занята другим профилем.
+  email = email ? String(email).trim().toLowerCase() : null;
+  if (email && !user.email && !db.prepare('SELECT 1 FROM users WHERE email = ?').get(email))
+    db.prepare('UPDATE users SET email = ? WHERE id = ?').run(email, user.id);
+}
+function finishProvider(req, res, provider, info) {
+  const linkUser = takeLinkIntent(req, res);
+  if (!linkUser) { signInWith(res, provider, info); return authDone(true); }
+  try { linkIdentity(linkUser, provider, info); return linkDone(provider); }
+  catch (e) { return linkDone(provider, e.status ? e.message : 'Не удалось привязать'); }
+}
+
 // Находит пользователя по привязанному входу; если его нет — привязывает к аккаунту с тем же
 // подтверждённым email или создаёт новый. Нажимая кнопку входа, человек соглашается с офертой и политикой
 // (об этом сказано прямо под кнопками), поэтому согласие фиксируется временем создания.
@@ -645,8 +677,7 @@ async function oauthCallback(provider, req, res, url) {
   const ur = await fetch(cfg.userUrl, { headers: { Authorization: `Bearer ${tok.access_token}` } });
   const info = await ur.json();
   if (!ur.ok) { console.error(provider, 'user', info); return authDone(false, 'Не удалось получить профиль'); }
-  signInWith(res, provider, cfg.map(info));
-  return authDone(true);
+  return finishProvider(req, res, provider, cfg.map(info));
 }
 
 // Steam: OpenID 2.0. Ответ перепроверяется запросом check_authentication к самому Steam.
@@ -669,8 +700,7 @@ async function steamCallback(req, res, url) {
       name = j?.response?.players?.[0]?.personaname || null;
     } catch {}
   }
-  signInWith(res, 'steam', { subject: steamId, email: null, name });
-  return authDone(true);
+  return finishProvider(req, res, 'steam', { subject: steamId, email: null, name });
 }
 
 // Telegram: данные приходят от oauth.telegram.org в адресе страницы, подпись проверяется токеном бота.
@@ -702,8 +732,11 @@ const routes = {
     steam: STEAM_ON, telegram: !!TG_TOKEN,
   }),
 
-  'GET /api/auth/:provider/start': ({ res, params }) => {
+  'GET /api/auth/:provider/start': ({ req, res, params, url, user }) => {
     const pr = params.provider;
+    const linking = url.searchParams.get('link') === '1';
+    if (linking && !user) return authDone(false, 'Войдите в аккаунт, чтобы привязать способ входа');
+    setCookie(res, 'oauth_link', linking ? '1' : '', linking ? 600 : 0, '/api/auth');
     if (OAUTH[pr]?.id) {
       const q = new URLSearchParams({ client_id: OAUTH[pr].id, redirect_uri: callbackUrl(pr), response_type: 'code', scope: OAUTH[pr].scope, state: newState(res), prompt: pr === 'google' ? 'select_account' : 'none' });
       return { redirect: `${OAUTH[pr].authUrl}?${q}` };
@@ -1114,6 +1147,63 @@ const routes = {
 
   'GET /api/me': ({ user }) => ({ user }),
 
+  // ───── Профиль: аватарка и привязанные способы входа ─────
+  'GET /api/me/profile': ({ user }) => {
+    requireUser(user);
+    const u = db.prepare('SELECT pass_hash, created_at FROM users WHERE id = ?').get(user.id);
+    const ids = db.prepare('SELECT provider, created_at FROM identities WHERE user_id = ? ORDER BY created_at').all(user.id);
+    return { user, hasPassword: !!u.pass_hash, createdAt: u.created_at, identities: ids.map(i => ({ provider: i.provider, linkedAt: i.created_at })) };
+  },
+
+  'POST /api/me/avatar': ({ user, body }) => {
+    requireUser(user);
+    const old = db.prepare('SELECT avatar FROM users WHERE id = ?').get(user.id)?.avatar;
+    let file = null;
+    if (body.image) {
+      const m = String(body.image).match(/^data:image\/(webp|png|jpeg);base64,([A-Za-z0-9+/=]+)$/);
+      if (!m) throw httpError(400, 'Нужна картинка в формате JPG, PNG или WebP.');
+      const buf = Buffer.from(m[2], 'base64');
+      if (buf.length < 64) throw httpError(400, 'Файл повреждён или это не картинка.');
+      if (buf.length > 200 * 1024) throw httpError(400, 'Картинка слишком большая.');
+      const magic = { webp: b => b.slice(0, 4).toString() === 'RIFF' && b.slice(8, 12).toString() === 'WEBP', png: b => b.readUInt32BE(0) === 0x89504e47, jpeg: b => b[0] === 0xff && b[1] === 0xd8 };
+      if (!magic[m[1]](buf)) throw httpError(400, 'Файл повреждён или это не картинка.');
+      file = `u${user.id}-${crypto.randomBytes(6).toString('hex')}.${m[1] === 'jpeg' ? 'jpg' : m[1]}`;
+      fs.writeFileSync(path.join(AVATAR_DIR, file), buf);
+    }
+    db.prepare('UPDATE users SET avatar = ? WHERE id = ?').run(file, user.id);
+    if (old && AVATAR_FILE.test(old)) fs.rm(path.join(AVATAR_DIR, old), { force: true }, () => {});
+    return { user: publicUser({ ...user, avatar: file, is_admin: user.isAdmin }) };
+  },
+
+  'POST /api/me/name': ({ user, body }) => {
+    requireUser(user);
+    const name = String(body.name || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    if (name.length < 2) throw httpError(400, 'Имя — от 2 символов.');
+    db.prepare('UPDATE users SET name = ? WHERE id = ?').run(name, user.id);
+    return { user: { ...user, name } };
+  },
+
+  'POST /api/me/identities/telegram': ({ req, user, body }) => {
+    requireUser(user);
+    if (rateLimited(req)) throw httpError(429, 'Слишком много попыток. Подождите минуту.');
+    const d = verifyTelegram(body);
+    if (!d) throw httpError(401, 'Telegram не подтвердил вход. Попробуйте ещё раз.');
+    linkIdentity(user, 'telegram', { subject: d.id, email: null });
+    return { ok: true };
+  },
+
+  'POST /api/me/identities/:provider/unlink': ({ user, params }) => {
+    requireUser(user);
+    const pr = params.provider;
+    if (!PROVIDER_RU[pr]) throw httpError(404, 'Неизвестный способ входа.');
+    const u = db.prepare('SELECT pass_hash FROM users WHERE id = ?').get(user.id);
+    const ids = db.prepare('SELECT provider FROM identities WHERE user_id = ?').all(user.id);
+    if (!ids.some(i => i.provider === pr)) throw httpError(400, `${PROVIDER_RU[pr]} не привязан.`);
+    if (ids.length <= 1 && !u.pass_hash) throw httpError(400, 'Это единственный способ входа — сначала привяжите другой, иначе вы потеряете доступ к профилю.');
+    db.prepare('DELETE FROM identities WHERE user_id = ? AND provider = ?').run(user.id, pr);
+    return { ok: true };
+  },
+
   'POST /api/auth/register': ({ req, res, body }) => {
     if (rateLimited(req)) throw httpError(429, 'Слишком много попыток. Подождите минуту.');
     const email = String(body.email || '').trim().toLowerCase();
@@ -1356,6 +1446,15 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   if (!url.pathname.startsWith('/api/')) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method Not Allowed');
+    if (url.pathname.startsWith('/avatars/')) {
+      const name = url.pathname.slice(9);
+      if (!AVATAR_FILE.test(name)) return send(res, 404, 'Не найдено');
+      return fs.readFile(path.join(AVATAR_DIR, name), (err, buf) => {
+        if (err) return send(res, 404, 'Не найдено');
+        res.writeHead(200, { 'Content-Type': { webp: 'image/webp', png: 'image/png', jpg: 'image/jpeg' }[name.split('.').pop()], 'Cache-Control': 'public, max-age=31536000, immutable' });
+        res.end(buf);
+      });
+    }
     return serveStatic(url.pathname, res);
   }
   try {
@@ -1507,6 +1606,13 @@ function migrate() {
       ALTER TABLE orders ADD COLUMN code_reveal_ua TEXT;
       ALTER TABLE catalog_overrides ADD COLUMN record_warning INTEGER;
       PRAGMA user_version = 5;
+    `);
+  }
+  if (version < 6) {
+    // v6: аватарка пользователя (имя файла в data/avatars).
+    db.exec(`
+      ALTER TABLE users ADD COLUMN avatar TEXT;
+      PRAGMA user_version = 6;
     `);
   }
 }

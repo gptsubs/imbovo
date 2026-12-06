@@ -120,7 +120,8 @@ svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-widt
 .side-foot::before{margin-bottom:10px}
 .me{display:flex;align-items:center;gap:10px;padding:8px 6px;border-radius:12px;width:100%;text-align:left;overflow:hidden;white-space:nowrap}
 .me:hover{background:var(--side-hover)}
-.ava{width:32px;height:32px;border-radius:50%;background:var(--lime);color:var(--lime-ink);display:grid;place-items:center;font:700 13px var(--display);flex:none}
+.ava{width:32px;height:32px;border-radius:50%;background:var(--lime);color:var(--lime-ink);display:grid;place-items:center;font:700 13px var(--display);flex:none;overflow:hidden}
+.ava img{width:100%;height:100%;object-fit:cover;display:block}
 .me>div{min-width:0;flex:1;overflow:hidden}
 .me b,.me small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .me b{font-size:14px;line-height:18px;font-weight:600}
@@ -464,6 +465,27 @@ footer{margin-top:72px;background:var(--panel);color:var(--panel-ink);border-rad
 .order .code-box .btn-line{padding:7px 12px;font-size:13px}
 .order .code-box .cta{padding:9px 16px;font-size:14px}
 .order .code-box small{flex-basis:100%;color:var(--muted);font-size:12.5px}
+
+/* ── Профиль: фото, имя, способы входа ── */
+.acc-head .ava{width:84px;height:84px;font-size:32px}
+.ava-edit{position:relative;cursor:pointer}
+.ava-cam{position:absolute;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.45);color:#fff;opacity:0;transition:opacity .2s;border-radius:50%}
+.ava-cam svg.i{width:24px;height:24px}
+.ava-edit:hover .ava-cam,.ava-edit:focus-within .ava-cam{opacity:1}
+.acc-links{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:6px}
+.acc-links button{font-size:13.5px;font-weight:600;color:var(--lime-2);padding:0}
+.acc-links button:hover{text-decoration:underline}
+.sec-sub{color:var(--muted);margin-top:6px}
+.logins{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px;margin-top:18px}
+.login-row{display:grid;grid-template-columns:44px 1fr auto;gap:12px;align-items:center;border:1px solid var(--line);border-radius:18px;padding:12px 14px;background:var(--surface)}
+.login-row b{display:block}
+.login-row small{color:var(--muted);font-size:13px}
+.login-row.on small{color:var(--ok)}
+.login-row .cta,.login-row .btn-line{padding:9px 14px;font-size:13.5px;margin:0}
+.login-row .btn-line:disabled{opacity:.45;cursor:not-allowed}
+.lg-ic{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;background:var(--chip)}
+.lg-ic svg{width:22px;height:22px}
+.lg-telegram{color:#27A7E7}.lg-google{color:#4285F4}.lg-discord{color:#5865F2}.lg-steam{color:var(--ink)}.lg-mail{color:var(--lime-2)}
 
 @media (max-width:900px){
   body,body.collapsed{--side-w:0px}

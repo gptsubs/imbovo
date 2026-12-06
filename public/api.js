@@ -204,6 +204,17 @@ window.API = (function () {
       return new Promise(() => {});
     },
     telegram: data => call('POST', 'auth/telegram', data),
+    // Профиль: аватарка, имя, привязка дополнительных способов входа.
+    profile: () => call('GET', 'me/profile'),
+    setAvatar: image => call('POST', 'me/avatar', { image }),
+    setName: name => call('POST', 'me/name', { name }),
+    linkStart: provider => {
+      try { if (provider === 'telegram') localStorage.setItem('vaigame-tg-link', '1'); } catch (e) {}
+      location.href = `api/auth/${provider}/start?link=1`;
+      return new Promise(() => {});
+    },
+    linkTelegram: data => call('POST', 'me/identities/telegram', data),
+    unlink: provider => call('POST', `me/identities/${encodeURIComponent(provider)}/unlink`, {}),
     admin: {
       stats: () => call('GET', 'admin/stats'),
       orders: (status, q) => call('GET', `admin/orders?${new URLSearchParams({ status: status || '', q: q || '' })}`),
