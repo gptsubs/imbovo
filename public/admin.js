@@ -53,6 +53,8 @@
     if (qEl) { qEl.textContent = queue; qEl.hidden = !queue; }
     const rEl = $('#reqCnt');
     if (rEl) { rEl.textContent = s.gameRequests || 0; rEl.hidden = !(s.gameRequests > 0); }
+    const rvEl = $('#rvCnt');
+    if (rvEl) { rvEl.textContent = s.unrepliedReviews || 0; rvEl.hidden = !(s.unrepliedReviews > 0); }
     const top = (s.topGames || []).map(g => `<li><span>${esc(gamesMap[g.gameId]?.name || g.gameId)}</span><b>${rub(g.s)}</b></li>`).join('') || '<li class="mut">Пока нет оплат</li>';
     $('#stats').innerHTML = `
       <div class="kpi"><small>Выручка</small><b>${rub(s.revenue)}</b><span>сегодня ${rub(s.revenueToday)}</span></div>
@@ -78,8 +80,9 @@
     $$('.adm-tabs button').forEach(x => x.classList.toggle('on', x.dataset.tab === tab));
     $('#statusFilter').hidden = tab !== 'orders';
     $('#userFilter').hidden = tab !== 'users';
+    $('#reviewFilter').hidden = tab !== 'reviews';
     $('#search').hidden = !['orders', 'users', 'catalog', 'requests', 'reviews'].includes(tab);
-    $('#search').placeholder = tab === 'catalog' ? 'Поиск игры...' : tab === 'requests' ? 'Поиск: игра, пользователь, email' : tab === 'reviews' ? 'Поиск: текст, имя, email, заказ, игра' : tab === 'users' ? 'Поиск: имя, email, ID, заметка' : 'Поиск: номер, аккаунт, email, ник';
+    $('#search').placeholder = tab === 'catalog' ? 'Поиск игры...' : tab === 'requests' ? 'Поиск: игра, пользователь, email' : tab === 'reviews' ? 'Поиск: отзыв, ответ, имя, email, заказ, игра' : tab === 'users' ? 'Поиск: имя, email, ID, заметка' : 'Поиск: номер, аккаунт, email, ник';
   }
 
   async function renderTab() {
@@ -314,30 +317,47 @@
     }
 
     if (tab === 'reviews') {
-      const { reviews } = await API.admin.reviews(q);
+      const { reviews } = await API.admin.reviews(q, $('#reviewFilter').value);
       const st = n => '★'.repeat(n) + '<i>' + '★'.repeat(5 - n) + '</i>';
-      box.innerHTML = `<div class="adm-table">${reviews.length ? `<table><thead><tr><th>Дата</th><th>Оценка</th><th>Отзыв</th><th>Товар / заказ</th><th>Автор</th><th></th></tr></thead><tbody>${reviews.map(r => `
+      box.innerHTML = `<div class="adm-table">${reviews.length ? `<table><thead><tr><th>Дата</th><th>Оценка</th><th>Отзыв и ответ</th><th>Товар / заказ</th><th>Автор</th><th></th></tr></thead><tbody>${reviews.map(r => `
         <tr${r.hidden ? ' class="row-muted"' : ''}>
           <td>${when(r.createdAt)}${r.edited ? '<small>изменён</small>' : ''}</td>
           <td class="rv-st">${st(r.rating)}</td>
-          <td class="rv-txt">${r.text ? esc(r.text) : '<small>без комментария</small>'}${r.hidden ? ' <span class="adm-pill bad">скрыт</span>' : ''}</td>
+          <td class="rv-txt">
+            <div>${r.text ? esc(r.text) : '<small>без комментария</small>'}${r.hidden ? ' <span class="adm-pill bad">скрыт</span>' : ''}</div>
+            ${r.reply ? `<div class="adm-rv-reply">
+              <div class="adm-rv-reply-head">
+                <img src="assets/icon.svg" alt="" width="16" height="16">
+                <b>Vaigame</b><span class="adm-pill adm-p">Модератор</span>
+                <small>${when(r.reply.at)}${r.replyBy ? ` · ${esc(r.replyBy)}` : ''}</small>
+              </div>
+              <div class="adm-rv-reply-txt">${esc(r.reply.text)}</div>
+            </div>` : ''}
+          </td>
           <td>${esc(gamesMap[r.gameId]?.name || r.gameId)}<small class="mono">${esc(r.orderId)}</small></td>
           <td><button type="button" class="user-link" data-uid="${r.userId}">${esc(r.userName)}</button><small>${esc(r.userEmail || 'id ' + r.userId)}</small></td>
-          <td style="text-align:right;white-space:nowrap">
-            <button type="button" class="adm-btn adm-btn-sm" data-rv-hide="${r.id}" data-hidden="${r.hidden ? 1 : 0}">${r.hidden ? 'Показать' : 'Скрыть'}</button>
-            <button type="button" class="adm-btn adm-btn-sm adm-btn-danger" data-rv-del="${r.id}">Удалить</button>
+          <td style="text-align:right">
+            <div class="rv-actions">
+              <button type="button" class="adm-btn adm-btn-sm${r.reply ? '' : ' adm-btn-accent'}" data-rv-reply="${r.id}">${r.reply ? 'Изменить ответ' : 'Ответить'}</button>
+              <button type="button" class="adm-btn adm-btn-sm" data-rv-hide="${r.id}" data-hidden="${r.hidden ? 1 : 0}">${r.hidden ? 'Показать' : 'Скрыть'}</button>
+              <button type="button" class="adm-btn adm-btn-sm adm-btn-danger" data-rv-del="${r.id}">Удалить</button>
+            </div>
           </td>
         </tr>`).join('')}</tbody></table>`
-        : '<p class="empty">Отзывов пока нет. Покупатели оставляют их в «Моих покупках» после выполнения заказа.</p>'}</div>`;
+        : '<p class="empty">Отзывов по этому фильтру нет. Покупатели оставляют их в «Моих покупках» после выполнения заказа.</p>'}</div>`;
       box.querySelectorAll('[data-uid]').forEach(b => (b.onclick = () => openUserModal(b.dataset.uid)));
+      box.querySelectorAll('[data-rv-reply]').forEach(b => (b.onclick = () => {
+        const rv = reviews.find(x => String(x.id) === String(b.dataset.rvReply));
+        if (rv) openReviewReplyModal(rv);
+      }));
       box.querySelectorAll('[data-rv-hide]').forEach(b => (b.onclick = async () => {
         const hide = b.dataset.hidden !== '1';
-        try { await API.admin.updateReview(b.dataset.rvHide, { hidden: hide }); toast(hide ? 'Отзыв скрыт с сайта' : 'Отзыв снова виден'); renderTab(); }
+        try { await API.admin.updateReview(b.dataset.rvHide, { hidden: hide }); toast(hide ? 'Отзыв скрыт с сайта' : 'Отзыв снова виден'); stats(); renderTab(); }
         catch (e) { toast(e.message); }
       }));
       box.querySelectorAll('[data-rv-del]').forEach(b => (b.onclick = async () => {
         if (!confirm('Удалить отзыв навсегда? Покупатель сможет оставить новый.')) return;
-        try { await API.admin.updateReview(b.dataset.rvDel, { delete: true }); toast('Отзыв удалён'); renderTab(); }
+        try { await API.admin.updateReview(b.dataset.rvDel, { delete: true }); toast('Отзыв удалён'); stats(); renderTab(); }
         catch (e) { toast(e.message); }
       }));
       return;
@@ -526,6 +546,57 @@
     } catch (ex) { err.textContent = ex.message; err.hidden = false; }
   };
 
+  // ───────── Ответ модератора на отзыв ─────────
+  let replyReview = null;
+  const syncRrCnt = () => { $('#rrCnt').textContent = `${$('#rrText').value.length} / 1000`; };
+  $('#rrText').addEventListener('input', () => { syncRrCnt(); $('#rrErr').hidden = true; });
+
+  function openReviewReplyModal(r) {
+    replyReview = r;
+    const gameName = gamesMap[r.gameId]?.name || r.gameId;
+    $('#rrMeta').textContent = `${'★'.repeat(r.rating)} · ${r.userName} · ${gameName} (${r.orderId})`;
+    const qEl = $('#rrQuote');
+    qEl.textContent = r.text || 'Оценка без комментария';
+    qEl.classList.toggle('is-empty', !r.text);
+    $('#rrText').value = r.reply?.text || '';
+    syncRrCnt();
+    $('#rrErr').hidden = true;
+    $('#rrDel').hidden = !r.reply;
+    $('#rrSubmit').textContent = r.reply ? 'Сохранить ответ' : 'Опубликовать ответ';
+    $('#reviewReplyModal').hidden = false;
+    setTimeout(() => $('#rrText').focus(), 30);
+  }
+
+  $('#reviewReplyForm').onsubmit = async e => {
+    e.preventDefault();
+    if (!replyReview) return;
+    const err = $('#rrErr'); err.hidden = true;
+    const text = $('#rrText').value.trim();
+    if (!text) { err.textContent = 'Напишите текст ответа.'; err.hidden = false; return; }
+    const btn = $('#rrSubmit'); btn.disabled = true;
+    try {
+      const hadReply = !!replyReview.reply;
+      await API.admin.updateReview(replyReview.id, { reply: text });
+      $('#reviewReplyModal').hidden = true;
+      toast(hadReply ? 'Ответ модератора обновлён' : 'Ответ модератора опубликован');
+      stats(); renderTab();
+    } catch (ex) { err.textContent = ex.message; err.hidden = false; }
+    btn.disabled = false;
+  };
+
+  $('#rrDel').onclick = async () => {
+    if (!replyReview || !confirm('Удалить ответ модератора с этого отзыва?')) return;
+    const err = $('#rrErr'); err.hidden = true;
+    const btn = $('#rrDel'); btn.disabled = true;
+    try {
+      await API.admin.updateReview(replyReview.id, { reply: '' });
+      $('#reviewReplyModal').hidden = true;
+      toast('Ответ модератора удалён');
+      stats(); renderTab();
+    } catch (ex) { err.textContent = ex.message; err.hidden = false; }
+    btn.disabled = false;
+  };
+
   // Модалки: закрытие по фону, крестику и Escape
   $$('.modal').forEach(m => m.addEventListener('click', e => { if (e.target === m || e.target.closest('[data-close]')) m.hidden = true; }));
   document.addEventListener('keydown', e => { if (e.key === 'Escape') $$('.modal').forEach(m => (m.hidden = true)); });
@@ -536,11 +607,12 @@
   $('#search').addEventListener('input', () => { clearTimeout(searchT); searchT = setTimeout(renderTab, 220); });
   $('#statusFilter').onchange = renderTab;
   $('#userFilter').onchange = renderTab;
+  $('#reviewFilter').onchange = renderTab;
   $('#admRefresh').onclick = () => { stats(); renderTab(); toast('Обновлено'); };
 
   await Promise.all([stats(), renderTab()]);
   setInterval(() => {
-    if (!document.hidden && (tab === 'orders' || tab === 'users') && $('#userModal').hidden && $('#addOrderModal').hidden && !document.activeElement?.classList.contains('stsel')) {
+    if (!document.hidden && (tab === 'orders' || tab === 'users') && $('#userModal').hidden && $('#addOrderModal').hidden && $('#reviewReplyModal').hidden && !document.activeElement?.classList.contains('stsel')) {
       stats(); renderTab();
     }
   }, 15000);

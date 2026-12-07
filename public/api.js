@@ -42,7 +42,9 @@ window.API = (function () {
     const key = method + ' ' + path.split('?')[0]
       .replace(/^orders\/[^/]+\/pay$/, 'orders/:id/pay')
       .replace(/^orders\/[^/]+\/sync$/, 'orders/:id/sync')
+      .replace(/^orders\/[^/]+\/review$/, 'orders/:id/review')
       .replace(/^admin\/orders\/[^/]+\/status$/, 'admin/orders/:id/status')
+      .replace(/^admin\/reviews\/[^/]+$/, 'admin/reviews/:id')
       .replace(/^auth\/(google|discord|steam|telegram)\/demo$/, 'auth/:provider/demo');
     const qs = new URLSearchParams(path.split('?')[1] || '');
     switch (key) {
@@ -64,6 +66,7 @@ window.API = (function () {
         return { users: s.users.length, usersToday: s.users.filter(u => !u.createdAt || today(u)).length, orders: s.orders.length,
           ordersToday: s.orders.filter(today).length, revenue: s.orders.filter(ok).reduce((a, o) => a + o.amount, 0),
           revenueToday: s.orders.filter(o => ok(o) && today(o)).reduce((a, o) => a + o.amount, 0), byStatus,
+          unrepliedReviews: (s.reviews || []).filter(r => !r.hidden && !r.reply).length,
           topGames: Object.values(games).sort((a, b) => b.s - a.s).slice(0, 5) };
       }
       case 'GET admin/orders': {
@@ -103,9 +106,14 @@ window.API = (function () {
         s.me = u.id; save(s); return { user: pub(u) };
       }
       case 'POST auth/logout': s.me = null; save(s); return { ok: true };
-      case 'GET orders':
+      case 'GET orders': {
         if (!me) fail('Войдите в аккаунт.');
-        return { orders: s.orders.filter(o => o.userId === me.id).map(o => tick(o, s)).reverse() };
+        const revs = new Map((s.reviews || []).map(r => [r.orderId, r]));
+        return { orders: s.orders.filter(o => o.userId === me.id).map(o => {
+          const t = tick(o, s), r = revs.get(t.id);
+          return { ...t, review: r ? { rating: r.rating, text: r.text, hidden: !!r.hidden, reply: r.reply || null } : null };
+        }).reverse() };
+      }
       case 'POST orders': {
         if (!me) fail('Войдите в аккаунт.');
         const cat = await getCatalog();
@@ -169,6 +177,57 @@ window.API = (function () {
         s.gameRequests = (s.gameRequests || []).filter(r => body.id ? r.id !== Number(body.id) : r.normalizedQuery !== String(body.normalizedQuery || '').toLowerCase());
         save(s); return { ok: true };
       }
+      case 'GET reviews': {
+        const game = qs.get('game') || '', cat = qs.get('cat') || '';
+        const limit = Math.min(30, Math.max(1, Number(qs.get('limit')) || 12));
+        const offset = Math.max(0, Number(qs.get('offset')) || 0);
+        const catData = cat ? await getCatalog() : null;
+        const catIds = catData ? new Set(catData.games.filter(g => g.cat === cat).map(g => g.id)) : null;
+        const all = (s.reviews || []).filter(r => !r.hidden && (!game || r.gameId === game) && (!catIds || catIds.has(r.gameId))).slice().reverse();
+        const dist = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+        all.forEach(r => (dist[r.rating] = (dist[r.rating] || 0) + 1));
+        const avg = all.length ? Math.round(all.reduce((a, r) => a + r.rating, 0) / all.length * 10) / 10 : null;
+        return { total: all.length, avg, dist, reviews: all.slice(offset, offset + limit) };
+      }
+      case 'POST orders/:id/review': {
+        if (!me) fail('Войдите в аккаунт.');
+        const id = path.split('/')[1];
+        const o = s.orders.find(x => x.id === id && x.userId === me.id) || fail('Заказ не найден.');
+        const rating = Math.round(Number(body.rating));
+        if (!(rating >= 1 && rating <= 5)) fail('Поставьте оценку от 1 до 5 звёзд.');
+        const text = String(body.text || '').trim().slice(0, 1000);
+        s.reviews = s.reviews || [];
+        const ex = s.reviews.find(r => r.orderId === o.id);
+        if (ex) { ex.rating = rating; ex.text = text; ex.edited = true; }
+        else s.reviews.push({ id: Date.now(), orderId: o.id, userId: me.id, userName: me.name, userEmail: me.email || null, gameId: o.gameId, title: o.title, rating, text, hidden: false, createdAt: new Date().toISOString(), edited: false, reply: null, replyBy: null });
+        save(s); return { review: { rating, text } };
+      }
+      case 'GET admin/reviews': {
+        const q = (qs.get('q') || '').toLowerCase(), filter = qs.get('filter') || '';
+        const list = (s.reviews || []).slice().reverse().filter(r => {
+          if (filter === 'unreplied' && (r.hidden || r.reply)) return false;
+          if (filter === 'replied' && !r.reply) return false;
+          if (filter === 'hidden' && !r.hidden) return false;
+          return !q || [r.text, r.reply?.text || '', r.userName, r.userEmail || '', r.orderId, r.gameId, r.title || ''].join(' ').toLowerCase().includes(q);
+        });
+        return { reviews: list };
+      }
+      case 'POST admin/reviews/:id': {
+        const id = Number(path.split('/')[2]);
+        s.reviews = s.reviews || [];
+        const idx = s.reviews.findIndex(r => r.id === id);
+        if (idx < 0) fail('Отзыв не найден.');
+        if (body.delete) { s.reviews.splice(idx, 1); save(s); return { ok: true }; }
+        const r = s.reviews[idx];
+        if (typeof body.hidden === 'boolean') r.hidden = body.hidden;
+        if ('reply' in body) {
+          const clean = body.reply === null ? '' : String(body.reply).trim();
+          if (clean.length > 1000) fail('Ответ не должен быть длиннее 1000 символов.');
+          r.reply = clean ? { text: clean, at: new Date().toISOString() } : null;
+          r.replyBy = clean ? (me?.name || 'Модератор') : null;
+        }
+        save(s); return { ok: true, reply: r.reply, replyBy: r.replyBy };
+      }
     }
     fail('Нет такого метода.');
   }
@@ -223,7 +282,7 @@ window.API = (function () {
       createOrder: b => call('POST', 'admin/orders', b),
       setStatus: (id, status) => call('POST', `admin/orders/${encodeURIComponent(id)}/status`, { status }),
       setCode: (id, code) => call('POST', `admin/orders/${encodeURIComponent(id)}/code`, { code }),
-      reviews: q => call('GET', `admin/reviews?${new URLSearchParams({ q: q || '' })}`),
+      reviews: (q, filter) => call('GET', `admin/reviews?${new URLSearchParams({ q: q || '', filter: filter || '' })}`),
       updateReview: (id, b) => call('POST', `admin/reviews/${encodeURIComponent(id)}`, b),
       users: (q, filter) => call('GET', `admin/users?${new URLSearchParams({ q: q || '', filter: filter || '' })}`),
       userDetail: id => call('GET', `admin/users/${encodeURIComponent(id)}`),

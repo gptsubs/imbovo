@@ -446,6 +446,20 @@ async function notifyCustomerOrderStatus(o, status) {
   await tgCall('sendMessage', { chat_id: tgIdent.subject, text: msgs[status], parse_mode: 'HTML' });
 }
 
+async function notifyCustomerReviewReply(r, replyText) {
+  if (!TG_TOKEN || !r || r.hidden || !replyText) return;
+  const tgIdent = db.prepare(`SELECT subject FROM identities WHERE user_id = ? AND provider = 'telegram'`).get(r.user_id);
+  if (!tgIdent) return;
+  const o = db.prepare('SELECT title FROM orders WHERE id = ?').get(r.order_id);
+  const text = [
+    `${tgEmoji('vaigame')} <b>Модератор Vaigame ответил на ваш отзыв</b>`,
+    o?.title ? `<i>${escHtml(o.title)}</i>` : '',
+    `<blockquote>${escHtml(replyText)}</blockquote>`,
+    `Открыть на сайте: ${escHtml(PUBLIC_URL)}/#/account`,
+  ].filter(Boolean).join('\n');
+  await tgCall('sendMessage', { chat_id: tgIdent.subject, text, parse_mode: 'HTML', disable_web_page_preview: true });
+}
+
 function getCustomerOrdersByTg(tgId) {
   const ident = db.prepare(`SELECT user_id FROM identities WHERE provider = 'telegram' AND subject = ?`).get(String(tgId));
   if (!ident) return [];
@@ -719,6 +733,7 @@ const publicReview = r => ({
   id: r.id, rating: r.rating, text: r.text, gameId: r.game_id, title: r.title || null,
   userName: r.user_name || 'Покупатель', avatar: r.avatar ? `avatars/${r.avatar}` : null,
   createdAt: r.created_at, edited: r.updated_at !== r.created_at,
+  reply: r.reply_text ? { text: r.reply_text, at: r.reply_at || null } : null,
 });
 // Фильтр по игре или категории каталога (category → список игр этой категории).
 function reviewFilter(url) {
@@ -806,6 +821,7 @@ const routes = {
       activePromos: one('SELECT COUNT(*) n FROM promos WHERE active = 1').n,
       gameRequests: one('SELECT COUNT(*) n FROM game_requests').n,
       gameRequestsToday: one(`SELECT COUNT(*) n FROM game_requests WHERE created_at >= date('now')`).n,
+      unrepliedReviews: one(`SELECT COUNT(*) n FROM reviews WHERE hidden = 0 AND (reply_text IS NULL OR reply_text = '')`).n,
       revenue: one(`SELECT COALESCE(SUM(amount),0) s FROM orders WHERE status IN ('paid','processing','done')`).s,
       revenueToday: one(`SELECT COALESCE(SUM(amount),0) s FROM orders WHERE status IN ('paid','processing','done') AND created_at >= date('now')`).s,
       byStatus: Object.fromEntries(db.prepare('SELECT status, COUNT(*) n FROM orders GROUP BY status').all().map(r => [r.status, r.n])),
@@ -1201,10 +1217,25 @@ const routes = {
   'GET /api/admin/reviews': ({ user, url }) => {
     requireAdmin(user);
     const q = (url.searchParams.get('q') || '').trim().toLowerCase();
+    const filter = url.searchParams.get('filter') || '';
     const rows = db.prepare(`SELECT r.*, u.name user_name, u.email user_email, u.avatar, o.title FROM reviews r
       JOIN users u ON u.id = r.user_id LEFT JOIN orders o ON o.id = r.order_id ORDER BY r.created_at DESC LIMIT 500`).all()
-      .filter(r => !q || [r.text, r.user_name, r.user_email || '', r.order_id, r.game_id, r.title || ''].join(' ').toLowerCase().includes(q));
-    return { reviews: rows.map(r => ({ ...publicReview(r), orderId: r.order_id, userId: r.user_id, userEmail: r.user_email, hidden: !!r.hidden })) };
+      .filter(r => {
+        if (filter === 'unreplied' && (r.hidden || r.reply_text)) return false;
+        if (filter === 'replied' && !r.reply_text) return false;
+        if (filter === 'hidden' && !r.hidden) return false;
+        return !q || [r.text, r.reply_text || '', r.reply_by || '', r.user_name, r.user_email || '', r.order_id, r.game_id, r.title || ''].join(' ').toLowerCase().includes(q);
+      });
+    return {
+      reviews: rows.map(r => ({
+        ...publicReview(r),
+        orderId: r.order_id,
+        userId: r.user_id,
+        userEmail: r.user_email,
+        hidden: !!r.hidden,
+        replyBy: r.reply_by || null,
+      })),
+    };
   },
 
   'POST /api/admin/reviews/:id': ({ user, params, body }) => {
@@ -1214,9 +1245,29 @@ const routes = {
     if (body.delete) {
       db.prepare('DELETE FROM reviews WHERE id = ?').run(r.id);
       logAdmin(user, 'review.delete', r.order_id, `${r.rating}★ ${r.text.slice(0, 60)}`);
-    } else if (typeof body.hidden === 'boolean') {
+      return { ok: true };
+    }
+    if (typeof body.hidden === 'boolean') {
       db.prepare('UPDATE reviews SET hidden = ? WHERE id = ?').run(body.hidden ? 1 : 0, r.id);
       logAdmin(user, 'review.hide', r.order_id, body.hidden ? 'скрыт' : 'показан');
+    }
+    if ('reply' in body) {
+      const clean = body.reply === null ? '' : String(body.reply).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '').replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim();
+      if (clean.length > 1000) throw httpError(400, 'Ответ не должен быть длиннее 1000 символов.');
+      if (!clean) {
+        db.prepare('UPDATE reviews SET reply_text = NULL, reply_at = NULL, reply_by = NULL WHERE id = ?').run(r.id);
+        logAdmin(user, 'review.reply.delete', r.order_id, '');
+        return { ok: true, reply: null };
+      }
+      const isNew = !r.reply_text;
+      const by = user.name || user.email || `admin#${user.id}`;
+      db.prepare(`UPDATE reviews SET reply_text = ?, reply_at = datetime('now'), reply_by = ? WHERE id = ?`).run(clean, by, r.id);
+      const saved = db.prepare('SELECT reply_text, reply_at, reply_by, hidden FROM reviews WHERE id = ?').get(r.id);
+      logAdmin(user, isNew ? 'review.reply' : 'review.reply.edit', r.order_id, clean.slice(0, 120));
+      if (isNew && !saved.hidden) {
+        notifyCustomerReviewReply({ ...r, hidden: saved.hidden }, clean).catch(e => console.error('tg review reply notify:', e.message));
+      }
+      return { ok: true, reply: { text: saved.reply_text, at: saved.reply_at }, replyBy: saved.reply_by };
     }
     return { ok: true };
   },
@@ -1313,10 +1364,18 @@ const routes = {
 
   'GET /api/orders': ({ user }) => {
     requireUser(user);
-    const revs = new Map(db.prepare('SELECT order_id, rating, text, hidden FROM reviews WHERE user_id = ?').all(user.id).map(r => [r.order_id, r]));
+    const revs = new Map(db.prepare('SELECT order_id, rating, text, hidden, reply_text, reply_at FROM reviews WHERE user_id = ?').all(user.id).map(r => [r.order_id, r]));
     return { orders: db.prepare('SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC LIMIT 100').all(user.id).map(o => {
       const r = revs.get(o.id);
-      return { ...publicOrder(o), review: r ? { rating: r.rating, text: r.text, hidden: !!r.hidden } : null };
+      return {
+        ...publicOrder(o),
+        review: r ? {
+          rating: r.rating,
+          text: r.text,
+          hidden: !!r.hidden,
+          reply: r.reply_text ? { text: r.reply_text, at: r.reply_at || null } : null,
+        } : null,
+      };
     }) };
   },
 
@@ -1711,6 +1770,14 @@ function migrate() {
       CREATE INDEX IF NOT EXISTS reviews_time ON reviews(created_at);
       PRAGMA user_version = 7;
     `);
+  }
+  if (version < 8) {
+    // v8: ответы модератора Vaigame на отзывы покупателей.
+    const cols = new Set(db.prepare('PRAGMA table_info(reviews)').all().map(c => c.name));
+    if (!cols.has('reply_text')) db.exec('ALTER TABLE reviews ADD COLUMN reply_text TEXT');
+    if (!cols.has('reply_at')) db.exec('ALTER TABLE reviews ADD COLUMN reply_at TEXT');
+    if (!cols.has('reply_by')) db.exec('ALTER TABLE reviews ADD COLUMN reply_by TEXT');
+    db.exec('PRAGMA user_version = 8;');
   }
 }
 

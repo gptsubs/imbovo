@@ -325,6 +325,7 @@
     renderUser();
     refreshOrdersDot();
     toast(`Вы вошли${how ? ' через ' + how : ''}. Привет, ${user.name}!`);
+    loadHomeReviews();
     if (afterAuth) { const f = afterAuth; afterAuth = null; f(); }
     else { route(); flushPendingGameRequest(); }
   }
@@ -396,6 +397,7 @@
       renderUser();
       refreshOrdersDot();
       toast(authMode === 'register' ? `Добро пожаловать, ${user.name}!` : `С возвращением, ${user.name}!`);
+      loadHomeReviews();
       if (afterAuth) { const f = afterAuth; afterAuth = null; f(); }
       else { route(); flushPendingGameRequest(); }
     } catch (ex) { err.textContent = ex.message; err.hidden = false; }
@@ -730,7 +732,7 @@
             ${o.hasCode && !['canceled', 'refunded'].includes(o.status) ? (o.code
               ? `<div class="code-box"><span>Ваш код</span><code>${esc(o.code)}</code><button class="btn-line" data-copy="${esc(o.id)}" type="button">Копировать</button><small>Открыт ${fmtDate(o.codeRevealedAt)}</small></div>`
               : `<div class="code-box locked"><span>Код готов</span><button class="cta" data-reveal="${esc(o.id)}" type="button">Получить код</button><small>Пока код не открыт, деньги можно вернуть через поддержку.</small></div>`) : ''}
-            ${o.review ? `<div class="my-rv">${starsHtml(o.review.rating)}<span>${o.review.hidden ? 'Ваш отзыв скрыт модератором' : o.review.text ? esc(o.review.text.length > 90 ? o.review.text.slice(0, 90) + '…' : o.review.text) : 'Ваша оценка'}</span><button type="button" data-review="${esc(o.id)}">Изменить</button></div>` : ''}
+            ${o.review ? `<div class="my-rv">${starsHtml(o.review.rating)}<span>${o.review.hidden ? 'Ваш отзыв скрыт модератором' : o.review.text ? esc(o.review.text.length > 90 ? o.review.text.slice(0, 90) + '…' : o.review.text) : 'Ваша оценка'}</span><button type="button" data-review="${esc(o.id)}">Изменить</button></div>${o.review.reply && !o.review.hidden ? rvReplyHtml(o.review.reply, 'my-rv-reply') : ''}` : ''}
             <div class="act">
               ${o.status === 'pending' ? `<button class="btn-line" data-pay="${esc(o.id)}" type="button">Оплатить</button>` : ''}
               ${o.status === 'done' && !o.review ? `<button class="btn-line rv-btn" data-review="${esc(o.id)}" type="button">★ Оставить отзыв</button>` : ''}
@@ -773,7 +775,7 @@
       if (!confirm(`Отвязать ${PROVIDER_NAMES[p]}? Входить через него в этот профиль больше не получится.`)) return;
       try { await API.unlink(p); toast(`${PROVIDER_NAMES[p]} отвязан`); renderAccount(); } catch (ex) { toast(ex.message); }
     }));
-    $('#logout').onclick = async () => { await API.logout().catch(() => {}); user = null; renderUser(); refreshOrdersDot(); toast('Вы вышли из аккаунта'); location.hash = '#/'; };
+    $('#logout').onclick = async () => { await API.logout().catch(() => {}); user = null; renderUser(); refreshOrdersDot(); loadHomeReviews(); toast('Вы вышли из аккаунта'); location.hash = '#/'; };
     v.querySelectorAll('[data-pay]').forEach(b => (b.onclick = () => showPay(orders.find(o => o.id === b.dataset.pay))));
     v.querySelectorAll('[data-reveal]').forEach(b => (b.onclick = () => showReveal(orders.find(o => o.id === b.dataset.reveal))));
     v.querySelectorAll('[data-review]').forEach(b => (b.onclick = () => showReviewForm(orders.find(o => o.id === b.dataset.review))));
@@ -790,7 +792,18 @@
   const plural = (n, a, b, c) => { const m = n % 10, h = n % 100; return m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 12 || h > 14) ? b : c; };
   const starsHtml = n => `<span class="stars" aria-label="Оценка ${n} из 5">${'★'.repeat(n)}<i>${'★'.repeat(5 - n)}</i></span>`;
   const fmtDay = s => s ? new Date(s.replace(' ', 'T') + (/Z|\+/.test(s) ? '' : 'Z')).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+  const reviewsById = new Map();
+  const rvReplyHtml = (reply, cls = 'rv-reply') => !reply?.text ? '' : `
+    <div class="${cls}">
+      <div class="rv-reply-head">
+        <img src="assets/icon.svg" alt="" width="20" height="20">
+        <b>Vaigame</b><span class="rv-mod-badge">Модератор</span>
+        ${reply.at ? `<small>${fmtDay(reply.at)}</small>` : ''}
+      </div>
+      <p class="rv-reply-text">${esc(reply.text)}</p>
+    </div>`;
   const rvCard = (r, { showGame = true } = {}) => {
+    reviewsById.set(String(r.id), r);
     const g = byId[r.gameId];
     const item = r.title ? r.title.replace(/^[^:]+:\s*/, '') : '';
     return `<article class="rv">
@@ -798,8 +811,66 @@
       ${r.text ? `<p>${esc(r.text)}</p>` : '<p class="rv-empty">Оценка без комментария</p>'}
       <div class="who"><span class="ava">${avaHtml({ name: r.userName, avatar: r.avatar })}</span><div><b>${esc(r.userName)}</b>
         <small>${showGame && g ? `<a href="#/game/${esc(g.id)}">${esc(g.name)}</a>${item ? ' · ' : ''}` : ''}${esc(item)}</small></div></div>
+      ${rvReplyHtml(r.reply)}
+      ${user?.isAdmin ? `<div class="rv-mod-act"><button type="button" class="rv-mod-btn" data-mod-reply="${esc(r.id)}">${r.reply ? 'Изменить ответ модератора' : 'Ответить от Vaigame'}</button></div>` : ''}
     </article>`;
   };
+  document.addEventListener('click', e => {
+    const btn = e.target.closest('[data-mod-reply]');
+    if (!btn || !user?.isAdmin) return;
+    const r = reviewsById.get(String(btn.dataset.modReply));
+    if (r) showModReplyForm(r);
+  });
+  function showModReplyForm(r) {
+    const g = byId[r.gameId];
+    $('#payBody').innerHTML = `
+      <button type="button" class="icon-btn x" data-close aria-label="Закрыть"><svg class="i"><use href="#i-x"/></svg></button>
+      <h2>Ответ модератора Vaigame</h2>
+      <p class="sub-t">${'★'.repeat(r.rating)} · ${esc(r.userName)}${g ? ' · ' + esc(g.name) : ''}</p>
+      <blockquote class="rv-quote${r.text ? '' : ' is-empty'}">${r.text ? esc(r.text) : 'Оценка без комментария'}</blockquote>
+      <div class="rv-mod-as"><img src="assets/icon.svg" alt="" width="20" height="20"><span>Опубликуется от имени <b>Vaigame</b> <span class="rv-mod-badge">Модератор</span></span></div>
+      <label class="field rv-field"><span class="rv-field-head"><span>Текст ответа</span><small id="modReplyCnt">${(r.reply?.text || '').length} / 1000</small></span><textarea id="modReplyText" maxlength="1000" rows="4" placeholder="Поблагодарите за отзыв или помогите решить вопрос...">${esc(r.reply?.text || '')}</textarea></label>
+      <p class="note">Ответ появится под отзывом на сайте и в «Моих покупках» у покупателя.</p>
+      <p class="err" id="modReplyErr" hidden></p>
+      <div class="rv-mod-btns">
+        ${r.reply ? '<button class="btn-line rv-mod-del" id="modReplyDel" type="button">Удалить ответ</button>' : ''}
+        <button class="cta" id="modReplySave" type="button">${r.reply ? 'Сохранить ответ' : 'Опубликовать ответ'}</button>
+      </div>`;
+    $('#payModal').hidden = false;
+    const ta = $('#modReplyText'), err = $('#modReplyErr');
+    ta.oninput = () => { $('#modReplyCnt').textContent = `${ta.value.length} / 1000`; err.hidden = true; };
+    setTimeout(() => ta.focus(), 30);
+    const refreshAfterReply = () => {
+      loadHomeReviews();
+      if (!$('#view-reviews').hidden) renderReviews();
+      if (!$('#view-game').hidden) {
+        const gm = (location.hash || '').match(/^#\/game\/([\w-]+)/);
+        if (gm && byId[gm[1]]) loadGameReviews(byId[gm[1]]);
+      }
+      if (!$('#view-account').hidden) renderAccount();
+    };
+    $('#modReplySave').onclick = async () => {
+      const text = ta.value.trim();
+      if (!text) { err.textContent = 'Напишите текст ответа.'; err.hidden = false; return; }
+      const btn = $('#modReplySave'); btn.disabled = true;
+      try {
+        await API.admin.updateReview(r.id, { reply: text });
+        $('#payModal').hidden = true;
+        toast(r.reply ? 'Ответ модератора обновлён' : 'Ответ модератора опубликован');
+        refreshAfterReply();
+      } catch (ex) { err.textContent = ex.message; err.hidden = false; btn.disabled = false; }
+    };
+    if ($('#modReplyDel')) $('#modReplyDel').onclick = async () => {
+      if (!confirm('Удалить ответ модератора с этого отзыва?')) return;
+      const btn = $('#modReplyDel'); btn.disabled = true;
+      try {
+        await API.admin.updateReview(r.id, { reply: '' });
+        $('#payModal').hidden = true;
+        toast('Ответ модератора удалён');
+        refreshAfterReply();
+      } catch (ex) { err.textContent = ex.message; err.hidden = false; btn.disabled = false; }
+    };
+  }
   const rvTagText = r => `${r.avg.toFixed(1).replace('.', ',')} ★ · ${r.total} ${plural(r.total, 'отзыв', 'отзыва', 'отзывов')}`;
   const rvEmpty = (what = '') => `<div class="rv rv-cta"><b>Пока нет отзывов${what}</b><p>Оставить отзыв можно в «Моих покупках», когда заказ выполнен. Ваш может стать первым!</p><a class="btn-line" href="#/account">Мои покупки</a></div>`;
 

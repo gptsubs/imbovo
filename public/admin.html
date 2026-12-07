@@ -9,9 +9,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Unbounded:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=1796599276">
-<link rel="stylesheet" href="admin.css?v=1796599276">
-<script src="theme.js?v=1796599276"></script>
+<link rel="stylesheet" href="styles.css?v=1796634233">
+<link rel="stylesheet" href="admin.css?v=1796634233">
+<script src="theme.js?v=1796634233"></script>
 </head>
 <body class="adm">
 <header class="adm-top">
@@ -34,7 +34,7 @@
       <button type="button" class="on" data-tab="orders">Заказы <span class="tab-cnt" id="queueCnt" hidden>0</span></button>
       <button type="button" data-tab="catalog">Товары и цены</button>
       <button type="button" data-tab="requests">Запросы игр <span class="tab-cnt" id="reqCnt" hidden>0</span></button>
-      <button type="button" data-tab="reviews">Отзывы</button>
+      <button type="button" data-tab="reviews">Отзывы <span class="tab-cnt" id="rvCnt" hidden>0</span></button>
       <button type="button" data-tab="users">Пользователи</button>
       <button type="button" data-tab="promos">Скидки</button>
       <button type="button" data-tab="broadcast">Рассылка</button>
@@ -49,6 +49,12 @@
         <option value="">Все пользователи</option>
         <option value="banned">🚫 Чёрный список</option>
         <option value="admins">👑 Админы</option>
+      </select>
+      <select id="reviewFilter" aria-label="Фильтр отзывов" hidden>
+        <option value="">Все отзывы</option>
+        <option value="unreplied">💬 Без ответа</option>
+        <option value="replied">✓ С ответом</option>
+        <option value="hidden">Скрытые</option>
       </select>
       <input id="search" type="search" placeholder="Поиск: номер, аккаунт, email, ник" aria-label="Поиск">
     </div>
@@ -92,8 +98,32 @@
   </form>
 </div>
 
+<!-- ───────── Ответ модератора на отзыв ───────── -->
+<div class="modal" id="reviewReplyModal" hidden>
+  <form class="dialog" id="reviewReplyForm" novalidate>
+    <button type="button" class="icon-btn x" data-close aria-label="Закрыть">✕</button>
+    <h2>Ответ модератора Vaigame</h2>
+    <p class="sub-t" id="rrMeta"></p>
+    <blockquote class="rr-quote" id="rrQuote"></blockquote>
+    <div class="rr-as">
+      <img src="assets/icon.svg" alt="" width="20" height="20">
+      <span>Опубликуется от имени <b>Vaigame</b> <span class="adm-pill adm-p">Модератор</span></span>
+    </div>
+    <label class="field rv-field">
+      <span class="rr-label"><span>Текст ответа</span><small id="rrCnt">0 / 1000</small></span>
+      <textarea id="rrText" maxlength="1000" rows="4" placeholder="Поблагодарите за отзыв или помогите решить вопрос..."></textarea>
+    </label>
+    <p class="note">Ответ появится под отзывом на сайте и в «Моих покупках» у автора (при первом ответе также придёт уведомление в Telegram, если он привязан).</p>
+    <p class="err" id="rrErr" hidden></p>
+    <div class="rr-actions">
+      <button class="adm-btn adm-btn-danger" type="button" id="rrDel" hidden>Удалить ответ</button>
+      <button class="cta" type="submit" id="rrSubmit">Опубликовать ответ</button>
+    </div>
+  </form>
+</div>
+
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-<script src="api.js?v=1796599276"></script>
-<script src="admin.js?v=1796599276"></script>
+<script src="api.js?v=1796634233"></script>
+<script src="admin.js?v=1796634233"></script>
 </body>
 </html>

@@ -382,7 +382,7 @@ body.collapsed .side-head{flex-direction:column;gap:8px;padding:4px 0 12px}
 .btn-line:hover{background:var(--chip)}
 .orders{display:flex;flex-direction:column;gap:10px;margin-top:24px}
 .order{display:grid;grid-template-columns:52px 1fr auto auto;gap:16px;align-items:center;border:1px solid var(--line);border-radius:20px;padding:14px 18px;background:var(--surface)}
-.order img{width:52px;height:52px;border-radius:14px}
+.order>img{width:52px;height:52px;border-radius:14px}
 .order b{display:block}
 .order small{color:var(--muted);font-size:13px}
 .order .sumo{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -526,6 +526,27 @@ footer{margin-top:72px;background:var(--panel);color:var(--panel-ink);border-rad
 .order .my-rv span:not(.stars){color:var(--muted);flex:1;min-width:0;overflow-wrap:anywhere}
 .order .my-rv button{font-weight:600;color:var(--lime-2);font-size:13.5px}
 .order .act .rv-btn{border-color:#ffb020;color:inherit}
+.rv-reply,.order .my-rv-reply{padding:12px 14px;border-radius:16px;background:color-mix(in srgb,var(--lime) 7%,var(--surface));border:1px solid color-mix(in srgb,var(--lime) 24%,var(--line));border-left:3px solid var(--lime);display:flex;flex-direction:column;gap:6px}
+.order .my-rv-reply{grid-column:2/-1}
+.rv-reply-head{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:13px}
+.rv-reply-head img{width:20px;height:20px;border-radius:6px;flex:none}
+.rv-reply-head b{display:inline;font-weight:700;color:var(--ink)}
+.rv-reply-head small{margin-left:auto;color:var(--muted);font-size:12px}
+.rv-mod-badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:99px;background:color-mix(in srgb,var(--lime) 18%,transparent);color:var(--lime-2);font-size:11px;font-weight:700;letter-spacing:.01em;white-space:nowrap}
+.rv .rv-reply-text,.my-rv-reply .rv-reply-text{font-size:14px;line-height:1.5;color:var(--ink-2);white-space:pre-line;overflow-wrap:anywhere}
+.rv-mod-act{display:flex;justify-content:flex-end;margin-top:-4px}
+.rv-mod-btn{font-size:12.5px;font-weight:600;color:var(--lime-2);padding:4px 8px;border-radius:8px;transition:background .15s}
+.rv-mod-btn:hover{background:color-mix(in srgb,var(--lime) 14%,transparent)}
+.rv-quote{margin-top:12px;padding:11px 14px;border-radius:14px;background:var(--chip);border:1px solid var(--line);font-size:14px;line-height:1.5;color:var(--ink-2);white-space:pre-line;overflow-wrap:anywhere}
+.rv-quote.is-empty{color:var(--muted);font-style:italic}
+.rv-mod-as{display:flex;align-items:center;gap:8px;margin-top:14px;padding:9px 12px;border-radius:12px;background:color-mix(in srgb,var(--lime) 8%,var(--chip));border:1px solid color-mix(in srgb,var(--lime) 24%,var(--line));font-size:13.5px}
+.rv-mod-as img{width:20px;height:20px;border-radius:6px;flex:none}
+.rv-field-head{display:flex!important;align-items:center;justify-content:space-between;gap:8px}
+.rv-field-head small{color:var(--muted);font-weight:500;font-size:12px}
+.rv-mod-btns{display:flex;gap:10px;align-items:center;margin-top:16px}
+.rv-mod-btns .cta{flex:1;margin-top:0}
+.rv-mod-del{color:var(--danger);border-color:color-mix(in srgb,var(--danger) 40%,var(--line));padding:13px 16px;font-size:14px}
+.rv-mod-del:hover{background:color-mix(in srgb,var(--danger) 12%,transparent)}
 
 @media (max-width:900px){
   body,body.collapsed{--side-w:0px}
@@ -566,9 +587,9 @@ footer{margin-top:72px;background:var(--panel);color:var(--panel-ink);border-rad
   .cookie .btns{flex-direction:column}
   .g-head img{width:80px;height:80px;border-radius:22px}
   .order{grid-template-columns:44px 1fr;gap:6px 12px}
-  .order img{width:44px;height:44px;grid-row:span 2}
+  .order>img{width:44px;height:44px;grid-row:span 2}
   .order .sumo,.order .st{justify-self:start;grid-column:2}
-  .order .code-box,.order .act,.order .my-rv{grid-column:1/-1}
+  .order .code-box,.order .act,.order .my-rv,.order .my-rv-reply{grid-column:1/-1}
 }
 @media (max-width:480px){
   .grid{grid-template-columns:repeat(3,1fr);gap:18px 10px}
