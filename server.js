@@ -249,6 +249,9 @@ function onOrderPaid(orderId, paymentId) {
   if (FULFILLMENT_MODE === 'auto_demo') {
     setStatus(orderId, 'processing');
     setTimeout(() => setStatus(orderId, 'done'), 4000);
+  } else {
+    // Боевой режим: если товар привязан к поставщику и автозакуп включён — закупаем сразу.
+    supplierFulfill(orderId).catch(e => console.error('supplier fulfill:', orderId, e.message));
   }
 }
 
@@ -319,6 +322,360 @@ async function syncOrderWithGateway(o) {
     else if (p.status === 'canceled') setStatus(o.id, 'canceled');
   }
   return db.prepare('SELECT * FROM orders WHERE id = ?').get(o.id);
+}
+
+// ───────── Поставщики: автозакуп ─────────
+// Что у кого закупать, лежит в suppliers.json (только сервер, не в public/ — поставщиков не светим).
+// Поток: оплата → POST /quote (цена сейчас, проверка на убыток и баланс) → POST /orders с ключом идемпотентности →
+// опрос GET /orders/{id} раз в 10 с → completed: коды в заказ и «Выполнен»; failed: заказ остаётся «Оплачен», тревога админу.
+const SUPPLIERS = (() => {
+  try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'suppliers.json'), 'utf8')); } catch { return {}; }
+})();
+const BULKEPIN_KEY = process.env.BULKEPIN_API_KEY || '';
+const BULKEPIN_URL = (process.env.BULKEPIN_API_URL || 'https://bulkepin.com/api/public/v1').replace(/\/$/, '');
+const PAY_FEE_PCT = Number(process.env.PAY_FEE_PCT ?? 4); // комиссия платёжки, для расчёта маржи
+const SUP_ACTIVE = ['creating', 'pending', 'processing'];
+
+const getSetting = (k, def = null) => db.prepare('SELECT value FROM settings WHERE key = ?').get(k)?.value ?? def;
+const setSetting = (k, v) => db.prepare(`INSERT INTO settings (key, value, updated_at) VALUES (?, ?, datetime('now'))
+  ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`).run(k, v == null ? null : String(v));
+
+class SupplierError extends Error {
+  constructor(msg, { status = 0, code = '', transient = false } = {}) { super(msg); Object.assign(this, { status, code, transient }); }
+}
+
+async function bulkepin(method, urlPath, body) {
+  let r;
+  try {
+    r = await fetch(BULKEPIN_URL + urlPath, {
+      method,
+      headers: { 'X-API-Key': BULKEPIN_KEY, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(30_000),
+    });
+  } catch (e) {
+    throw new SupplierError(`поставщик не ответил (${e.name === 'TimeoutError' ? 'таймаут' : e.message})`, { transient: true });
+  }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok || data.ok === false) {
+    const msg = ({ 402: 'не хватает денег на балансе поставщика', 403: 'кошелёк у поставщика заблокирован', 401: 'неверный API-ключ поставщика' })[r.status]
+      || data.error || data.message || `ошибка ${r.status}`;
+    throw new SupplierError(msg, { status: r.status, code: data.code || '', transient: r.status === 429 || r.status >= 500 });
+  }
+  return data;
+}
+
+const supplierName = id => SUPPLIERS[id]?.name || id;
+const supplierReady = id => id === 'bulkepin' && !!BULKEPIN_KEY;
+
+// У кого и что закупать для товара. null — товар выдаётся вручную.
+function supplierSpec(gameId, packageId) {
+  for (const [sid, s] of Object.entries(SUPPLIERS)) {
+    if (sid.startsWith('_') || !s.games?.[gameId]) continue;
+    const { packages, ...base } = s.games[gameId];
+    if (!packages) return { supplier: sid, ...base }; // произвольная сумма (Steam)
+    if (packages[packageId]) return { supplier: sid, ...base, ...packages[packageId] };
+  }
+  return null;
+}
+
+// Автозакуп включён глобально и для конкретного товара (по умолчанию — да).
+function supplierAutoOn(gameId, packageId) {
+  if (getSetting('sup_auto', '1') !== '1') return false;
+  const r = db.prepare('SELECT auto FROM supplier_auto WHERE game_id = ? AND package_id = ?').get(gameId, packageId || '');
+  return r ? !!r.auto : true;
+}
+
+// Курс для себестоимости: заданный в админке, иначе курс поставщика (₽ за $1), иначе запасной.
+let supplierRubRate = null;
+const usdRate = () => Number(getSetting('usd_rate')) > 0 ? Number(getSetting('usd_rate')) : (supplierRubRate || 85);
+const supMaxLossPct = () => Number(getSetting('sup_max_loss', '5'));
+
+const supLastTry = new Map(); // id заказа → время последней попытки создать его у поставщика
+const tgUsername = s => String(s || '').trim().replace(/^https?:\/\/(www\.)?(t|telegram)\.me\//i, '').replace(/^@/, '').split(/[/?#\s]/)[0];
+
+function orderData(o) {
+  let d = null;
+  try { d = JSON.parse(o.account_data || 'null'); } catch {}
+  return { account: o.account, ...(d || {}) };
+}
+
+// Тело заказа у поставщика по нашему заказу.
+function supplierRequest(spec, o) {
+  const data = orderData(o);
+  const title = String(o.title).slice(0, 300);
+  const fields = {};
+  for (const [key, src] of Object.entries(spec.fields || {})) {
+    const v = String(data[src] ?? '').trim();
+    if (!v) throw new SupplierError(`в заказе не заполнено поле «${src}», нужное поставщику`);
+    fields[key] = v;
+  }
+  const base = { kind: spec.kind, title, quantity: 1 };
+  switch (spec.kind) {
+    case 'topups':
+      return { ...base, product_key: spec.category_id, params: { category_id: spec.category_id, offer_id: spec.offer_id, fields } };
+    case 'giftcards':
+      return { ...base, product_key: spec.category_id, params: { category_id: spec.category_id, card_id: spec.card_id } };
+    case 'telegram-stars':
+      return { ...base, product_key: 'telegram-stars', params: { telegram_username: tgUsername(fields.telegram_username), quantity: spec.quantity } };
+    case 'telegram-premium':
+      return { ...base, product_key: 'telegram-premium', params: { telegram_username: tgUsername(fields.telegram_username), months: spec.months } };
+    case 'steam-topup': {
+      const sum = Number(data.sum) || Number(String(o.title).match(/на ([\d\s ]+) ₽/)?.[1]?.replace(/\D/g, ''));
+      if (!(sum > 0)) throw new SupplierError('не удалось определить сумму пополнения');
+      return { ...base, product_key: 'steam-topup', params: { steamLogin: fields.steamLogin, currency: spec.currency || 'RUB', amount: sum } };
+    }
+  }
+  throw new SupplierError(`неизвестный тип товара у поставщика: ${spec.kind}`);
+}
+
+function supplierFail(o, msg, { alert = true } = {}) {
+  db.prepare(`UPDATE orders SET sup_status = 'error', sup_error = ?, sup_updated_at = datetime('now') WHERE id = ?`).run(String(msg).slice(0, 500), o.id);
+  supLastTry.delete(o.id);
+  if (alert) alertAdmin(`Автозакуп ${o.id} (${o.title}): ${msg}. Выдайте вручную или повторите закупку в админке.`);
+  return { error: msg };
+}
+
+// Закупить товар у поставщика по оплаченному заказу. force — ручной запуск из админки (без проверки «автозакуп выкл.» и убытка).
+async function supplierFulfill(orderId, { force = false } = {}) {
+  const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
+  if (!o) return { error: 'заказ не найден' };
+  if (!['paid', 'processing'].includes(o.status)) return { skipped: 'Заказ не в статусе «Оплачен»/«В работе».' };
+  if (o.sup_order_id && o.sup_status !== 'failed' && o.sup_status !== 'cancelled' && o.sup_status !== 'refunded') return { skipped: 'Заказ уже закуплен у поставщика.' };
+  if (SUP_ACTIVE.includes(o.sup_status)) return { skipped: 'Закупка уже идёт.' };
+  const spec = supplierSpec(o.game_id, o.package_id);
+  if (!spec) return { skipped: 'Этот товар не привязан к поставщику — выдаётся вручную.' };
+  if (!supplierReady(spec.supplier)) return { skipped: `Не задан API-ключ поставщика ${supplierName(spec.supplier)}.` };
+  if (!force && !supplierAutoOn(o.game_id, o.package_id)) return { skipped: 'Автозакуп для товара выключен.' };
+
+  let body;
+  try { body = supplierRequest(spec, o); } catch (e) { return supplierFail(o, e.message); }
+  let quote;
+  for (let i = 0; !quote; i++) {
+    try { quote = (await bulkepin('POST', '/quote', body)).quote; }
+    catch (e) {
+      // Поставщик временно недоступен — автозакуп пробует ещё дважды, ручной запуск сразу показывает ошибку.
+      if (e.transient && !force && i < 2) { await new Promise(r => setTimeout(r, 5000 * (i + 1))); continue; }
+      return supplierFail(o, `не удалось узнать цену у поставщика: ${e.message}`);
+    }
+  }
+  const costRub = quote.total_usd * usdRate();
+  const profit = o.amount * (1 - PAY_FEE_PCT / 100) - costRub;
+  if (!force && profit < -o.amount * supMaxLossPct() / 100) {
+    return supplierFail(o, `закупка в убыток: у поставщика $${quote.total_usd.toFixed(2)} ≈ ${Math.round(costRub)} ₽, а покупатель заплатил ${o.amount} ₽`);
+  }
+  if (quote.can_pay === false) return supplierFail(o, `не хватает денег на балансе ${supplierName(spec.supplier)}: нужно $${quote.total_usd.toFixed(2)}, есть $${Number(quote.balance).toFixed(2)}`);
+
+  const attempt = (o.sup_attempts || 0) + 1;
+  const key = `vaigame-${o.id}-${attempt}`;
+  const claimed = db.prepare(`UPDATE orders SET sup_supplier = ?, sup_status = 'creating', sup_key = ?, sup_request = ?, sup_attempts = ?, sup_order_id = NULL,
+      sup_error = NULL, sup_cost_usd = ?, sup_started_at = datetime('now'), sup_updated_at = datetime('now')
+    WHERE id = ? AND (sup_status IS NULL OR sup_status NOT IN ('creating', 'pending', 'processing'))`)
+    .run(spec.supplier, key, JSON.stringify({ ...body, idempotency_key: key }), attempt, quote.total_usd, o.id);
+  if (!claimed.changes) return { skipped: 'Закупка уже идёт.' };
+  return supplierCreate(o.id);
+}
+
+// Создать заказ у поставщика. При обрыве (таймаут, 429, 5xx) повторяем с тем же ключом и телом — поставщик вернёт тот же заказ.
+async function supplierCreate(orderId) {
+  const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
+  if (!o || o.sup_status !== 'creating') return { skipped: 'state' };
+  if (!['paid', 'processing'].includes(o.status)) {
+    alertAdmin(`Заказ ${o.id} (${o.title}) перевели в «${ORDER_STATUS_RU[o.status] || o.status}», пока шла закупка у поставщика — закупку остановили. Связь с поставщиком обрывалась: проверьте в его кабинете, не создан ли заказ с ключом ${o.sup_key}.`);
+    return supplierFail(o, `заказ в статусе «${ORDER_STATUS_RU[o.status] || o.status}» — закупку остановили. Проверьте в кабинете поставщика заказ с ключом ${o.sup_key}`, { alert: false });
+  }
+  supLastTry.set(o.id, Date.now());
+  try {
+    const r = await bulkepin('POST', '/orders', JSON.parse(o.sup_request));
+    // Статус не пишем здесь — переход из 'creating' целиком обрабатывает applySupplierOrder (в т.ч. сразу «completed»).
+    db.prepare(`UPDATE orders SET sup_order_id = ?, sup_cost_usd = COALESCE(?, sup_cost_usd), sup_error = NULL, sup_updated_at = datetime('now') WHERE id = ?`)
+      .run(r.order.id, r.order.total_usd ?? null, o.id);
+    if (o.status === 'paid') {
+      setStatus(o.id, 'processing');
+      notifyCustomerOrderStatus(o, 'processing').catch(() => {});
+    }
+    await applySupplierOrder(o.id, r.order);
+    return { ok: true, supplierOrderId: r.order.id };
+  } catch (e) {
+    if (e.transient) {
+      db.prepare('UPDATE orders SET sup_error = ? WHERE id = ?').run(`повторим: ${e.message}`.slice(0, 500), o.id);
+      return { retry: e.message };
+    }
+    return supplierFail(o, `поставщик отклонил заказ: ${e.message}`);
+  }
+}
+
+// Применить состояние заказа поставщика к нашему заказу.
+async function applySupplierOrder(orderId, so) {
+  const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
+  if (!o || !so) return;
+  if (o.sup_status === so.status) { // ничего не поменялось — только отметка времени опроса
+    db.prepare(`UPDATE orders SET sup_updated_at = datetime('now') WHERE id = ?`).run(o.id);
+    return;
+  }
+  db.prepare(`UPDATE orders SET sup_status = ?, sup_cost_usd = COALESCE(?, sup_cost_usd), sup_updated_at = datetime('now') WHERE id = ?`)
+    .run(so.status, so.total_usd ?? null, o.id);
+  if (!SUP_ACTIVE.includes(so.status)) { supLastTry.delete(o.id); supLastTry.delete('slow:' + o.id); }
+  if (so.status === 'completed') {
+    const codes = (Array.isArray(so.codes) ? so.codes : [])
+      .map(c => typeof c === 'string' ? c : c && (c.code || c.pin || c.key || c.value || c.link) || '')
+      .map(c => String(c).trim()).filter(Boolean);
+    const spec = supplierSpec(o.game_id, o.package_id);
+    if (codes.length && !o.code) {
+      db.prepare(`UPDATE orders SET code = ?, code_set_at = datetime('now'), updated_at = datetime('now') WHERE id = ?`).run(codes.join('\n').slice(0, 2000), o.id);
+    }
+    if (!['paid', 'processing'].includes(o.status)) {
+      alertAdmin(`Поставщик выдал товар по заказу ${o.id}, но он уже в статусе «${o.status}». Проверьте вручную.`);
+      return;
+    }
+    if (spec?.kind === 'giftcards' && !codes.length && !o.code) {
+      alertAdmin(`Поставщик завершил заказ ${o.id} (${o.title}), но не прислал код. Посмотрите заказ ${so.id} в кабинете поставщика и выдайте код вручную.`);
+      return;
+    }
+    setStatus(o.id, 'done');
+    notifyCustomerOrderStatus(db.prepare('SELECT * FROM orders WHERE id = ?').get(o.id), 'done').catch(() => {});
+  } else if (['failed', 'cancelled', 'refunded'].includes(so.status)) {
+    db.prepare('UPDATE orders SET sup_error = ? WHERE id = ?').run(String(so.error || `статус у поставщика: ${so.status}`).slice(0, 500), o.id);
+    if (o.status === 'processing') setStatus(o.id, 'paid');
+    alertAdmin(`Автозакуп ${o.id} (${o.title}) не прошёл у поставщика: ${so.error || so.status}. Деньги поставщик вернёт на баланс. Выдайте вручную, повторите закупку или верните деньги покупателю.`);
+  }
+}
+
+// Курс поставщика (₽ за $1) — для оценки себестоимости при автозакупе. Обновляем раз в час.
+async function refreshSupplierRate() {
+  if (!BULKEPIN_KEY) return;
+  try {
+    const r = await bulkepin('GET', '/offers?kind=steam-topup');
+    supplierRubRate = Number(r.rates?.RUB) || supplierRubRate;
+  } catch (e) { console.error('bulkepin rate:', e.message); }
+}
+
+// Кэш цен и остатков поставщика для таблицы в админке (поставщик ограничивает частоту запросов).
+const supCache = { at: 0, balance: null, error: null, offers: new Map(), starUsd: null, premium: new Map(), steamSample: 1000, steamUsd: null };
+let supCacheBusy = null;
+function refreshSupplierCache(force = false) {
+  if (!BULKEPIN_KEY) return Promise.resolve();
+  if (Date.now() - supCache.at < (force ? 60_000 : 10 * 60_000)) return Promise.resolve();
+  if (supCacheBusy) return supCacheBusy;
+  supCacheBusy = (async () => {
+    supCache.error = null;
+    try {
+      const [bal, steam, stars, prem] = await Promise.all([
+        bulkepin('GET', '/balance'), bulkepin('GET', '/offers?kind=steam-topup'),
+        bulkepin('GET', '/offers?kind=telegram-stars'), bulkepin('GET', '/offers?kind=telegram-premium'),
+      ]);
+      supCache.balance = Number(bal.balance);
+      supplierRubRate = Number(steam.rates?.RUB) || supplierRubRate;
+      supCache.starUsd = Number(stars.price_per_star_usd) || null;
+      for (const o of prem.offers || []) supCache.premium.set(Number(o.months), Number(o.price_usd));
+      // Цена пополнения Steam на 1000 ₽ (quote ничего не списывает и логин не проверяет).
+      const q = await bulkepin('POST', '/quote', { kind: 'steam-topup', product_key: 'steam-topup', title: 'price check', quantity: 1,
+        params: { steamLogin: 'vaigame_price_check', currency: 'RUB', amount: supCache.steamSample } });
+      supCache.steamUsd = Number(q.quote.total_usd);
+      const cats = new Set();
+      for (const s of Object.values(SUPPLIERS)) {
+        for (const g of Object.values(s?.games || {})) {
+          if (!['topups', 'giftcards'].includes(g.kind)) continue;
+          cats.add(`${g.kind}:${g.category_id}`);
+          for (const p of Object.values(g.packages || {})) if (p.category_id) cats.add(`${g.kind}:${p.category_id}`);
+        }
+      }
+      const list = [...cats];
+      for (let i = 0; i < list.length; i += 6) {
+        await Promise.all(list.slice(i, i + 6).map(async c => {
+          const [kind, id] = c.split(':');
+          try {
+            const r = await bulkepin('GET', `/offers?kind=${kind}&id=${encodeURIComponent(id)}`);
+            supCache.offers.set(c, { list: r.offers || [], error: null });
+          } catch (e) {
+            supCache.offers.set(c, { list: supCache.offers.get(c)?.list || null, error: e.message });
+          }
+        }));
+      }
+    } catch (e) {
+      supCache.error = e.message;
+    } finally {
+      supCache.at = Date.now();
+      supCacheBusy = null;
+    }
+  })();
+  return supCacheBusy;
+}
+
+function supplierOfferInfo(spec, p) {
+  switch (spec.kind) {
+    case 'telegram-stars':
+      return { ref: `telegram-stars × ${spec.quantity}`, offerName: `${spec.quantity} Stars на @username`, costUsd: supCache.starUsd != null ? supCache.starUsd * spec.quantity : null, stock: null, available: supCache.starUsd != null };
+    case 'telegram-premium': {
+      const c = supCache.premium.get(Number(spec.months));
+      return { ref: `telegram-premium × ${spec.months} мес.`, offerName: `Premium ${spec.months} мес. на @username`, costUsd: c ?? null, stock: null, available: c != null };
+    }
+    case 'steam-topup':
+      return { ref: `steam-topup, ${spec.currency || 'RUB'}`, offerName: 'Пополнение по логину', costUsd: supCache.steamUsd, stock: null, available: supCache.steamUsd != null };
+    default: {
+      const id = spec.offer_id || spec.card_id;
+      const entry = supCache.offers.get(`${spec.kind}:${spec.category_id}`);
+      const o = entry?.list?.find(x => (x.offer_id || x.card_id) === id);
+      return {
+        ref: `${spec.category_id} / ${id}`, offerName: o?.name || null, costUsd: o?.price_usd ?? null, stock: o?.stock ?? null,
+        available: !!o && (o.stock == null || o.stock > 0), missing: !!entry?.list && !o, offersError: entry?.error || null,
+      };
+    }
+  }
+}
+
+// Что показать в админке по закупке заказа у поставщика.
+function adminOrderSup(o) {
+  const spec = supplierSpec(o.game_id, o.package_id || '');
+  if (!spec && !o.sup_status) return { sup: null };
+  const sid = o.sup_supplier || spec?.supplier;
+  return { sup: {
+    supplier: sid, supplierName: supplierName(sid), mapped: !!spec, ready: supplierReady(sid),
+    status: o.sup_status || null, orderId: o.sup_order_id || null, error: o.sup_error || null,
+    costUsd: o.sup_cost_usd ?? null, attempts: o.sup_attempts || 0, startedAt: o.sup_started_at || null, updatedAt: o.sup_updated_at || null,
+  } };
+}
+
+function supplierAutoRow(gameId, packageId) {
+  const r = db.prepare('SELECT auto FROM supplier_auto WHERE game_id = ? AND package_id = ?').get(gameId, packageId || '');
+  return r ? !!r.auto : true;
+}
+
+// Фоновая проверка: обрывы создания и статусы заказов у поставщика.
+let supTickBusy = false;
+const ageSec = s => s ? (Date.now() - Date.parse(s.replace(' ', 'T') + 'Z')) / 1000 : Infinity;
+async function supplierTick() {
+  if (supTickBusy || !BULKEPIN_KEY) return;
+  supTickBusy = true;
+  try {
+    const rows = db.prepare(`SELECT * FROM orders WHERE sup_status IN ('creating', 'pending', 'processing') ORDER BY sup_updated_at LIMIT 200`).all();
+    let calls = 0; // не больше 10 запросов к поставщику за проход (у него лимит 120 в минуту)
+    for (const o of rows) {
+      if (calls >= 10) break;
+      try {
+        if (o.sup_status === 'creating') {
+          if (ageSec(o.sup_started_at) > 30 * 60) {
+            supplierFail(o, `поставщик не отвечал 30 минут. Перед повтором проверьте в кабинете поставщика, нет ли заказа с ключом ${o.sup_key}`);
+            continue;
+          }
+          if (Date.now() - (supLastTry.get(o.id) || 0) >= 60_000) { calls++; await supplierCreate(o.id); }
+          continue;
+        }
+        // Долгие заказы опрашиваем реже: после 10 минут — раз в минуту, после 2 часов — раз в 5 минут.
+        const age = ageSec(o.sup_started_at), every = age > 7200 ? 300 : age > 600 ? 60 : 0;
+        if (every && ageSec(o.sup_updated_at) < every) continue;
+        calls++;
+        const r = await bulkepin('GET', `/orders/${encodeURIComponent(o.sup_order_id)}`);
+        await applySupplierOrder(o.id, r.order);
+        if (SUP_ACTIVE.includes(r.order.status) && ageSec(o.sup_started_at) > 2 * 3600 && !supLastTry.has('slow:' + o.id)) {
+          supLastTry.set('slow:' + o.id, Date.now());
+          alertAdmin(`Заказ ${o.id} (${o.title}) уже 2 часа в обработке у поставщика (статус ${r.order.status}). Проверьте в кабинете поставщика.`);
+        }
+      } catch (e) {
+        if (!e.transient) console.error('supplier tick', o.id, e.message);
+      }
+    }
+  } finally { supTickBusy = false; }
 }
 
 // ───────── Быстрый вход: Google, Discord, Steam, Telegram ─────────
@@ -855,11 +1212,13 @@ const routes = {
     const q = (url.searchParams.get('q') || '').trim().toLowerCase();
     const sql = status === 'queue'
       ? `SELECT o.*, u.email, u.name FROM orders o JOIN users u ON u.id = o.user_id WHERE o.status IN ('paid','processing') ORDER BY o.created_at DESC LIMIT 500`
+      : status === 'supfail'
+      ? `SELECT o.*, u.email, u.name FROM orders o JOIN users u ON u.id = o.user_id WHERE o.status IN ('paid','processing') AND o.sup_status IN ('error','failed','cancelled','refunded') ORDER BY o.created_at DESC LIMIT 500`
       : `SELECT o.*, u.email, u.name FROM orders o JOIN users u ON u.id = o.user_id WHERE (? = '' OR o.status = ?) ORDER BY o.created_at DESC LIMIT 500`;
-    const rows = (status === 'queue' ? db.prepare(sql).all() : db.prepare(sql).all(status, status))
+    const rows = (status === 'queue' || status === 'supfail' ? db.prepare(sql).all() : db.prepare(sql).all(status, status))
       .filter(o => !q || [o.id, o.account, o.title, o.email || '', o.name || '', o.promo_code || ''].join(' ').toLowerCase().includes(q))
       .slice(0, 200);
-    return { orders: rows.map(o => ({ ...publicOrder(o), ...adminOrderCode(o), userId: o.user_id, userName: o.name, userEmail: o.email, paymentId: o.payment_id, promoCode: o.promo_code || null, discount: o.discount || 0, updatedAt: o.updated_at })) };
+    return { orders: rows.map(o => ({ ...publicOrder(o), ...adminOrderCode(o), ...adminOrderSup(o), userId: o.user_id, userName: o.name, userEmail: o.email, paymentId: o.payment_id, promoCode: o.promo_code || null, discount: o.discount || 0, updatedAt: o.updated_at })) };
   },
 
   'POST /api/admin/orders': ({ user, body }) => {
@@ -1064,6 +1423,98 @@ const routes = {
     }
     logAdmin(user, 'catalog.update', base.id, `${base.name}: ${hidden ? 'скрыта' : 'видна'}${body.packages ? ', обновлены цены/пакеты' : ''}${body.custom ? ', обновлена комиссия/лимиты' : ''}`);
     return { ok: true };
+  },
+
+  // ── Поставщики: каждый товар → поставщик, себестоимость, маржа, остаток, автозакуп ──
+  'GET /api/admin/suppliers': async ({ user, url }) => {
+    requireAdmin(user);
+    await refreshSupplierCache(url.searchParams.get('refresh') === '1');
+    const eff = getEffectiveCatalog({ includeHidden: true });
+    const rate = usdRate(), fee = PAY_FEE_PCT / 100;
+    const rows = [];
+    for (const g of eff.games) {
+      if (g.partner) continue;
+      const items = g.custom
+        ? [{ id: '', title: `Пополнение на ${supCache.steamSample.toLocaleString('ru-RU')} ₽ (пример — сумма любая)`, price: Math.round(supCache.steamSample * (1 + (Number(g.custom.fee) || 0) / 100)), custom: true }]
+        : g.packages;
+      for (const p of items) {
+        const spec = supplierSpec(g.id, p.id);
+        const row = { gameId: g.id, gameName: g.name, icon: g.icon, cat: g.cat, packageId: p.id, title: p.title, price: p.price, hidden: !!(g.hidden || p.hidden), custom: !!p.custom };
+        if (spec) {
+          const info = supplierOfferInfo(spec, p);
+          Object.assign(row, { supplier: spec.supplier, supplierName: supplierName(spec.supplier), kind: spec.kind, ...info, auto: supplierAutoRow(g.id, p.id) });
+          if (info.costUsd != null) {
+            row.costRub = Math.round(info.costUsd * rate);
+            row.profitRub = Math.round(p.price * (1 - fee) - info.costUsd * rate);
+            row.marginPct = Math.round(row.profitRub / p.price * 1000) / 10;
+          }
+        }
+        rows.push(row);
+      }
+    }
+    return {
+      rate, rateSource: Number(getSetting('usd_rate')) > 0 ? 'manual' : supplierRubRate ? 'supplier' : 'fallback', supplierRate: supplierRubRate,
+      payFeePct: PAY_FEE_PCT, maxLossPct: supMaxLossPct(), autoAll: getSetting('sup_auto', '1') === '1',
+      suppliers: Object.entries(SUPPLIERS).filter(([id]) => !id.startsWith('_')).map(([id, s]) => ({
+        id, name: s.name, connected: supplierReady(id), balance: supCache.balance, error: supCache.error, checkedAt: supCache.at ? new Date(supCache.at).toISOString() : null,
+      })),
+      rows,
+    };
+  },
+
+  'POST /api/admin/suppliers/settings': ({ user, body }) => {
+    requireAdmin(user);
+    const changes = [];
+    if (body.usdRate !== undefined) {
+      const v = Number(body.usdRate);
+      if (!(v === 0 || (v >= 10 && v <= 1000))) throw httpError(400, 'Курс — от 10 до 1000 ₽ за $1 (0 — брать курс поставщика).');
+      setSetting('usd_rate', v || null);
+      changes.push(v ? `курс $ = ${v} ₽` : 'курс поставщика');
+    }
+    if (typeof body.autoAll === 'boolean') {
+      setSetting('sup_auto', body.autoAll ? '1' : '0');
+      changes.push(`автозакуп ${body.autoAll ? 'включён' : 'выключен'} для всех`);
+    }
+    if (body.maxLossPct !== undefined) {
+      const v = Number(body.maxLossPct);
+      if (!(v >= 0 && v <= 50)) throw httpError(400, 'Допустимый убыток — от 0 до 50%.');
+      setSetting('sup_max_loss', v);
+      changes.push(`допустимый убыток ${v}%`);
+    }
+    if (changes.length) logAdmin(user, 'suppliers.settings', null, changes.join(', '));
+    return { ok: true };
+  },
+
+  'POST /api/admin/suppliers/auto': ({ user, body }) => {
+    requireAdmin(user);
+    const game = gamesById.get(String(body.gameId || ''));
+    if (!game) throw httpError(404, 'Игра не найдена.');
+    const pid = String(body.packageId || '');
+    if (!supplierSpec(game.id, pid)) throw httpError(400, 'Этот товар не привязан к поставщику.');
+    db.prepare(`INSERT INTO supplier_auto (game_id, package_id, auto) VALUES (?, ?, ?)
+      ON CONFLICT(game_id, package_id) DO UPDATE SET auto = excluded.auto`).run(game.id, pid, body.auto ? 1 : 0);
+    logAdmin(user, 'suppliers.auto', `${game.id}/${pid || '*'}`, body.auto ? 'автозакуп включён' : 'автозакуп выключен');
+    return { ok: true };
+  },
+
+  // Ручной запуск закупки у поставщика (повтор после ошибки, пополнения баланса) или обновление статуса.
+  'POST /api/admin/orders/:id/supplier': async ({ user, params, body }) => {
+    requireAdmin(user);
+    const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(params.id);
+    if (!o) throw httpError(404, 'Заказ не найден.');
+    if (body.action === 'refresh') {
+      if (!o.sup_order_id) throw httpError(400, 'Заказ ещё не создан у поставщика.');
+      try {
+        const r = await bulkepin('GET', `/orders/${encodeURIComponent(o.sup_order_id)}`);
+        await applySupplierOrder(o.id, r.order);
+        return { ok: true, status: r.order.status };
+      } catch (e) { throw httpError(502, `Поставщик: ${e.message}`); }
+    }
+    logAdmin(user, 'order.supplier', o.id, 'закупка у поставщика вручную');
+    const r = await supplierFulfill(o.id, { force: true });
+    if (r.error) throw httpError(400, `Не получилось: ${r.error}`);
+    if (r.skipped) throw httpError(400, r.skipped);
+    return { ok: true, ...r };
   },
 
   'GET /api/admin/promos': ({ user }) => {
@@ -1421,14 +1872,40 @@ const routes = {
     const eff = getEffectiveCatalog({ includeHidden: false });
     const game = eff.games.find(g => g.id === body.gameId);
     if (!game || game.partner) throw httpError(400, 'Такой игры нет в каталоге или она временно скрыта.');
-    const account = String(body.account || '').trim().slice(0, 120);
+    let account = String(body.account || '').trim().slice(0, 120);
     if (account.length < 2) throw httpError(400, `Заполните поле «${game.field.label}».`);
+    if (game.field.format === 'tg') {
+      const u = tgUsername(account);
+      if (!/^[A-Za-z][A-Za-z0-9_]{3,31}$/.test(u)) throw httpError(400, 'Укажите username в Telegram: латиница, цифры и _, например @username.');
+      account = '@' + u;
+    }
+    if (game.field.format === 'steam' && !/^[A-Za-z0-9_]{3,64}$/.test(account)) {
+      throw httpError(400, 'Логин Steam пишется латиницей, цифрами и _. Нужен логин для входа, а не ник в профиле.');
+    }
+    // Доп. поля получателя (сервер, зона): в account — для людей, в account_data — для поставщика.
+    const data = { account };
+    const shown = [account];
+    for (const f of game.extra || []) {
+      const v = String(body.extra?.[f.key] ?? '').trim().slice(0, 60);
+      if (!v) throw httpError(400, `Заполните поле «${f.label}».`);
+      if (f.options) {
+        const opt = f.options.find(([val]) => val === v);
+        if (!opt) throw httpError(400, `Выберите «${f.label}» из списка.`);
+        shown.push(opt[1]);
+      } else {
+        if (f.pattern && !new RegExp(f.pattern).test(v)) throw httpError(400, `Проверьте поле «${f.label}».`);
+        shown.push(`${f.label} ${v}`);
+      }
+      data[f.key] = v;
+    }
+    account = shown.join(' · ').slice(0, 160);
     let title, amount, packageId = null;
     if (game.custom) {
       const sum = Math.round(Number(body.amount));
       if (!(sum >= game.custom.min && sum <= game.custom.max)) throw httpError(400, `Сумма от ${game.custom.min} до ${game.custom.max} ₽.`);
       title = `${game.name}: пополнение на ${sum.toLocaleString('ru-RU')} ₽`;
       amount = Math.round(sum * (1 + (Number(game.custom.fee) || 0) / 100));
+      data.sum = sum;
     } else {
       const pkg = game.packages.find(p => p.id === body.packageId);
       if (!pkg) throw httpError(400, 'Выберите пакет.');
@@ -1447,8 +1924,8 @@ const routes = {
       }
     }
     const id = 'VG-' + crypto.randomBytes(4).toString('hex').toUpperCase();
-    db.prepare('INSERT INTO orders (id, user_id, game_id, package_id, title, account, amount, promo_code, discount) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(id, user.id, game.id, packageId, title, account, amount, promoCode, discount);
+    db.prepare('INSERT INTO orders (id, user_id, game_id, package_id, title, account, amount, promo_code, discount, account_data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(id, user.id, game.id, packageId, title, account, amount, promoCode, discount, JSON.stringify(data));
     return { order: publicOrder(db.prepare('SELECT * FROM orders WHERE id = ?').get(id)) };
   },
 
@@ -1666,11 +2143,17 @@ if (process.argv[2] === 'set-tg-webhook') {
     .then(() => { console.log(`Telegram webhook установлен: ${hookUrl}`); process.exit(0); })
     .catch(e => { console.error(e.message); process.exit(1); });
 } else {
-  server.listen(PORT, process.env.HOST || undefined, () => console.log(`Vaigame: ${PUBLIC_URL} (порт ${PORT}, оплата: ${PAYMENT_MODE}, выдача: ${FULFILLMENT_MODE})`));
+  server.listen(PORT, process.env.HOST || undefined, () => console.log(`Vaigame: ${PUBLIC_URL} (порт ${PORT}, оплата: ${PAYMENT_MODE}, выдача: ${FULFILLMENT_MODE}, автозакуп: ${BULKEPIN_KEY ? 'Bulk Epin' : 'нет ключа'})`));
   // Страховка от потерянных вебхуков: покупатель оплатил и закрыл вкладку, а уведомление не дошло.
   // Раз в 2 минуты сверяем с платёжкой неоплаченные заказы, по которым за последние 3 часа выставлялся счёт.
   refreshPayMethods();
   setInterval(refreshPayMethods, 3600e3).unref();
+  // Автозакуп у поставщика: опрос статусов закупок раз в 10 с, курс поставщика раз в час.
+  if (BULKEPIN_KEY) {
+    refreshSupplierRate();
+    setInterval(refreshSupplierRate, 3600e3).unref();
+    setInterval(() => supplierTick().catch(e => console.error('supplier tick:', e.message)), 10e3).unref();
+  }
   if (PAYMENT_MODE !== 'test') {
     let busy = false;
     setInterval(async () => {
@@ -1828,6 +2311,30 @@ function migrate() {
     if (!cols.has('reply_at')) db.exec('ALTER TABLE reviews ADD COLUMN reply_at TEXT');
     if (!cols.has('reply_by')) db.exec('ALTER TABLE reviews ADD COLUMN reply_by TEXT');
     db.exec('PRAGMA user_version = 8;');
+  }
+  if (version < 9) {
+    // v9: автозакуп у поставщиков. account_data — доп. поля получателя (сервер, зона, сумма Steam).
+    const cols = new Set(db.prepare('PRAGMA table_info(orders)').all().map(c => c.name));
+    for (const [c, t] of [['account_data', 'TEXT'], ['sup_supplier', 'TEXT'], ['sup_status', 'TEXT'], ['sup_order_id', 'TEXT'], ['sup_key', 'TEXT'],
+      ['sup_request', 'TEXT'], ['sup_cost_usd', 'REAL'], ['sup_error', 'TEXT'], ['sup_attempts', 'INTEGER NOT NULL DEFAULT 0'],
+      ['sup_started_at', 'TEXT'], ['sup_updated_at', 'TEXT']]) {
+      if (!cols.has(c)) db.exec(`ALTER TABLE orders ADD COLUMN ${c} ${t}`);
+    }
+    db.exec(`
+      CREATE INDEX IF NOT EXISTS orders_sup_status ON orders(sup_status);
+      CREATE TABLE IF NOT EXISTS settings (
+        key TEXT PRIMARY KEY,
+        value TEXT,
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE TABLE IF NOT EXISTS supplier_auto (
+        game_id TEXT NOT NULL,
+        package_id TEXT NOT NULL DEFAULT '',
+        auto INTEGER NOT NULL,
+        PRIMARY KEY (game_id, package_id)
+      );
+      PRAGMA user_version = 9;
+    `);
   }
 }
 

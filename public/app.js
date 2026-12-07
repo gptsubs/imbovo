@@ -555,6 +555,9 @@
           </div>
           <div class="sum-acc">
             <label class="field"><span>${esc(g.field.label)}</span><input id="gAccount" placeholder="${esc(g.field.placeholder)}" autocomplete="off"${isEmailField ? ` type="email" inputmode="email" value="${esc(user?.email || '')}"` : ''}></label>
+            ${(g.extra || []).map(f => f.options
+              ? `<label class="field x-field"><span>${esc(f.label)}</span><select data-extra="${esc(f.key)}" required><option value="">Выберите</option>${f.options.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('')}</select></label>`
+              : `<label class="field x-field"><span>${esc(f.label)}</span><input data-extra="${esc(f.key)}" placeholder="${esc(f.placeholder || '')}" autocomplete="off"${/\\d/.test(f.pattern || '') ? ' inputmode="numeric"' : ''}></label>${f.hint ? `<p class="note">${esc(f.hint)}</p>` : ''}`).join('')}
             <p class="err" id="gAccErr" hidden></p>
             <p class="note">${isEmailField ? 'Код также появится в «Моих покупках».' : 'Проверьте данные перед оплатой.'} Пароль от аккаунта мы не спрашиваем никогда.</p>
           </div>
@@ -564,7 +567,7 @@
           <p class="err" id="gErr" hidden></p>
           <button class="cta" id="gBuy" type="button" style="width:100%;margin-top:18px">Перейти к оплате <svg class="i"><use href="#i-arrow"/></svg></button>
           ${g.recordWarning ? `<p class="rec-note"><svg class="i"><use href="#i-rec"/></svg><span>Код выдаётся в «Моих покупках». Перед открытием кода обязательно включите запись экрана — без видеозаписи претензии «код уже активирован» не принимаются. После открытия кода возврат невозможен.</span></p>` : ''}
-          <p class="note">Оплата: СБП, карты РФ, криптовалюта. Нажимая кнопку, вы принимаете <a class="legal-link" href="legal.html#offer" target="_blank">оферту</a>.</p>
+          <p class="note">Оплата: ${payMethods ? esc(payMethods.map(m => ({ SBP: 'СБП', CARD: 'карты РФ', CRYPTO: 'криптовалюта' })[m]).filter(Boolean).join(', ')) : 'СБП, карты РФ, криптовалюта'}. Нажимая кнопку, вы принимаете <a class="legal-link" href="legal.html#offer" target="_blank">оферту</a>.</p>
         </aside>
       </div>
       <section class="sec" id="gReviews"></section>`;
@@ -624,25 +627,45 @@
       update();
     };
     const accErr = $('#gAccErr'), accInput = $('#gAccount');
-    const accFail = text => {
+    const extraEls = $$('#view-game [data-extra]');
+    const accFail = (text, el = accInput) => {
       accErr.textContent = text; accErr.hidden = false;
-      accInput.classList.add('invalid');
-      accInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      accInput.focus({ preventScroll: true });
+      el.classList.add('invalid');
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el.focus({ preventScroll: true });
       return null;
     };
-    accInput.addEventListener('input', () => { accErr.hidden = true; accInput.classList.remove('invalid'); });
+    for (const el of [accInput, ...extraEls]) {
+      el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', () => { accErr.hidden = true; el.classList.remove('invalid'); });
+    }
     const submitGame = () => checkout(() => {
       let account = accInput.value.trim();
       // Вошли с почтой (Google, email) — подставляем её, если поле пустое.
       if (!account && isEmailField && user?.email) { account = user.email; accInput.value = account; }
       if (account.length < 2) return accFail(`Заполните поле «${g.field.label}».`);
       if (isEmailField && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(account)) return accFail('Проверьте email — похоже, в нём ошибка.');
+      if (g.field.format === 'tg') {
+        const u = account.replace(/^https?:\/\/(www\.)?(t|telegram)\.me\//i, '').replace(/^@/, '').split(/[/?#\s]/)[0];
+        if (!/^[A-Za-z][A-Za-z0-9_]{3,31}$/.test(u)) return accFail('Укажите username в Telegram: латиница, цифры и _, например @username.');
+        account = '@' + u;
+      }
+      if (g.field.format === 'steam' && !/^[A-Za-z0-9_]{3,64}$/.test(account)) {
+        return accFail('Логин Steam пишется латиницей, цифрами и _. Нужен логин для входа, а не ник в профиле.');
+      }
+      const extra = {};
+      for (const f of g.extra || []) {
+        const el = extraEls.find(x => x.dataset.extra === f.key);
+        const v = el.value.trim();
+        if (!v) return accFail(f.options ? `Выберите «${f.label}».` : `Заполните поле «${f.label}».`, el);
+        if (f.pattern && !new RegExp(f.pattern).test(v)) return accFail(`Проверьте поле «${f.label}».`, el);
+        extra[f.key] = v;
+      }
       return {
         gameId: g.id,
         packageId: pkg && pkg.id,
         amount: custom ? parseInt($('#gAmount').value.replace(/\D/g, ''), 10) : undefined,
         account,
+        extra: g.extra?.length ? extra : undefined,
         promoCode: appliedPromo ? appliedPromo.code : undefined,
       };
     }, $('#gErr'));
@@ -658,7 +681,9 @@
         update();
       });
     }
-    $('#gAccount').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submitGame(); } });
+    for (const el of [accInput, ...extraEls.filter(x => x.tagName === 'INPUT')]) {
+      el.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submitGame(); } });
+    }
     update();
     $('#gBuy').onclick = submitGame;
   }

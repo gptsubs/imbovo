@@ -260,6 +260,16 @@ body.collapsed .side-head{flex-direction:column;gap:8px;padding:4px 0 12px}
 .dark .field>span{color:var(--panel-muted)}
 .dark .field input{border-color:var(--panel-line);background:#18181b;color:#fff}
 .dark .field input:focus{border-color:var(--lime-hi)}
+.field input.invalid:focus,.dark .field input.invalid:focus{border-color:var(--danger)}
+.field select{width:100%;height:54px;border-radius:14px;border:1px solid var(--line);background-color:var(--surface);color:var(--ink);font:inherit;font-weight:600;font-size:16px;padding:0 44px 0 16px;outline:0;transition:border-color .2s;appearance:none;-webkit-appearance:none;cursor:pointer;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2371717a' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 16px center;background-size:18px}
+.field select:focus{border-color:var(--ink)}
+.field select:invalid{color:var(--muted)}
+.field select option{color:var(--ink);background:var(--surface)}
+.dark .field select{border-color:var(--panel-line);background-color:#18181b;color:#fff}
+.dark .field select:invalid{color:var(--panel-muted)}
+.dark .field select:focus{border-color:var(--lime-hi)}
+.dark .field select option{color:#fff;background:#18181b}
+.field select.invalid,.dark .field select.invalid{border-color:var(--danger)}
 .quick{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
 .quick button{background:var(--panel-2);border:1px solid var(--panel-line);padding:8px 12px;border-radius:10px;font-size:14px;font-weight:600;color:#ddd}
 .quick button:hover{border-color:var(--lime-hi);color:var(--lime-hi)}
@@ -363,6 +373,7 @@ body.collapsed .side-head{flex-direction:column;gap:8px;padding:4px 0 12px}
 .promo-row{display:flex;gap:8px;margin-top:14px}
 .sum-acc{margin-top:16px}
 .sum-acc .field{margin:0}
+.sum-acc .field.x-field{margin-top:12px}
 .sum-acc .note{margin-top:8px;font-size:12.5px}
 .sum-acc .err{margin-top:8px}
 .promo-row input{flex:1;min-width:0;height:42px;border-radius:12px;border:1px solid var(--panel-line);background:#18181b;color:#fff;padding:0 12px;font-size:14px;text-transform:uppercase;outline:0}

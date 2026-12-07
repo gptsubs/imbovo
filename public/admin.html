@@ -9,9 +9,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Unbounded:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=1796661928">
-<link rel="stylesheet" href="admin.css?v=1796661928">
-<script src="theme.js?v=1796661928"></script>
+<link rel="stylesheet" href="styles.css?v=1796667088">
+<link rel="stylesheet" href="admin.css?v=1796667088">
+<script src="theme.js?v=1796667088"></script>
 </head>
 <body class="adm">
 <header class="adm-top">
@@ -33,6 +33,7 @@
     <div class="adm-tabs" role="tablist">
       <button type="button" class="on" data-tab="orders">Заказы <span class="tab-cnt" id="queueCnt" hidden>0</span></button>
       <button type="button" data-tab="catalog">Товары и цены</button>
+      <button type="button" data-tab="suppliers">Поставщики</button>
       <button type="button" data-tab="requests">Запросы игр <span class="tab-cnt" id="reqCnt" hidden>0</span></button>
       <button type="button" data-tab="reviews">Отзывы <span class="tab-cnt" id="rvCnt" hidden>0</span></button>
       <button type="button" data-tab="users">Пользователи</button>
@@ -44,6 +45,7 @@
       <select id="statusFilter" aria-label="Статус">
         <option value="">Все статусы</option>
         <option value="queue">⏳ Ждут выдачи</option>
+        <option value="supfail">⚠️ Автозакуп не прошёл</option>
       </select>
       <select id="userFilter" aria-label="Фильтр пользователей" hidden>
         <option value="">Все пользователи</option>
@@ -55,6 +57,14 @@
         <option value="unreplied">💬 Без ответа</option>
         <option value="replied">✓ С ответом</option>
         <option value="hidden">Скрытые</option>
+      </select>
+      <select id="supFilter" aria-label="Фильтр товаров" hidden>
+        <option value="">Все товары</option>
+        <option value="sup">Через поставщика</option>
+        <option value="manual">Вручную</option>
+        <option value="loss">В минус</option>
+        <option value="stock">Нет в наличии</option>
+        <option value="off">Автозакуп выключен</option>
       </select>
       <input id="search" type="search" placeholder="Поиск: номер, аккаунт, email, ник" aria-label="Поиск">
     </div>
@@ -123,7 +133,7 @@
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-<script src="api.js?v=1796661928"></script>
-<script src="admin.js?v=1796661928"></script>
+<script src="api.js?v=1796667088"></script>
+<script src="admin.js?v=1796667088"></script>
 </body>
 </html>

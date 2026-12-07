@@ -118,8 +118,15 @@ window.API = (function () {
         if (!me) fail('Войдите в аккаунт.');
         const cat = await getCatalog();
         const g = cat.games.find(x => x.id === body.gameId) || fail('Такой игры нет в каталоге.');
-        const account = String(body.account || '').trim();
+        let account = String(body.account || '').trim();
         if (account.length < 2) fail(`Заполните поле «${g.field.label}».`);
+        const shown = [account];
+        for (const f of g.extra || []) {
+          const v = String(body.extra?.[f.key] ?? '').trim();
+          if (!v) fail(`Заполните поле «${f.label}».`);
+          shown.push(f.options ? (f.options.find(([k]) => k === v) || fail(`Выберите «${f.label}» из списка.`))[1] : `${f.label} ${v}`);
+        }
+        account = shown.join(' · ');
         let title, amount;
         if (g.custom) {
           const sum = Math.round(Number(body.amount));
@@ -296,6 +303,10 @@ window.API = (function () {
       gameRequests: q => call('GET', `admin/game-requests?${new URLSearchParams({ q: q || '' })}`),
       deleteGameRequest: b => call('POST', 'admin/game-requests/delete', b),
       logs: () => call('GET', 'admin/log'),
+      suppliers: refresh => call('GET', `admin/suppliers${refresh ? '?refresh=1' : ''}`),
+      supplierSettings: b => call('POST', 'admin/suppliers/settings', b),
+      supplierAuto: b => call('POST', 'admin/suppliers/auto', b),
+      orderSupplier: (id, action) => call('POST', `admin/orders/${encodeURIComponent(id)}/supplier`, { action }),
     },
   };
 })();

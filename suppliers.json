@@ -1,0 +1,678 @@
+{
+ "_comment": "Сопоставление товаров Vaigame с товарами поставщиков. Только для сервера — не класть в public/.",
+ "bulkepin": {
+  "name": "Bulk Epin",
+  "games": {
+   "steam": {
+    "kind": "steam-topup",
+    "currency": "RUB",
+    "fields": {
+     "steamLogin": "account"
+    }
+   },
+   "roblox": {
+    "kind": "giftcards",
+    "category_id": "roblox_global",
+    "packages": {
+     "r500": {
+      "card_id": "500_robux"
+     },
+     "gc10_us": {
+      "category_id": "roblox_us",
+      "card_id": "10_usd"
+     },
+     "r1000": {
+      "card_id": "1000_robux"
+     },
+     "r2000": {
+      "card_id": "2000_robux"
+     },
+     "r4500": {
+      "card_id": "4500_robux"
+     },
+     "r10000": {
+      "card_id": "10000_robux"
+     }
+    }
+   },
+   "pubg": {
+    "kind": "topups",
+    "category_id": "pubg_mobile_auto",
+    "fields": {
+     "player_id": "account"
+    },
+    "packages": {
+     "u60": {
+      "offer_id": "60_uc"
+     },
+     "u325": {
+      "offer_id": "325_uc"
+     },
+     "u660": {
+      "offer_id": "660_uc"
+     },
+     "u1800": {
+      "offer_id": "1800_uc"
+     },
+     "u3850": {
+      "offer_id": "3850_uc"
+     },
+     "u8100": {
+      "offer_id": "8100_uc"
+     }
+    }
+   },
+   "genshin": {
+    "kind": "topups",
+    "category_id": "genshin_impact_global",
+    "fields": {
+     "player_id": "account",
+     "server": "server"
+    },
+    "packages": {
+     "welkin": {
+      "offer_id": "blessing_of_the_welkin_moon"
+     },
+     "c60": {
+      "offer_id": "60_genesis_crystals"
+     },
+     "c330": {
+      "offer_id": "300_30_genesis_crystals"
+     },
+     "c1090": {
+      "offer_id": "980_110_genesis_crystals"
+     },
+     "c2240": {
+      "offer_id": "1980_260_genesis_crystals"
+     },
+     "c3880": {
+      "offer_id": "3280_600_genesis_crystals"
+     },
+     "c8080": {
+      "offer_id": "6480_1600_genesis_crystals"
+     }
+    }
+   },
+   "hsr": {
+    "kind": "topups",
+    "category_id": "honkai_star_rail_global",
+    "fields": {
+     "player_id": "account",
+     "server": "server"
+    },
+    "packages": {
+     "pass": {
+      "offer_id": "express_supply_pass"
+     },
+     "o60": {
+      "offer_id": "60_oneiric_shard"
+     },
+     "o330": {
+      "offer_id": "300_30_oneiric_shard"
+     },
+     "o1090": {
+      "offer_id": "980_110_oneiric_shard"
+     },
+     "o2240": {
+      "offer_id": "1980_260_oneiric_shard"
+     },
+     "o3880": {
+      "offer_id": "3280_600_oneiric_shard"
+     }
+    }
+   },
+   "zzz": {
+    "kind": "topups",
+    "category_id": "zenless_zone_zero_global",
+    "fields": {
+     "player_id": "account",
+     "server": "server"
+    },
+    "packages": {
+     "interknot": {
+      "offer_id": "inter_knot_membership"
+     },
+     "m60": {
+      "offer_id": "60_monochromes"
+     },
+     "m330": {
+      "offer_id": "300_30_monochromes"
+     },
+     "m1090": {
+      "offer_id": "980_110_monochromes"
+     },
+     "m2240": {
+      "offer_id": "1980_260_monochromes"
+     },
+     "m3880": {
+      "offer_id": "3280_600_monochromes"
+     }
+    }
+   },
+   "wuthering-waves": {
+    "kind": "topups",
+    "category_id": "wuthering_waves",
+    "fields": {
+     "player_id": "account",
+     "server": "server"
+    },
+    "packages": {
+     "sub": {
+      "offer_id": "lunite_subscription"
+     },
+     "l60": {
+      "offer_id": "60_lunite"
+     },
+     "l330": {
+      "offer_id": "330_lunite"
+     },
+     "l1090": {
+      "offer_id": "1090_lunite"
+     },
+     "l2240": {
+      "offer_id": "2240_lunite"
+     }
+    }
+   },
+   "mlbb": {
+    "kind": "topups",
+    "category_id": "mobile_legends_ru",
+    "fields": {
+     "player_id": "account",
+     "server_id": "zone"
+    },
+    "packages": {
+     "wpass_ru": {
+      "offer_id": "weekly_pass"
+     },
+     "d165_ru": {
+      "offer_id": "165_diamonds"
+     },
+     "d275_ru": {
+      "offer_id": "275_diamonds"
+     },
+     "d565_ru": {
+      "offer_id": "565_diamonds"
+     },
+     "d1155_ru": {
+      "offer_id": "1155_diamonds"
+     },
+     "wpass_gl": {
+      "category_id": "mobile_legends_global",
+      "offer_id": "weekly_pass"
+     },
+     "d257_gl": {
+      "category_id": "mobile_legends_global",
+      "offer_id": "234_23_diamonds"
+     }
+    }
+   },
+   "free-fire": {
+    "kind": "topups",
+    "category_id": "free_fire_cis",
+    "fields": {
+     "player_id": "account"
+    },
+    "packages": {
+     "d110_cis": {
+      "offer_id": "110_diamonds"
+     },
+     "d341_cis": {
+      "offer_id": "341_diamonds"
+     },
+     "d572_cis": {
+      "offer_id": "572_diamonds"
+     },
+     "d1166_cis": {
+      "offer_id": "1166_diamonds"
+     },
+     "d520_gl": {
+      "category_id": "free_fire_eu",
+      "offer_id": "520_diamonds"
+     }
+    }
+   },
+   "valorant": {
+    "kind": "giftcards",
+    "category_id": "valorant_ru",
+    "packages": {
+     "vp475_ru": {
+      "card_id": "475_vp"
+     },
+     "vp1000_ru": {
+      "card_id": "1000_vp"
+     },
+     "vp2050_ru": {
+      "card_id": "2050_vp"
+     },
+     "vp3650_ru": {
+      "card_id": "3650_vp"
+     },
+     "vp1000_eu": {
+      "category_id": "valorant_eu",
+      "card_id": "1000_vp"
+     },
+     "vp500_tr": {
+      "category_id": "riot_access_code_tr",
+      "card_id": "500_try"
+     },
+     "vp10_us": {
+      "category_id": "riot_access_code_us",
+      "card_id": "10_usd"
+     }
+    }
+   },
+   "minecraft": {
+    "kind": "giftcards",
+    "category_id": "minecraft_minecoins",
+    "packages": {
+     "java_pc": {
+      "category_id": "minecraft_java_bedrock_global",
+      "card_id": "java_bedrock_pc"
+     },
+     "m330": {
+      "card_id": "330_minecoins"
+     },
+     "m1720": {
+      "card_id": "1720_minecoins"
+     },
+     "m3500": {
+      "card_id": "3500_minecoins"
+     }
+    }
+   },
+   "telegram-stars": {
+    "kind": "telegram-stars",
+    "fields": {
+     "telegram_username": "account"
+    },
+    "packages": {
+     "st50": {
+      "quantity": 50
+     },
+     "st100": {
+      "quantity": 100
+     },
+     "st250": {
+      "quantity": 250
+     },
+     "st500": {
+      "quantity": 500
+     },
+     "st1000": {
+      "quantity": 1000
+     }
+    }
+   },
+   "telegram-premium": {
+    "kind": "telegram-premium",
+    "fields": {
+     "telegram_username": "account"
+    },
+    "packages": {
+     "m3": {
+      "months": 3
+     },
+     "m6": {
+      "months": 6
+     },
+     "m12": {
+      "months": 12
+     }
+    }
+   },
+   "delta-force": {
+    "kind": "topups",
+    "category_id": "delta_force",
+    "fields": {
+     "player_id": "account"
+    },
+    "packages": {
+     "c60": {
+      "offer_id": "60_delta_coins"
+     },
+     "c320": {
+      "offer_id": "320_delta_coins"
+     },
+     "c460": {
+      "offer_id": "460_delta_coins"
+     },
+     "c750": {
+      "offer_id": "750_delta_coins"
+     },
+     "c1480": {
+      "offer_id": "1480_delta_coins"
+     }
+    }
+   },
+   "where-winds-meet": {
+    "kind": "topups",
+    "category_id": "where_winds_meet",
+    "fields": {
+     "character_id": "account"
+    },
+    "packages": {
+     "n60": {
+      "offer_id": "60_echo_beads"
+     },
+     "n180": {
+      "offer_id": "180_echo_beads"
+     },
+     "n300": {
+      "offer_id": "300_echo_beads"
+     },
+     "mpass": {
+      "offer_id": "monthly_pass"
+     },
+     "n600": {
+      "offer_id": "600_echo_beads"
+     },
+     "n900": {
+      "offer_id": "900_echo_beads"
+     }
+    }
+   },
+   "blood-strike": {
+    "kind": "topups",
+    "category_id": "blood_strike",
+    "fields": {
+     "player_id": "account"
+    },
+    "packages": {
+     "g105": {
+      "offer_id": "105_bc"
+     },
+     "g320": {
+      "offer_id": "320_bc"
+     },
+     "g540": {
+      "offer_id": "540_bc"
+     },
+     "g1100": {
+      "offer_id": "1100_bc"
+     },
+     "g2260": {
+      "offer_id": "2260_bc"
+     }
+    }
+   },
+   "honor-of-kings": {
+    "kind": "topups",
+    "category_id": "honor_of_kings",
+    "fields": {
+     "player_id": "account"
+    },
+    "packages": {
+     "weekly": {
+      "offer_id": "weekly_card"
+     },
+     "t80": {
+      "offer_id": "80_tokens"
+     },
+     "t240": {
+      "offer_id": "240_tokens"
+     },
+     "t400": {
+      "offer_id": "400_tokens"
+     },
+     "t560": {
+      "offer_id": "560_tokens"
+     },
+     "t830": {
+      "offer_id": "830_tokens"
+     },
+     "t1245": {
+      "offer_id": "1245_tokens"
+     },
+     "t2508": {
+      "offer_id": "2508_tokens"
+     }
+    }
+   },
+   "arena-breakout": {
+    "kind": "topups",
+    "category_id": "arena_breakout",
+    "fields": {
+     "player_id": "account"
+    },
+    "packages": {
+     "b66": {
+      "offer_id": "66_bonds"
+     },
+     "b335": {
+      "offer_id": "335_bonds"
+     },
+     "b675": {
+      "offer_id": "675_bonds"
+     },
+     "b1690": {
+      "offer_id": "1690_bonds"
+     },
+     "b3400": {
+      "offer_id": "3400_bonds"
+     },
+     "b6820": {
+      "offer_id": "6820_bonds"
+     }
+    }
+   },
+   "arena-breakout-infinite": {
+    "kind": "topups",
+    "category_id": "arena_breakout_infinite",
+    "fields": {
+     "player_id": "account"
+    },
+    "packages": {
+     "b100": {
+      "offer_id": "100_bonds"
+     },
+     "b500": {
+      "offer_id": "500_bonds"
+     },
+     "b1000": {
+      "offer_id": "1000_bonds"
+     },
+     "b2500": {
+      "offer_id": "2500_bonds"
+     },
+     "b5000": {
+      "offer_id": "5000_bonds"
+     }
+    }
+   },
+   "marvel-rivals": {
+    "kind": "topups",
+    "category_id": "marvel_rivals",
+    "fields": {
+     "player_id": "account"
+    },
+    "packages": {
+     "l100": {
+      "offer_id": "100_lattices"
+     },
+     "l500": {
+      "offer_id": "500_lattices"
+     },
+     "l1000": {
+      "offer_id": "1000_lattices"
+     },
+     "l2180": {
+      "offer_id": "2180_lattices"
+     },
+     "l5680": {
+      "offer_id": "5680_lattices"
+     },
+     "l11680": {
+      "offer_id": "11680_lattices"
+     }
+    }
+   },
+   "whiteout-survival": {
+    "kind": "topups",
+    "category_id": "whiteout_survival",
+    "fields": {
+     "player_id": "account"
+    },
+    "packages": {
+     "fs99": {
+      "offer_id": "99_frost_stars"
+     },
+     "fs299": {
+      "offer_id": "299_frost_stars"
+     },
+     "fs499": {
+      "offer_id": "499_frost_stars"
+     },
+     "fs999": {
+      "offer_id": "999_frost_stars"
+     },
+     "fs1999": {
+      "offer_id": "1999_frost_stars"
+     },
+     "fs4999": {
+      "offer_id": "4999_frost_stars"
+     }
+    }
+   },
+   "stumble-guys": {
+    "kind": "topups",
+    "category_id": "stumble_guys",
+    "fields": {
+     "user_id": "account"
+    },
+    "packages": {
+     "g250": {
+      "offer_id": "250_gems"
+     },
+     "g800": {
+      "offer_id": "800_gems"
+     },
+     "g1600": {
+      "offer_id": "1600_gems_75_tokens"
+     },
+     "g5000": {
+      "offer_id": "5000_gems_275_tokens"
+     }
+    }
+   },
+   "playstation": {
+    "kind": "giftcards",
+    "category_id": "playstation_tr",
+    "packages": {
+     "tr250": {
+      "card_id": "250_try"
+     },
+     "tr500": {
+      "card_id": "500_try"
+     },
+     "tr750": {
+      "card_id": "750_try"
+     },
+     "tr1000": {
+      "card_id": "1000_try"
+     },
+     "tr1500": {
+      "card_id": "1500_try"
+     },
+     "tr2000": {
+      "card_id": "2000_try"
+     },
+     "us10": {
+      "category_id": "playstation_us",
+      "card_id": "10_usd"
+     },
+     "us25": {
+      "category_id": "playstation_us",
+      "card_id": "25_usd"
+     },
+     "us50": {
+      "category_id": "playstation_us",
+      "card_id": "50_usd"
+     },
+     "us100": {
+      "category_id": "playstation_us",
+      "card_id": "100_usd"
+     }
+    }
+   },
+   "xbox-game-pass": {
+    "kind": "giftcards",
+    "category_id": "xbox_game_pass_us",
+    "packages": {
+     "ess1": {
+      "card_id": "essential_1month"
+     },
+     "ess3": {
+      "card_id": "essential_3month"
+     },
+     "prem1": {
+      "card_id": "premium_1month"
+     },
+     "prem3": {
+      "card_id": "premium_3month"
+     },
+     "ult3": {
+      "card_id": "ultimate_3month"
+     }
+    }
+   },
+   "app-store": {
+    "kind": "giftcards",
+    "category_id": "app_store_itunes_tr",
+    "packages": {
+     "tr100": {
+      "card_id": "100_try"
+     },
+     "tr200": {
+      "card_id": "200_try"
+     },
+     "tr400": {
+      "card_id": "400_try"
+     },
+     "tr750": {
+      "card_id": "750_try"
+     },
+     "tr1000": {
+      "card_id": "1000_try"
+     },
+     "tr1500": {
+      "card_id": "1500_try"
+     }
+    }
+   },
+   "google-play": {
+    "kind": "giftcards",
+    "category_id": "google_play_us",
+    "packages": {
+     "us5": {
+      "card_id": "5_usd"
+     },
+     "us10": {
+      "card_id": "10_usd"
+     },
+     "us15": {
+      "card_id": "15_usd"
+     },
+     "us25": {
+      "card_id": "25_usd"
+     },
+     "us50": {
+      "card_id": "50_usd"
+     }
+    }
+   },
+   "discord-nitro": {
+    "kind": "giftcards",
+    "category_id": "discord_global",
+    "packages": {
+     "basic1": {
+      "card_id": "discord_basic_1_month_subscription"
+     },
+     "nitro1": {
+      "card_id": "discord_nitro_1_month_subscription"
+     }
+    }
+   }
+  }
+ }
+}
