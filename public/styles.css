@@ -410,6 +410,7 @@ body.collapsed .side-head{flex-direction:column;gap:8px;padding:4px 0 12px}
 .dialog .cta{width:100%;margin-top:20px}
 .pay-sum{font:800 40px var(--display);letter-spacing:-.04em;margin-top:16px;font-variant-numeric:tabular-nums}
 .pay-box{border:1px dashed var(--line);border-radius:18px;padding:16px;margin-top:16px;font-size:14px;color:var(--ink-2);line-height:1.5}
+.pay-via{margin-top:12px;font-size:13px;line-height:1.45;color:var(--muted)}
 .big-ok{width:64px;height:64px;border-radius:50%;background:var(--lime);color:var(--lime-ink);display:grid;place-items:center;margin-bottom:16px}
 .big-ok svg.i{width:30px;height:30px;stroke-width:2.6}
 .spinner{width:22px;height:22px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--lime-2);animation:spin .8s linear infinite;display:inline-block;vertical-align:middle;margin-right:8px}

@@ -237,7 +237,10 @@ const setStatus = (id, status, paymentId) => db.prepare(
 
 // После оплаты: в тестовом режиме имитируем выдачу; в боевом (manual) — оставляем на ручную выдачу и шлём алерт админу в ТГ.
 function onOrderPaid(orderId, paymentId) {
-  setStatus(orderId, 'paid', paymentId);
+  // Атомарно и один раз: вебхук и фоновая сверка могут прийти одновременно.
+  const r = db.prepare(`UPDATE orders SET status = 'paid', payment_id = COALESCE(?, payment_id), updated_at = datetime('now') WHERE id = ? AND status = 'pending'`)
+    .run(paymentId ?? null, orderId);
+  if (!r.changes) return;
   const o = db.prepare('SELECT o.*, u.name user_name, u.email user_email FROM orders o JOIN users u ON u.id = o.user_id WHERE o.id = ?').get(orderId);
   if (o) {
     notifyAdminOrder(o).catch(e => console.error('tg admin notify:', e.message));
@@ -290,11 +293,22 @@ function verifyCispaySignature(rawBody, signature) {
   return expected.length === got.length && crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(got));
 }
 
+// Какие способы оплаты сейчас включены у магазина в cisPay — чтобы сайт не обещал того, чего нет.
+let payMethods = null;
+async function refreshPayMethods() {
+  if (PAYMENT_MODE !== 'cispay') return;
+  try {
+    const c = await cispay('GET', '/store/capabilities');
+    payMethods = (c.payment_methods || []).filter(m => m.is_active).map(m => m.payment_method);
+    if (!c.is_active) console.error('cisPay: магазин неактивен — платежи будут отклоняться');
+  } catch (e) { console.error('cisPay capabilities:', e.message); }
+}
+
 async function syncOrderWithGateway(o) {
   if (!o || o.status !== 'pending' || !o.payment_id) return o;
   if (PAYMENT_MODE === 'cispay') {
     const p = await cispay('GET', `/payments/status?id=${encodeURIComponent(o.payment_id)}`);
-    if (p.status === 'PAID' && Number(p.amount) === o.amount * 100 && (CISPAY_ALLOW_SANDBOX || !p.is_sandbox)) {
+    if (p.status === 'PAID' && Number(p.amount) === Math.round(o.amount * 100) && (CISPAY_ALLOW_SANDBOX || !p.is_sandbox)) {
       onOrderPaid(o.id, p.id);
     } else if (p.status === 'REFUNDED') {
       setStatus(o.id, 'refunded');
@@ -416,6 +430,12 @@ function formatAdminOrderCard(o) {
     `<blockquote>Товар: <b>${escHtml(o.title)}</b>\nКуда: <code>${escHtml(o.account)}</code>\nСумма: <b>${Number(o.amount).toLocaleString('ru-RU')} ₽</b>\nКлиент: ${escHtml(o.user_name || '—')}${o.user_email ? ` (${escHtml(o.user_email)})` : ''}</blockquote>`,
     `${tgEmoji('site')} Админка: ${PUBLIC_URL}/admin.html`,
   ].join('\n');
+}
+
+// Срочное сообщение админам: в журнал сервера и в чат поддержки Telegram, если он задан.
+function alertAdmin(text) {
+  console.error('[ALERT]', text);
+  if (TG_TOKEN && TG_SUPPORT_CHAT) tgCall('sendMessage', { chat_id: TG_SUPPORT_CHAT, text: `⚠️ ${text}` }).catch(e => console.error('tg alert:', e.message));
 }
 
 async function notifyAdminOrder(o) {
@@ -752,7 +772,7 @@ function reviewFilter(url) {
 const ORDER_STATUSES = ['pending', 'paid', 'processing', 'done', 'canceled', 'refunded'];
 const routes = {
   'GET /api/health': () => ({ ok: true, paymentMode: PAYMENT_MODE }),
-  'GET /api/config': () => ({ paymentMode: PAYMENT_MODE, fulfillmentMode: FULFILLMENT_MODE, supportBot: TG_TOKEN ? TG_BOT_USERNAME : null }),
+  'GET /api/config': () => ({ paymentMode: PAYMENT_MODE, fulfillmentMode: FULFILLMENT_MODE, supportBot: TG_TOKEN ? TG_BOT_USERNAME : null, payMethods }),
   'GET /api/catalog': () => getEffectiveCatalog({ includeHidden: false }),
   'POST /api/promo/check': ({ body }) => {
     const amount = Math.round(Number(body.amount || 0));
@@ -1495,10 +1515,21 @@ const routes = {
     const orderId = body?.payload || String(body?.order_id || '').replace(/-[a-z0-9]+$/i, '');
     const o = (body?.id && db.prepare('SELECT * FROM orders WHERE payment_id = ?').get(body.id))
       || (orderId && db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId));
-    if (!o) return { ok: true };
-    if (body.status === 'PAID' && o.status === 'pending' && Number(body.amount) === Math.round(o.amount * 100)) {
-      onOrderPaid(o.id, body.id);
-    } else if (body.status === 'REFUNDED' && o.status !== 'refunded') {
+    if (!o) {
+      if (body.status === 'PAID') alertAdmin(`cisPay: оплата ${body.id} (order_id ${body.order_id}, ${Number(body.amount) / 100} ₽) не нашла заказ на сайте. Проверьте вручную.`);
+      return { ok: true };
+    }
+    const amountOk = Number(body.amount) === Math.round(o.amount * 100);
+    if (body.status === 'PAID') {
+      if (o.status === 'pending' && amountOk) onOrderPaid(o.id, body.id);
+      // Повтор того же уведомления по уже оплаченному заказу — штатно, пропускаем.
+      else if (!(body.id === o.payment_id && ['paid', 'processing', 'done'].includes(o.status))) {
+        // Деньги пришли, но заказ не засчитан: вторая оплата (старая вкладка), заказ уже отменён или не та сумма.
+        alertAdmin(`cisPay: по заказу ${o.id} (статус «${o.status}») пришла оплата ${body.id} на ${Number(body.amount) / 100} ₽` +
+          (amountOk ? '' : `, а сумма заказа ${o.amount} ₽`) + '. Заказ не изменён — проверьте и при необходимости сделайте возврат в кабинете cisPay.');
+      }
+    } else if (body.status === 'REFUNDED' && body.id === o.payment_id && o.status !== 'refunded') {
+      // Только возврат того платежа, которым заказ оплачен. Возврат лишней второй оплаты статус заказа не трогает.
       setStatus(o.id, 'refunded', body.id);
       notifyCustomerOrderStatus(o, 'refunded').catch(() => {});
     }
@@ -1632,6 +1663,21 @@ if (process.argv[2] === 'set-tg-webhook') {
     .catch(e => { console.error(e.message); process.exit(1); });
 } else {
   server.listen(PORT, process.env.HOST || undefined, () => console.log(`Vaigame: ${PUBLIC_URL} (порт ${PORT}, оплата: ${PAYMENT_MODE}, выдача: ${FULFILLMENT_MODE})`));
+  // Страховка от потерянных вебхуков: покупатель оплатил и закрыл вкладку, а уведомление не дошло.
+  // Раз в 2 минуты сверяем с платёжкой неоплаченные заказы, по которым за последние 3 часа выставлялся счёт.
+  refreshPayMethods();
+  setInterval(refreshPayMethods, 3600e3).unref();
+  if (PAYMENT_MODE !== 'test') {
+    let busy = false;
+    setInterval(async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const rows = db.prepare(`SELECT * FROM orders WHERE status = 'pending' AND payment_id IS NOT NULL AND updated_at >= datetime('now', '-3 hours')`).all();
+        for (const o of rows) await syncOrderWithGateway(o).catch(e => console.error('reconcile', o.id, e.message));
+      } finally { busy = false; }
+    }, 120e3).unref();
+  }
 }
 
 // Миграции базы. Версия хранится в PRAGMA user_version.

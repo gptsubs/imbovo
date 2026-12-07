@@ -52,10 +52,21 @@
   const supportUrl = start => `https://t.me/${supportBot}?start=${encodeURIComponent(start || 'support')}`;
 
   if (await API.isDemo()) $('#demoBar').hidden = false;
+  // Способы оплаты, которые сейчас реально включены в платёжке (сервер берёт их из cisPay).
+  let payMethods = null;
+  const PAY_BADGES = { SBP: ['СБП'], CARD: ['Мир', 'Visa', 'Mastercard'], CRYPTO: ['USDT'] };
+  const PAY_TEXT = { SBP: 'СБП — по QR-коду или кнопкой в приложении любого российского банка', CARD: 'карты «Мир», Visa и Mastercard российских банков', CRYPTO: 'криптовалюта USDT' };
+  const payList = ms => ms.map(m => PAY_TEXT[m]).filter(Boolean);
   API.config().then(c => {
     if (c && c.supportBot) {
       supportBot = c.supportBot;
       $$('[data-support-link]').forEach(a => (a.href = supportUrl('support')));
+    }
+    if (c && Array.isArray(c.payMethods) && c.payMethods.some(m => PAY_TEXT[m])) {
+      payMethods = c.payMethods.filter(m => PAY_TEXT[m]);
+      $('#pays').innerHTML = payMethods.flatMap(m => PAY_BADGES[m]).map(t => `<span>${t}</span>`).join('');
+      const t = payList(payMethods).join('; ');
+      $('#faqPay').textContent = t.charAt(0).toUpperCase() + t.slice(1) + '.';
     }
   }).catch(() => {});
 
@@ -424,7 +435,10 @@
       <h2>Оплата заказа</h2>
       <p class="sub-t">${esc(order.title)}<br>Получатель: <b>${esc(order.account)}</b></p>
       <div class="pay-sum">${rub(order.amount)}</div>
-      <div class="pay-box">Заказ <b>${esc(order.id)}</b>. ${g?.recordWarning ? 'После оплаты код появится в разделе «Мои покупки».' : 'После оплаты донат придёт на аккаунт автоматически, статус будет в разделе «Мои покупки».'}</div>
+      <div class="pay-box">Заказ <b>${esc(order.id)}</b>. ${g?.recordWarning ? 'После оплаты код появится в разделе «Мои покупки».' : 'После оплаты заказ сразу уйдёт в выдачу, статус будет в разделе «Мои покупки».'}</div>
+      ${payMethods ? `<p class="pay-via">${payMethods.length === 1 && payMethods[0] === 'SBP'
+        ? 'Оплата через СБП: откроется защищённая страница платёжного сервиса cisPay с QR-кодом. Отсканируйте его камерой телефона или выберите свой банк, если платите с телефона.'
+        : `Откроется защищённая страница платёжного сервиса cisPay, там выберете способ: ${esc(payList(payMethods).map(s => s.split(' — ')[0]).join(', '))}.`}</p>` : ''}
       ${g?.recordWarning ? `<p class="rec-note"><svg class="i"><use href="#i-rec"/></svg><span>Код выдаётся в «Моих покупках». Перед открытием кода обязательно включите запись экрана — без видеозаписи претензии «код уже активирован» не принимаются. После открытия кода возврат невозможен.</span></p>` : ''}
       <p class="err" id="payErr" hidden></p>
       <button class="cta" id="payBtn" type="button">Оплатить ${rub(order.amount)} <svg class="i"><use href="#i-bolt"/></svg></button>`;
