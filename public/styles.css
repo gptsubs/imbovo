@@ -402,6 +402,36 @@ body.collapsed .side-head{flex-direction:column;gap:8px;padding:4px 0 12px}
 .st.processing,.st.paid{background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)}
 .st.canceled,.st.refunded{background:color-mix(in srgb,var(--danger) 16%,transparent);color:var(--danger)}
 .order .act{grid-column:2/-1;display:flex;gap:8px;flex-wrap:wrap}
+/* Ход заказа в «Моих покупках»: обработка платежа → выдача → готово */
+.st{display:inline-flex;align-items:center;gap:7px}
+.st .spinner{width:12px;height:12px;border-width:2px;margin:0;border-color:currentColor;border-top-color:transparent}
+.st.paying{background:color-mix(in srgb,var(--lime-2) 14%,transparent);color:var(--lime-2)}
+.order .track{grid-column:2/-1;padding:12px 14px;border-radius:14px;background:var(--chip)}
+.track ol{list-style:none;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
+.track li{display:flex;align-items:center;gap:7px;font-size:13.5px;font-weight:600;color:var(--muted)}
+.track li+li::before{content:"";width:18px;height:2px;border-radius:2px;background:var(--line)}
+.track li.ok{color:var(--ok)}
+.track li.now{color:var(--ink)}
+.track li i{font-style:normal;width:18px;height:18px;border-radius:50%;border:1.5px solid var(--line);display:grid;place-items:center;font-size:10.5px}
+.track li svg.i{width:17px;height:17px;stroke-width:2.4}
+.track li .spinner{width:16px;height:16px;border-width:2px;margin:0}
+.tr-note{margin-top:8px;font-size:13px;line-height:1.5;color:var(--ink-2)}
+/* Регион Steam и способ оплаты на странице игры */
+.regions{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.reg{border:1.5px solid var(--line);border-radius:16px;padding:12px 14px;text-align:left;background:var(--surface);display:flex;flex-direction:column;gap:2px;transition:border-color .15s}
+.reg:hover{border-color:var(--ink-2)}
+.reg.on{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.reg b{font-size:15px}
+.reg span{font-size:13px;color:var(--muted)}
+.reg-note{margin:8px 0 16px}
+.pay-pick{margin-top:16px}
+.pay-pick>span{display:block;font-size:13px;color:var(--panel-muted);margin-bottom:8px}
+.pay-pick .seg{display:flex;gap:6px}
+.pay-pick button{flex:1;min-width:0;height:42px;padding:0 8px;border-radius:12px;background:var(--panel-2);border:1px solid var(--panel-line);color:#fff;font-weight:600;font-size:13.5px;white-space:nowrap}
+.pay-pick button small{color:var(--panel-muted);font-weight:500;font-size:12px}
+.pay-pick button:hover{border-color:var(--lime-hi)}
+.pay-pick button.on{border-color:var(--lime-hi);box-shadow:inset 0 0 0 1px var(--lime-hi)}
+.pay-fee{margin-top:4px;font-size:13.5px;color:var(--muted)}
 .order .act .btn-line{padding:9px 14px;font-size:13.5px}
 .blank{border:1px dashed var(--line);border-radius:24px;padding:40px;text-align:center;color:var(--muted)}
 .blank .cta{margin-top:16px}
@@ -601,7 +631,11 @@ footer{margin-top:72px;background:var(--panel);color:var(--panel-ink);border-rad
   .order{grid-template-columns:44px 1fr;gap:6px 12px}
   .order>img{width:44px;height:44px;grid-row:span 2}
   .order .sumo,.order .st{justify-self:start;grid-column:2}
-  .order .code-box,.order .act,.order .my-rv,.order .my-rv-reply{grid-column:1/-1}
+  .order .code-box,.order .act,.order .my-rv,.order .my-rv-reply,.order .track{grid-column:1/-1}
+}
+@media (max-width:560px){
+  .track ol{flex-direction:column;align-items:flex-start;gap:7px}
+  .track li+li::before{display:none}
 }
 @media (max-width:480px){
   .grid{grid-template-columns:repeat(3,1fr);gap:18px 10px}

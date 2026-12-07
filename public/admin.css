@@ -199,3 +199,31 @@ body.adm{min-height:100vh}
   .sup-kv,.sup-set{grid-template-columns:1fr 1fr}
   .sup-save{flex-direction:column;align-items:stretch}
 }
+
+/* Заказы: статус всегда виден справа, длинные номера и адреса переносятся */
+.ord-table th:last-child,.ord-table td:last-child{position:sticky;right:0;z-index:1;background:var(--surface);box-shadow:inset 1px 0 0 var(--line)}
+.ord-table th,.ord-table td{padding-left:10px;padding-right:10px}
+.ord-table .gm{min-width:160px}
+.ord-table td.acc .mono{display:block;min-width:112px;max-width:170px;white-space:normal;overflow-wrap:anywhere}
+.ord-table td.who small{min-width:110px;max-width:170px;overflow-wrap:anywhere}
+.ord-table td.num small{font-weight:500;white-space:nowrap}
+.sup-cell .sup-id{font-size:12px;color:var(--muted);text-align:left;line-height:1.35;cursor:copy}
+.sup-cell .sup-id .mono{font-size:12px;white-space:normal;word-break:break-all;color:var(--ink-2)}
+.sup-cell .sup-id:hover .mono{color:var(--lime-2);text-decoration:underline}
+/* Поставщики: цены и комиссия */
+.price-panel{margin-bottom:12px}
+.price-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:20px;align-items:start}
+.pr-field span{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}
+.pr-field input{width:140px;height:40px;border-radius:12px;border:1px solid var(--line);background:var(--bg);padding:0 10px;font-size:14px;font-weight:700;color:var(--ink)}
+.fee-table{width:100%;border-collapse:collapse;font-size:13.5px}
+.fee-table th{text-align:left;font-size:12px;font-weight:600;color:var(--muted);padding:0 10px 8px 0}
+.fee-table td{padding:8px 10px 8px 0;border-top:1px solid var(--line);vertical-align:top}
+.fee-table td small{display:block;color:var(--muted);font-size:11.5px;margin-top:2px}
+.fee-table input{width:92px;height:34px;border-radius:10px;border:1px solid var(--line);background:var(--bg);padding:0 8px;font-weight:700;font-size:13.5px;color:var(--ink)}
+.sup-table .mk-in{margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted);font-weight:600;white-space:nowrap}
+.sup-table .mk-in input{width:64px;height:30px;border-radius:9px;border:1px solid var(--line);background:var(--surface);padding:0 8px;font-weight:700;font-size:13px;color:var(--ink);text-align:right}
+.sup-table tr.sup-g .gm{min-width:0}
+.cat-hint{margin-top:10px;font-size:12.5px;color:var(--muted);line-height:1.45}
+@media (max-width:960px){
+  .price-grid{grid-template-columns:1fr}
+}

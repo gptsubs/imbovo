@@ -306,6 +306,7 @@ window.API = (function () {
       suppliers: refresh => call('GET', `admin/suppliers${refresh ? '?refresh=1' : ''}`),
       supplierSettings: b => call('POST', 'admin/suppliers/settings', b),
       supplierAuto: b => call('POST', 'admin/suppliers/auto', b),
+      supplierMarkup: b => call('POST', 'admin/suppliers/markup', b),
       orderSupplier: (id, action) => call('POST', `admin/orders/${encodeURIComponent(id)}/supplier`, { action }),
     },
   };

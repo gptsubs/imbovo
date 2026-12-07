@@ -131,6 +131,7 @@ function logAdmin(admin, action, target, details) {
 function getEffectiveCatalog({ includeHidden = false } = {}) {
   const ovRows = db.prepare('SELECT * FROM catalog_overrides').all();
   const ovMap = new Map(ovRows.map(r => [r.game_id, r]));
+  const pc = pricingCtx();
   const games = [];
   for (const base of catalog.games) {
     const ov = ovMap.get(base.id);
@@ -157,6 +158,7 @@ function getEffectiveCatalog({ includeHidden = false } = {}) {
         ...(customOv?.max != null ? { max: Number(customOv.max) } : {}),
         ...(customOv?.fee != null ? { fee: Number(customOv.fee) } : {}),
       };
+      if (base.custom.regions) g.custom.regions = steamRegions(base.custom.regions);
       if (includeHidden) g.baseCustom = { ...base.custom };
     }
     const pkgs = [];
@@ -164,8 +166,11 @@ function getEffectiveCatalog({ includeHidden = false } = {}) {
       const po = pkgOv[bp.id] || {};
       const pHidden = !!po.hidden;
       if (!includeHidden && pHidden) continue;
-      const price = po.price != null && Number(po.price) > 0 ? Math.round(Number(po.price)) : bp.price;
-      pkgs.push(includeHidden ? { ...bp, basePrice: bp.price, price, hidden: pHidden } : { ...bp, price });
+      // Цена: закреплённая вручную → по наценке от себестоимости (если включено) → базовая из каталога.
+      const manual = po.price != null && Number(po.price) > 0 ? Math.round(Number(po.price)) : null;
+      const auto = pc.auto && supplierSpec(base.id, bp.id) ? markupPriceFor(pc, base.id, supCosts.get(`${base.id}/${bp.id}`)) : null;
+      const price = manual ?? auto ?? bp.price;
+      pkgs.push(includeHidden ? { ...bp, basePrice: bp.price, price, hidden: pHidden, autoPrice: auto, pinned: manual != null } : { ...bp, price });
     }
     if (!includeHidden && !base.custom && !base.partner && pkgs.length === 0) continue;
     g.packages = pkgs;
@@ -220,7 +225,8 @@ setInterval(() => {
 const ORDER_STATUS_RU = { pending: 'Ждёт оплаты', paid: 'Оплачен', processing: 'Выдаётся', done: 'Выполнен', canceled: 'Отменён', refunded: 'Возврат' };
 const publicOrder = o => o && ({
   id: o.id, gameId: o.game_id, title: o.title, account: o.account, amount: o.amount,
-  status: o.status, createdAt: o.created_at,
+  fee: o.pay_fee || 0, payMethod: o.pay_method || null,
+  status: o.status, createdAt: o.created_at, statusAt: o.updated_at || o.created_at,
   // Код отдаётся клиенту только после того, как он сам его открыл (POST /api/orders/:id/reveal).
   hasCode: !!o.code, codeRevealedAt: o.code_revealed_at || null,
   ...(o.code && o.code_revealed_at ? { code: o.code } : {}),
@@ -298,11 +304,17 @@ function verifyCispaySignature(rawBody, signature) {
 
 // Какие способы оплаты сейчас включены у магазина в cisPay — чтобы сайт не обещал того, чего нет.
 let payMethods = null;
+// [{ method, active, sysFee: комиссия cisPay в %, custShare: какую долю этой комиссии (в %) cisPay сам добавляет покупателю }]
+let payCaps = null;
 async function refreshPayMethods() {
   if (PAYMENT_MODE !== 'cispay') return;
   try {
     const c = await cispay('GET', '/store/capabilities');
-    payMethods = (c.payment_methods || []).filter(m => m.is_active).map(m => m.payment_method);
+    payCaps = (c.payment_methods || []).map(m => ({
+      method: m.payment_method, active: !!m.is_active,
+      sysFee: (Number(m.system_fee_percent) || 0) / 100, custShare: (Number(m.customer_fee_share_percent) || 0) / 100,
+    }));
+    payMethods = payCaps.filter(m => m.active).map(m => m.method);
     if (!c.is_active) console.error('cisPay: магазин неактивен — платежи будут отклоняться');
   } catch (e) { console.error('cisPay capabilities:', e.message); }
 }
@@ -387,7 +399,15 @@ function supplierAutoOn(gameId, packageId) {
 }
 
 // Курс для себестоимости: заданный в админке, иначе курс поставщика (₽ за $1), иначе запасной.
-let supplierRubRate = null;
+let supplierRates = null; // { RUB: 83.09, KZT: 458.5, UAH: 45.2, USD: 1 } — сколько единиц валюты за $1
+try { supplierRates = JSON.parse(getSetting('sup_rates') || 'null'); } catch {}
+let supplierRubRate = Number(supplierRates?.RUB) || null;
+function setSupplierRates(r) {
+  if (!r || !(Number(r.RUB) > 0)) return;
+  supplierRates = Object.fromEntries(Object.entries(r).map(([k, v]) => [k, Number(v)]).filter(([, v]) => v > 0));
+  supplierRubRate = supplierRates.RUB;
+  if (getSetting('sup_rates') !== JSON.stringify(supplierRates)) setSetting('sup_rates', JSON.stringify(supplierRates));
+}
 const usdRate = () => Number(getSetting('usd_rate')) > 0 ? Number(getSetting('usd_rate')) : (supplierRubRate || 85);
 const supMaxLossPct = () => Number(getSetting('sup_max_loss', '5'));
 
@@ -423,7 +443,7 @@ function supplierRequest(spec, o) {
     case 'steam-topup': {
       const sum = Number(data.sum) || Number(String(o.title).match(/на ([\d\s ]+) ₽/)?.[1]?.replace(/\D/g, ''));
       if (!(sum > 0)) throw new SupplierError('не удалось определить сумму пополнения');
-      return { ...base, product_key: 'steam-topup', params: { steamLogin: fields.steamLogin, currency: spec.currency || 'RUB', amount: sum } };
+      return { ...base, product_key: 'steam-topup', params: { steamLogin: fields.steamLogin, currency: data.currency || spec.currency || 'RUB', amount: sum } };
     }
   }
   throw new SupplierError(`неизвестный тип товара у поставщика: ${spec.kind}`);
@@ -460,7 +480,7 @@ async function supplierFulfill(orderId, { force = false } = {}) {
     }
   }
   const costRub = quote.total_usd * usdRate();
-  const profit = o.amount * (1 - PAY_FEE_PCT / 100) - costRub;
+  const profit = o.amount * (1 - shopFeeFor(o.pay_method) / 100) - costRub;
   if (!force && profit < -o.amount * supMaxLossPct() / 100) {
     return supplierFail(o, `закупка в убыток: у поставщика $${quote.total_usd.toFixed(2)} ≈ ${Math.round(costRub)} ₽, а покупатель заплатил ${o.amount} ₽`);
   }
@@ -541,17 +561,81 @@ async function applySupplierOrder(orderId, so) {
   }
 }
 
+// ───────── Комиссия платёжной системы и цены от себестоимости ─────────
+// Комиссию за способ оплаты платит покупатель: она добавляется к цене при оформлении (по умолчанию — столько, сколько берёт cisPay).
+const PAY_ORDER = ['SBP', 'CARD', 'CRYPTO'];
+const PAY_LABEL = { SBP: 'СБП', CARD: 'Карта', CRYPTO: 'USDT' };
+// Сколько процентов от платежа cisPay удерживает с магазина.
+function shopFeePct(method) {
+  const c = payCaps?.find(m => m.method === method);
+  return c ? Math.round(c.sysFee * (1 - c.custShare / 100) * 100) / 100 : PAY_FEE_PCT;
+}
+// Комиссия для покупателя, %: задана в админке или равна удержанию cisPay.
+function custFeePct(method) {
+  const v = getSetting('pay_fee_' + method);
+  return v != null && v !== '' && Number(v) >= 0 ? Number(v) : shopFeePct(method);
+}
+// Способы оплаты, которые можно выбрать на сайте, и комиссия покупателя по каждому.
+function payOptions() {
+  if (!payCaps) return [];
+  return PAY_ORDER.map(m => payCaps.find(c => c.method === m && c.active)).filter(Boolean)
+    .map(c => ({ method: c.method, label: PAY_LABEL[c.method], fee: custFeePct(c.method) }));
+}
+const shopFeeFor = method => method ? shopFeePct(method) : payOptions()[0] ? shopFeePct(payOptions()[0].method) : PAY_FEE_PCT;
+const payFeeRub = (amount, pct) => pct > 0 ? Math.ceil(amount * pct / 100) : 0;
+
+// Цены по наценке: себестоимость у поставщика × курс × (1 + наценка), округление вверх до …9 ₽.
+const supCosts = new Map(); // 'игра/пакет' → последняя известная цена у поставщика, $
+for (const r of db.prepare('SELECT game_id, package_id, cost_usd FROM supplier_costs').all()) supCosts.set(`${r.game_id}/${r.package_id}`, r.cost_usd);
+const roundUp9 = x => { const n = Math.ceil(x - 1e-9); return n + (19 - (n % 10)) % 10; };
+function pricingCtx() {
+  return {
+    auto: getSetting('price_auto', '0') === '1',
+    global: Number(getSetting('markup_pct', '20')),
+    markups: new Map(db.prepare('SELECT game_id, pct FROM price_markup').all().map(r => [r.game_id, r.pct])),
+    rate: usdRate(),
+  };
+}
+const markupPriceFor = (pc, gameId, costUsd) => costUsd > 0 ? roundUp9(costUsd * pc.rate * (1 + (pc.markups.get(gameId) ?? pc.global) / 100)) : null;
+function saveSupplierCosts() {
+  const up = db.prepare(`INSERT INTO supplier_costs (game_id, package_id, cost_usd, updated_at) VALUES (?, ?, ?, datetime('now'))
+    ON CONFLICT(game_id, package_id) DO UPDATE SET cost_usd = excluded.cost_usd, updated_at = excluded.updated_at`);
+  db.exec('BEGIN');
+  try {
+    for (const g of catalog.games) {
+      for (const p of g.packages || []) {
+        const spec = supplierSpec(g.id, p.id);
+        if (!spec) continue;
+        const c = supplierOfferInfo(spec, p).costUsd;
+        if (c > 0) { up.run(g.id, p.id, c); supCosts.set(`${g.id}/${p.id}`, c); }
+      }
+    }
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); console.error('supplier costs:', e.message); }
+}
+
+// Steam: регионы аккаунта и курс к рублю (по курсу поставщика). Без курса доступна только Россия.
+const STEAM_SAMPLE = { RUB: 1000, KZT: 5000, UAH: 500, USD: 10 };
+function steamRegions(regions) {
+  return regions.map(r => r.cur === 'RUB' ? { ...r, rate: 1 }
+    : supplierRates?.[r.cur] && supplierRates.RUB ? { ...r, rate: +(supplierRates.RUB / supplierRates[r.cur]).toFixed(6) } : null).filter(Boolean);
+}
+// Цена пополнения в рублях: сумма в валюте кошелька × курс × (1 + наценка сервиса). Та же формула в app.js.
+const customPrice = (sum, region, fee) => !region || region.cur === 'RUB'
+  ? Math.round(sum * (1 + fee / 100))
+  : Math.ceil(sum * region.rate * (1 + fee / 100));
+
 // Курс поставщика (₽ за $1) — для оценки себестоимости при автозакупе. Обновляем раз в час.
 async function refreshSupplierRate() {
   if (!BULKEPIN_KEY) return;
   try {
     const r = await bulkepin('GET', '/offers?kind=steam-topup');
-    supplierRubRate = Number(r.rates?.RUB) || supplierRubRate;
+    setSupplierRates(r.rates);
   } catch (e) { console.error('bulkepin rate:', e.message); }
 }
 
 // Кэш цен и остатков поставщика для таблицы в админке (поставщик ограничивает частоту запросов).
-const supCache = { at: 0, balance: null, error: null, offers: new Map(), starUsd: null, premium: new Map(), steamSample: 1000, steamUsd: null };
+const supCache = { at: 0, balance: null, error: null, offers: new Map(), starUsd: null, premium: new Map(), steamSample: 1000, steamUsd: null, steamRatio: null };
 let supCacheBusy = null;
 function refreshSupplierCache(force = false) {
   if (!BULKEPIN_KEY) return Promise.resolve();
@@ -565,13 +649,15 @@ function refreshSupplierCache(force = false) {
         bulkepin('GET', '/offers?kind=telegram-stars'), bulkepin('GET', '/offers?kind=telegram-premium'),
       ]);
       supCache.balance = Number(bal.balance);
-      supplierRubRate = Number(steam.rates?.RUB) || supplierRubRate;
+      setSupplierRates(steam.rates);
       supCache.starUsd = Number(stars.price_per_star_usd) || null;
       for (const o of prem.offers || []) supCache.premium.set(Number(o.months), Number(o.price_usd));
       // Цена пополнения Steam на 1000 ₽ (quote ничего не списывает и логин не проверяет).
       const q = await bulkepin('POST', '/quote', { kind: 'steam-topup', product_key: 'steam-topup', title: 'price check', quantity: 1,
         params: { steamLogin: 'vaigame_price_check', currency: 'RUB', amount: supCache.steamSample } });
       supCache.steamUsd = Number(q.quote.total_usd);
+      // Какую долю от суммы пополнения берёт поставщик (≈0,98) — одинаково для всех валют Steam.
+      if (supplierRates?.RUB) supCache.steamRatio = supCache.steamUsd / (supCache.steamSample / supplierRates.RUB);
       const cats = new Set();
       for (const s of Object.values(SUPPLIERS)) {
         for (const g of Object.values(s?.games || {})) {
@@ -592,6 +678,7 @@ function refreshSupplierCache(force = false) {
           }
         }));
       }
+      saveSupplierCosts();
     } catch (e) {
       supCache.error = e.message;
     } finally {
@@ -1129,7 +1216,7 @@ function reviewFilter(url) {
 const ORDER_STATUSES = ['pending', 'paid', 'processing', 'done', 'canceled', 'refunded'];
 const routes = {
   'GET /api/health': () => ({ ok: true, paymentMode: PAYMENT_MODE }),
-  'GET /api/config': () => ({ paymentMode: PAYMENT_MODE, fulfillmentMode: FULFILLMENT_MODE, supportBot: TG_TOKEN ? TG_BOT_USERNAME : null, payMethods }),
+  'GET /api/config': () => ({ paymentMode: PAYMENT_MODE, fulfillmentMode: FULFILLMENT_MODE, supportBot: TG_TOKEN ? TG_BOT_USERNAME : null, payMethods, payFees: payOptions() }),
   'GET /api/catalog': () => getEffectiveCatalog({ includeHidden: false }),
   'POST /api/promo/check': ({ body }) => {
     const amount = Math.round(Number(body.amount || 0));
@@ -1385,7 +1472,9 @@ const routes = {
       for (const [pid, conf] of Object.entries(body.packages)) {
         if (!base.packages.some(p => p.id === pid)) continue;
         const next = { ...(pkgOv[pid] || {}) };
-        if (conf.price !== undefined) {
+        if (conf.price === null || conf.price === '') {
+          delete next.price;
+        } else if (conf.price !== undefined) {
           const pr = Math.round(Number(conf.price));
           if (!(pr > 0 && pr <= 1_000_000)) throw httpError(400, `Некорректная цена для пакета ${pid}.`);
           next.price = pr;
@@ -1425,7 +1514,7 @@ const routes = {
     return { ok: true };
   },
 
-  // ── Поставщики: каждый товар → поставщик, себестоимость, маржа, остаток, автозакуп ──
+  // ── Поставщики: каждый товар → поставщик, себестоимость, цена по наценке, прибыль, остаток, автозакуп ──
   'GET /api/admin/suppliers': async ({ user, url }) => {
     requireAdmin(user);
     // Цены у поставщика собираются ~40 запросами и долго: отдаём кэш сразу, устаревший обновляем в фоне.
@@ -1433,31 +1522,67 @@ const routes = {
     if (force || !supCache.at) await refreshSupplierCache(force);
     else refreshSupplierCache().catch(() => {});
     const eff = getEffectiveCatalog({ includeHidden: true });
-    const rate = usdRate(), fee = PAY_FEE_PCT / 100;
+    const rate = usdRate();
+    const pc = pricingCtx();
+    // Прибыль: покупатель платит цену + комиссию способа оплаты по умолчанию, cisPay удерживает свою долю, минус себестоимость.
+    const opt = payOptions()[0] || null;
+    const cust = opt ? opt.fee : 0, shop = shopFeeFor(opt?.method);
+    const net = price => (price + payFeeRub(price, cust)) * (1 - shop / 100);
+    const money = (row, costUsd) => {
+      if (!(costUsd > 0)) return;
+      row.costUsd = costUsd;
+      row.costRub = Math.round(costUsd * rate);
+      row.profitRub = Math.round(net(row.price) - costUsd * rate);
+      row.marginPct = Math.round(row.profitRub / row.price * 1000) / 10;
+    };
     const rows = [];
     for (const g of eff.games) {
       if (g.partner) continue;
-      const items = g.custom
-        ? [{ id: '', title: `Пополнение на ${supCache.steamSample.toLocaleString('ru-RU')} ₽ (пример — сумма любая)`, price: Math.round(supCache.steamSample * (1 + (Number(g.custom.fee) || 0) / 100)), custom: true }]
-        : g.packages;
-      for (const p of items) {
+      const gRow = { gameId: g.id, gameName: g.name, icon: g.icon, cat: g.cat, gameMarkup: pc.markups.get(g.id) ?? null };
+      if (g.custom) {
+        // Пополнение на любую сумму: строка на каждый регион с примером суммы.
+        const spec = supplierSpec(g.id, '');
+        const fee = Number(g.custom.fee) || 0;
+        for (const r of g.custom.regions || [{ cur: 'RUB', label: 'Россия', sign: '₽', rate: 1 }]) {
+          const sample = STEAM_SAMPLE[r.cur] || 1000;
+          const row = { ...gRow, packageId: '', region: r.cur, custom: true, serviceFee: fee, hidden: !!g.hidden,
+            title: `${r.label}: пополнение на ${sample.toLocaleString('ru-RU')} ${r.sign}`, price: customPrice(sample, r, fee) };
+          if (spec) {
+            const costUsd = supCache.steamRatio != null && supplierRates?.[r.cur] ? sample / supplierRates[r.cur] * supCache.steamRatio : null;
+            Object.assign(row, { supplier: spec.supplier, supplierName: supplierName(spec.supplier), kind: spec.kind, ref: `steam-topup, ${r.cur}`,
+              offerName: 'Пополнение по логину', stock: null, available: costUsd != null, auto: supplierAutoRow(g.id, '') });
+            money(row, costUsd);
+          }
+          rows.push(row);
+        }
+        continue;
+      }
+      for (const p of g.packages) {
         const spec = supplierSpec(g.id, p.id);
-        const row = { gameId: g.id, gameName: g.name, icon: g.icon, cat: g.cat, packageId: p.id, title: p.title, price: p.price, hidden: !!(g.hidden || p.hidden), custom: !!p.custom };
+        const row = { ...gRow, packageId: p.id, title: p.title, price: p.price, basePrice: p.basePrice, hidden: !!(g.hidden || p.hidden), pinned: !!p.pinned, autoPrice: p.autoPrice ?? null };
         if (spec) {
           const info = supplierOfferInfo(spec, p);
-          Object.assign(row, { supplier: spec.supplier, supplierName: supplierName(spec.supplier), kind: spec.kind, ...info, auto: supplierAutoRow(g.id, p.id) });
-          if (info.costUsd != null) {
-            row.costRub = Math.round(info.costUsd * rate);
-            row.profitRub = Math.round(p.price * (1 - fee) - info.costUsd * rate);
-            row.marginPct = Math.round(row.profitRub / p.price * 1000) / 10;
-          }
+          const cost = info.costUsd ?? supCosts.get(`${g.id}/${p.id}`) ?? null;
+          Object.assign(row, { supplier: spec.supplier, supplierName: supplierName(spec.supplier), kind: spec.kind, ...info, costUsd: undefined, auto: supplierAutoRow(g.id, p.id) });
+          row.markupPrice = markupPriceFor(pc, g.id, cost);
+          money(row, cost);
         }
         rows.push(row);
       }
     }
     return {
       rate, rateSource: Number(getSetting('usd_rate')) > 0 ? 'manual' : supplierRubRate ? 'supplier' : 'fallback', supplierRate: supplierRubRate,
-      payFeePct: PAY_FEE_PCT, maxLossPct: supMaxLossPct(), autoAll: getSetting('sup_auto', '1') === '1',
+      maxLossPct: supMaxLossPct(), autoAll: getSetting('sup_auto', '1') === '1',
+      pricing: { auto: pc.auto, markup: pc.global },
+      pay: {
+        mode: PAYMENT_MODE, byDefault: opt?.method || null, cust, shop,
+        methods: PAY_ORDER.map(m => {
+          const c = payCaps?.find(x => x.method === m);
+          const v = getSetting('pay_fee_' + m);
+          return { method: m, label: PAY_LABEL[m], active: !!c?.active, known: !!c, sysFee: c ? c.sysFee : null, custShare: c ? c.custShare : null,
+            shop: shopFeePct(m), fee: custFeePct(m), custom: v != null && v !== '' };
+        }),
+      },
       suppliers: Object.entries(SUPPLIERS).filter(([id]) => !id.startsWith('_')).map(([id, s]) => ({
         id, name: s.name, connected: supplierReady(id), balance: supCache.balance, error: supCache.error, checkedAt: supCache.at ? new Date(supCache.at).toISOString() : null,
       })),
@@ -1484,7 +1609,44 @@ const routes = {
       setSetting('sup_max_loss', v);
       changes.push(`допустимый убыток ${v}%`);
     }
+    if (body.markupPct !== undefined) {
+      const v = Number(body.markupPct);
+      if (!(v >= 0 && v <= 300)) throw httpError(400, 'Наценка — от 0 до 300%.');
+      setSetting('markup_pct', v);
+      changes.push(`наценка ${v}%`);
+    }
+    if (typeof body.priceAuto === 'boolean') {
+      setSetting('price_auto', body.priceAuto ? '1' : '0');
+      changes.push(body.priceAuto ? 'цены по наценке включены' : 'цены по наценке выключены');
+    }
+    if (body.payFees && typeof body.payFees === 'object') {
+      for (const [m, raw] of Object.entries(body.payFees)) {
+        if (!PAY_ORDER.includes(m)) continue;
+        if (raw === null || raw === '') { setSetting('pay_fee_' + m, null); changes.push(`комиссия ${PAY_LABEL[m]}: как у cisPay`); continue; }
+        const v = Number(raw);
+        if (!(v >= 0 && v <= 30)) throw httpError(400, 'Комиссия для покупателя — от 0 до 30%.');
+        setSetting('pay_fee_' + m, v);
+        changes.push(`комиссия ${PAY_LABEL[m]} ${v}%`);
+      }
+    }
     if (changes.length) logAdmin(user, 'suppliers.settings', null, changes.join(', '));
+    return { ok: true };
+  },
+
+  // Своя наценка для игры (null — как у всех).
+  'POST /api/admin/suppliers/markup': ({ user, body }) => {
+    requireAdmin(user);
+    const game = gamesById.get(String(body.gameId || ''));
+    if (!game) throw httpError(404, 'Игра не найдена.');
+    if (body.pct === null || body.pct === '') {
+      db.prepare('DELETE FROM price_markup WHERE game_id = ?').run(game.id);
+      logAdmin(user, 'suppliers.markup', game.id, 'наценка как у всех');
+      return { ok: true };
+    }
+    const v = Number(body.pct);
+    if (!(v >= 0 && v <= 300)) throw httpError(400, 'Наценка — от 0 до 300%.');
+    db.prepare('INSERT INTO price_markup (game_id, pct) VALUES (?, ?) ON CONFLICT(game_id) DO UPDATE SET pct = excluded.pct').run(game.id, v);
+    logAdmin(user, 'suppliers.markup', game.id, `наценка ${v}%`);
     return { ok: true };
   },
 
@@ -1904,11 +2066,16 @@ const routes = {
     account = shown.join(' · ').slice(0, 160);
     let title, amount, packageId = null;
     if (game.custom) {
+      const regions = game.custom.regions || [];
+      const region = regions.find(r => r.cur === (body.region || 'RUB')) || (body.region && body.region !== 'RUB' ? null : { cur: 'RUB', sign: '₽', rate: 1 });
+      if (!region) throw httpError(400, 'Пополнение для этого региона сейчас недоступно. Попробуйте позже или выберите другой регион.');
+      const [min, max] = region.cur === 'RUB' ? [game.custom.min, game.custom.max] : [region.min, region.max];
       const sum = Math.round(Number(body.amount));
-      if (!(sum >= game.custom.min && sum <= game.custom.max)) throw httpError(400, `Сумма от ${game.custom.min} до ${game.custom.max} ₽.`);
-      title = `${game.name}: пополнение на ${sum.toLocaleString('ru-RU')} ₽`;
-      amount = Math.round(sum * (1 + (Number(game.custom.fee) || 0) / 100));
+      if (!(sum >= min && sum <= max)) throw httpError(400, `Сумма от ${min.toLocaleString('ru-RU')} до ${max.toLocaleString('ru-RU')} ${region.sign}.`);
+      title = `${game.name}: пополнение на ${sum.toLocaleString('ru-RU')} ${region.sign}${region.cur === 'RUB' ? '' : ` (${region.label})`}`;
+      amount = customPrice(sum, region, Number(game.custom.fee) || 0);
       data.sum = sum;
+      data.currency = region.cur;
     } else {
       const pkg = game.packages.find(p => p.id === body.packageId);
       if (!pkg) throw httpError(400, 'Выберите пакет.');
@@ -1926,9 +2093,14 @@ const routes = {
         db.prepare('UPDATE promos SET uses = uses + 1 WHERE code = ?').run(promoCode);
       }
     }
+    // Комиссия платёжной системы — за счёт покупателя, по выбранному способу оплаты.
+    const opts = payOptions();
+    const opt = opts.find(o => o.method === body.payMethod) || opts[0] || null;
+    const payFee = opt ? payFeeRub(amount, opt.fee) : 0;
+    amount += payFee;
     const id = 'VG-' + crypto.randomBytes(4).toString('hex').toUpperCase();
-    db.prepare('INSERT INTO orders (id, user_id, game_id, package_id, title, account, amount, promo_code, discount, account_data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(id, user.id, game.id, packageId, title, account, amount, promoCode, discount, JSON.stringify(data));
+    db.prepare('INSERT INTO orders (id, user_id, game_id, package_id, title, account, amount, promo_code, discount, account_data, pay_method, pay_fee) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(id, user.id, game.id, packageId, title, account, amount, promoCode, discount, JSON.stringify(data), opt?.method || null, payFee);
     return { order: publicOrder(db.prepare('SELECT * FROM orders WHERE id = ?').get(id)) };
   },
 
@@ -1960,7 +2132,7 @@ const routes = {
         redirect_fail_url: `${PUBLIC_URL}/#/account?pay_failed=${encodeURIComponent(o.id)}`,
         description: `Заказ ${o.id}: ${o.title}`.slice(0, 128),
         payload: o.id,
-        ...(CISPAY_METHOD ? { payment_method: CISPAY_METHOD } : {}),
+        ...(o.pay_method || CISPAY_METHOD ? { payment_method: o.pay_method || CISPAY_METHOD } : {}),
       };
       const payment = await cispay('POST', '/payments', payload);
       setStatus(o.id, 'pending', payment.id);
@@ -2337,6 +2509,23 @@ function migrate() {
         PRIMARY KEY (game_id, package_id)
       );
       PRAGMA user_version = 9;
+    `);
+  }
+  if (version < 10) {
+    // v10: комиссия платёжной системы за счёт покупателя (способ и сумма в заказе), цены от себестоимости.
+    const cols = new Set(db.prepare('PRAGMA table_info(orders)').all().map(c => c.name));
+    if (!cols.has('pay_method')) db.exec('ALTER TABLE orders ADD COLUMN pay_method TEXT');
+    if (!cols.has('pay_fee')) db.exec('ALTER TABLE orders ADD COLUMN pay_fee INTEGER NOT NULL DEFAULT 0');
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS supplier_costs (
+        game_id TEXT NOT NULL,
+        package_id TEXT NOT NULL DEFAULT '',
+        cost_usd REAL NOT NULL,
+        updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (game_id, package_id)
+      );
+      CREATE TABLE IF NOT EXISTS price_markup (game_id TEXT PRIMARY KEY, pct REAL NOT NULL);
+      PRAGMA user_version = 10;
     `);
   }
 }

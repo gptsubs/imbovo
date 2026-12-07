@@ -14,6 +14,8 @@
   const SUP_ST = { creating: 'создаём заказ', pending: 'в очереди', processing: 'выполняет', completed: 'выдал', failed: 'ошибка', cancelled: 'отменил', refunded: 'вернул деньги', error: 'не закуплен' };
   const SUP_CLS = { completed: 'ok', failed: 'bad', cancelled: 'bad', refunded: 'bad', error: 'bad' };
   const usd = n => n == null ? '—' : '$' + Number(n).toFixed(Number(n) < 1 ? 4 : 2);
+  const PAY_L = { SBP: 'СБП', CARD: 'карта', CRYPTO: 'USDT' };
+  const pct = n => String(Math.round(Number(n) * 100) / 100).replace('.', ',') + '%';
   const plural = (n, one, few, many) => { const a = n % 10, b = n % 100; return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many; };
 
   let toastT;
@@ -88,7 +90,8 @@
     const canBuy = s.mapped && s.ready && ['paid', 'processing'].includes(o.status) && !active && s.status !== 'completed';
     return `<div class="sup-cell">
       <span class="adm-pill ${SUP_CLS[s.status] || (s.status ? 'adm-p' : '')}">${esc(s.supplierName)}${s.status ? ': ' + esc(SUP_ST[s.status] || s.status) : ''}</span>
-      ${s.orderId ? `<small class="mono">№ ${esc(s.orderId)}${s.costUsd != null ? ' · ' + usd(s.costUsd) : ''}</small>` : ''}
+      ${s.orderId ? `<button type="button" class="sup-id" data-copy-id="${esc(s.orderId)}" title="Скопировать номер у поставщика">№ <span class="mono">${esc(s.orderId)}</span></button>` : ''}
+      ${s.costUsd != null ? `<small>закупка ${usd(s.costUsd)}</small>` : ''}
       ${s.error && s.status !== 'completed' ? `<small class="sup-err" title="${esc(s.error)}">${esc(s.error)}</small>` : ''}
       ${s.status === 'completed' && !o.code && isCodeGame(o.gameId) && ['paid', 'processing'].includes(o.status) ? '<small class="sup-err">код не пришёл — возьмите его в кабинете поставщика и выдайте вручную</small>' : ''}
       ${s.mapped && !s.ready ? '<small>нет API-ключа</small>' : ''}
@@ -114,12 +117,12 @@
 
     if (tab === 'orders') {
       const { orders } = await API.admin.orders($('#statusFilter').value, q);
-      box.innerHTML = `<div class="adm-table">${orders.length ? `<table><thead><tr><th>Заказ</th><th>Товар</th><th>Куда</th><th>Покупатель</th><th>Сумма</th><th>Создан</th><th>Код</th><th>Поставщик</th><th>Статус</th></tr></thead><tbody>${orders.map(o => `
+      box.innerHTML = `<div class="adm-table ord-table">${orders.length ? `<table><thead><tr><th>Заказ</th><th>Товар</th><th>Куда</th><th>Покупатель</th><th>Сумма</th><th>Создан</th><th>Код</th><th>Поставщик</th><th>Статус</th></tr></thead><tbody>${orders.map(o => `
         <tr><td class="mono">${esc(o.id)}${o.promoCode ? `<small>🏷 ${esc(o.promoCode)} (−${rub(o.discount)})</small>` : ''}</td>
           <td><div class="gm">${gamesMap[o.gameId] ? `<img src="assets/games/${esc(gamesMap[o.gameId].icon)}" alt="">` : ''}<span>${esc(o.title)}</span></div></td>
-          <td class="mono">${esc(o.account)}</td>
-          <td><button type="button" class="user-link" data-uid="${o.userId}">${esc(o.userName || '—')}</button><small>${esc(o.userEmail || 'id ' + o.userId)}</small></td>
-          <td class="num">${rub(o.amount)}</td>
+          <td class="acc"><span class="mono">${esc(o.account)}</span></td>
+          <td class="who"><button type="button" class="user-link" data-uid="${o.userId}">${esc(o.userName || '—')}</button><small>${esc(o.userEmail || 'id ' + o.userId)}</small></td>
+          <td class="num">${rub(o.amount)}${o.fee ? `<small title="Включая комиссию платёжной системы — её оплатил покупатель">комиссия ${esc(PAY_L[o.payMethod] || '')} ${rub(o.fee)}</small>` : ''}</td>
           <td>${when(o.createdAt)}</td>
           <td class="code-cell">${o.code
             ? `<span class="mono code-mask" title="${esc(o.code)}">${esc(o.code.slice(0, 4))}•••</span>${o.codeRevealedAt
@@ -136,6 +139,7 @@
         catch (e) { toast(e.message); }
       }));
       box.querySelectorAll('[data-uid]').forEach(b => (b.onclick = () => openUserModal(b.dataset.uid)));
+      box.querySelectorAll('[data-copy-id]').forEach(b => (b.onclick = () => navigator.clipboard?.writeText(b.dataset.copyId).then(() => toast('Номер у поставщика скопирован'), () => toast('Не удалось скопировать'))));
       box.querySelectorAll('[data-sup-buy]').forEach(b => (b.onclick = async () => {
         const o = orders.find(x => x.id === b.dataset.supBuy);
         if (!confirm(`Купить у ${o.sup.supplierName}: «${o.title}»\nПолучатель: ${o.account}\n\nДеньги спишутся с баланса поставщика. Проверка на убыток при ручном запуске не делается.`)) return;
@@ -169,7 +173,7 @@
         const isOpen = expandedGames.has(g.id);
         const hiddenPkgs = (g.packages || []).filter(p => p.hidden).length;
         const priceRange = g.custom
-          ? `Комиссия ${g.custom.fee}% · от ${rub(g.custom.min)} до ${rub(g.custom.max)}`
+          ? `${g.custom.fee ? `Наценка ${g.custom.fee}%` : 'Без наценки'} · Россия: от ${rub(g.custom.min)} до ${rub(g.custom.max)}${g.custom.regions?.length > 1 ? ` · регионов: ${g.custom.regions.length}` : ''}`
           : `${(g.packages || []).length - hiddenPkgs}/${(g.packages || []).length} пакетов · от ${rub(Math.min(...(g.packages || [{ price: 0 }]).map(p => p.price)))}`;
         return `<div class="cat-card${g.hidden ? ' is-hidden' : ''}" data-gid="${esc(g.id)}">
           <div class="cat-head">
@@ -187,13 +191,14 @@
           </div>
           ${isOpen ? `<div class="cat-body">
             ${g.custom ? `<div class="custom-grid">
-              <label><span>Комиссия, %</span><input type="number" step="0.5" min="0" max="50" data-cf="fee" value="${g.custom.fee}"></label>
-              <label><span>Мин. сумма, ₽</span><input type="number" min="10" max="500000" data-cf="min" value="${g.custom.min}"></label>
-              <label><span>Макс. сумма, ₽</span><input type="number" min="100" max="1000000" data-cf="max" value="${g.custom.max}"></label>
-            </div>` : `<div class="pkg-grid">${(g.packages || []).map(p => `
+              <label><span>Наценка сервиса, %</span><input type="number" step="0.5" min="0" max="50" data-cf="fee" value="${g.custom.fee}"></label>
+              <label><span>Россия: мин. сумма, ₽</span><input type="number" min="10" max="500000" data-cf="min" value="${g.custom.min}"></label>
+              <label><span>Россия: макс. сумма, ₽</span><input type="number" min="100" max="1000000" data-cf="max" value="${g.custom.max}"></label>
+            </div>
+            <p class="cat-hint">Наценка добавляется к сумме пополнения во всех регионах. Комиссия платёжной системы считается отдельно при оплате (вкладка «Поставщики» → «Цены и комиссия»).</p>` : `<div class="pkg-grid">${(g.packages || []).map(p => `
               <div class="pkg-row${p.hidden ? ' is-hidden' : ''}" data-pid="${esc(p.id)}">
-                <div class="pkg-t"><b>${esc(p.title)}</b><small>база: ${rub(p.basePrice ?? p.price)}</small></div>
-                <input class="pkg-price" type="number" min="1" max="1000000" value="${p.price}" aria-label="Цена">
+                <div class="pkg-t"><b>${esc(p.title)}</b><small>${p.pinned ? 'закреплена · ' : p.autoPrice ? 'по наценке · ' : ''}база ${rub(p.basePrice ?? p.price)}</small></div>
+                <input class="pkg-price" type="number" min="1" max="1000000" value="${p.pinned ? p.price : ''}" placeholder="${p.price}" aria-label="Цена" title="Пустое поле — цена не закреплена: по наценке (если включено) или базовая">
                 <button type="button" class="adm-btn adm-btn-sm" data-toggle-pkg>${p.hidden ? 'Скрыт' : 'Виден'}</button>
               </div>`).join('')}</div>`}
             <div class="pkg-save-bar">
@@ -251,8 +256,9 @@
         } else {
           body.packages = {};
           card.querySelectorAll('.pkg-row').forEach(r => {
+            const v = r.querySelector('.pkg-price').value.trim();
             body.packages[r.dataset.pid] = {
-              price: Number(r.querySelector('.pkg-price').value),
+              price: v === '' ? null : Number(v),
               hidden: r.classList.contains('is-hidden'),
             };
           });
@@ -288,7 +294,7 @@
       const groups = [];
       for (const r of rows) {
         let g = groups[groups.length - 1];
-        if (!g || g.id !== r.gameId) groups.push(g = { id: r.gameId, name: r.gameName, icon: r.icon, rows: [] });
+        if (!g || g.id !== r.gameId) groups.push(g = { id: r.gameId, name: r.gameName, icon: r.icon, markup: r.gameMarkup, custom: !!r.custom, rows: [] });
         g.rows.push(r);
       }
       const rateSrc = { manual: 'задан вручную', supplier: 'курс поставщика', fallback: 'запасной: поставщик не ответил' }[d.rateSource] || '';
@@ -298,6 +304,10 @@
         : r.stock != null ? `${r.stock.toLocaleString('ru-RU')} шт.`
         : r.costUsd != null ? '<span class="pos">есть</span>'
         : `<small${r.offersError ? ` title="${esc(r.offersError)}"` : ''}>нет данных</small>`;
+      const priceNote = r => r.custom ? `<small>${r.serviceFee ? `наценка ${pct(r.serviceFee)}` : 'без наценки'}</small>`
+        : r.pinned ? '<small title="Закреплена во вкладке «Товары и цены»">закреплена</small>'
+        : d.pricing.auto && r.autoPrice ? '<small>по наценке</small>'
+        : !d.pricing.auto && r.markupPrice && r.markupPrice !== r.price ? `<small title="Такой будет цена, если включить цены по наценке">с наценкой ${rub(r.markupPrice)}</small>` : '';
       const chip = (k, label, n, cls = '') => `<button type="button" class="sup-chip${f === k ? ' on' : ''}${cls && n ? ' ' + cls : ''}" data-sf="${k}">${label} <b>${n}</b></button>`;
       box.innerHTML = `
         <div class="sup-top">
@@ -324,15 +334,33 @@
               <label><span>Курс $, ₽ (пусто — курс поставщика)</span><input type="number" step="0.01" min="0" id="supRate" value="${d.rateSource === 'manual' ? d.rate : ''}" placeholder="${d.supplierRate ? Number(d.supplierRate).toFixed(2) : ''}"></label>
               <label><span>Допустимый убыток, % от заказа</span><input type="number" step="0.5" min="0" max="50" id="supLoss" value="${d.maxLossPct}"></label>
             </div>
-            <div class="sup-save"><small class="mut">Прибыль считается после комиссии платёжки ${d.payFeePct}%. Если закупка выйдет в минус больше допустимого, автозакуп не сработает и заказ придёт вам.</small><button type="button" class="adm-btn adm-btn-accent adm-btn-sm" id="supSave">Сохранить</button></div>
+            <div class="sup-save"><small class="mut">Если закупка выйдет в минус больше допустимого, автозакуп не сработает и заказ придёт вам.</small><button type="button" class="adm-btn adm-btn-accent adm-btn-sm" id="supSave">Сохранить</button></div>
+          </div>
+        </div>
+        <div class="adm-panel price-panel">
+          <div class="sup-head"><h3>Цены и комиссия</h3><span class="adm-sp"></span><button type="button" class="adm-btn adm-btn-accent adm-btn-sm" id="prSave">Сохранить</button></div>
+          <div class="price-grid">
+            <div>
+              <button type="button" class="sup-sw" id="prAuto" aria-pressed="${d.pricing.auto}"><span class="tgl${d.pricing.auto ? ' on' : ''}"></span><span>${d.pricing.auto ? 'Цены по наценке: включены' : 'Цены по наценке: выключены'}</span></button>
+              <label class="pr-field"><span>Наценка к себестоимости, %</span><input type="number" step="1" min="0" max="300" id="prMarkup" value="${d.pricing.markup}"></label>
+              <p class="sup-note">Цена = себестоимость у поставщика × курс × (1 + наценка), округление вверх до …9 ₽. ${d.pricing.auto ? 'Цены пересчитываются сами при обновлении цен поставщика.' : 'Сейчас на сайте базовые цены — в таблице ниже видно, какой станет цена с наценкой.'} Свою наценку для игры можно задать в строке игры. Цена, закреплённая вручную во вкладке «Товары и цены», не меняется.</p>
+            </div>
+            <div>
+              <table class="fee-table"><thead><tr><th>Способ оплаты</th><th>cisPay берёт</th><th>Комиссия для покупателя</th></tr></thead><tbody>${d.pay.methods.map(m => `
+                <tr class="${m.active ? '' : 'row-muted'}"><td><b>${esc(m.label)}</b><small>${m.active ? 'включён' : m.known ? 'выключен в cisPay' : 'нет данных'}</small></td>
+                  <td>${m.known ? pct(m.sysFee) : '—'}${m.known && m.custShare ? `<small>из них ${pct(m.custShare)} платит покупатель на стороне cisPay</small>` : ''}</td>
+                  <td><input type="number" step="0.1" min="0" max="30" data-payfee="${esc(m.method)}" value="${m.custom ? m.fee : ''}" placeholder="${m.shop}"><small>${m.custom ? 'задано вручную' : 'как у cisPay'}</small></td></tr>`).join('')}</tbody></table>
+              <p class="sup-note">Комиссия добавляется к сумме заказа при оплате — покупатель видит её в «Вашем заказе» до оплаты. Пустое поле — как берёт cisPay. Прибыль в таблице: цена + комиссия${d.pay.byDefault ? ` ${esc(PAY_L[d.pay.byDefault] || d.pay.byDefault)} ${pct(d.pay.cust)}` : ''} − доля cisPay ${pct(d.pay.shop)} − себестоимость.</p>
+            </div>
           </div>
         </div>
         <div class="sup-chips">${chip('', 'Все', cnt.all)}${chip('sup', 'Через поставщика', cnt.sup)}${chip('manual', 'Вручную', cnt.manual)}${chip('loss', 'В минус', cnt.loss, 'bad')}${chip('stock', 'Нет в наличии', cnt.stock, 'bad')}${chip('off', 'Автозакуп выкл.', cnt.off)}</div>
         <div class="adm-table sup-table">${rows.length ? `<table><thead><tr><th>Товар</th><th class="num">Цена</th><th>Поставщик</th><th>Позиция у поставщика</th><th class="num">Себестоимость</th><th class="num">Прибыль</th><th>Наличие</th><th>Автозакуп</th></tr></thead><tbody>${groups.map(g => `
-          <tr class="sup-g"><td colspan="8"><div class="gm"><img src="assets/games/${esc(g.icon)}" alt=""><b>${esc(g.name)}</b><small>${g.rows.length} ${plural(g.rows.length, 'товар', 'товара', 'товаров')}</small></div></td></tr>
+          <tr class="sup-g"><td colspan="8"><div class="gm"><img src="assets/games/${esc(g.icon)}" alt=""><b>${esc(g.name)}</b><small>${g.rows.length} ${plural(g.rows.length, 'товар', 'товара', 'товаров')}</small>
+            ${!g.custom && g.rows.some(r => r.supplier) ? `<label class="mk-in" title="Своя наценка для этой игры. Пусто — общая ${d.pricing.markup}%">наценка <input type="number" min="0" max="300" step="1" data-mk="${esc(g.id)}" value="${g.markup ?? ''}" placeholder="${d.pricing.markup}">%</label>` : ''}</div></td></tr>
           ${g.rows.map(r => `<tr class="${r.hidden ? 'row-muted' : ''}">
             <td><b>${esc(r.title)}</b>${r.hidden ? ' <span class="adm-pill">скрыт на сайте</span>' : ''}</td>
-            <td class="num">${rub(r.price)}</td>
+            <td class="num">${rub(r.price)}${priceNote(r)}</td>
             <td>${r.supplier ? `<span class="adm-pill adm-p">${esc(r.supplierName)}</span>` : '<span class="adm-pill">Вручную</span>'}</td>
             <td class="sup-ref">${r.supplier ? `${r.offerName ? esc(r.offerName) : '<span class="mut">—</span>'}<small class="mono">${esc(r.ref)}</small>` : '<small>выдаёт оператор</small>'}</td>
             <td class="num">${r.costUsd != null ? `${usd(r.costUsd)}<small>≈ ${rub(r.costRub)}</small>` : r.supplier ? '<small>нет данных</small>' : '—'}</td>
@@ -352,6 +380,24 @@
           toast('Настройки автозакупа сохранены'); renderTab();
         } catch (e) { toast(e.message); }
       };
+      $('#prAuto').onclick = async () => {
+        if (!d.pricing.auto && !confirm(`Включить цены по наценке ${$('#prMarkup').value || d.pricing.markup}%? Цены товаров поставщика на сайте пересчитаются от себестоимости.`)) return;
+        try { await API.admin.supplierSettings({ priceAuto: !d.pricing.auto, markupPct: Number($('#prMarkup').value || 0) }); toast(d.pricing.auto ? 'Цены по наценке выключены — на сайте базовые цены' : 'Цены по наценке включены'); renderTab(); }
+        catch (e) { toast(e.message); }
+      };
+      $('#prSave').onclick = async () => {
+        const payFees = {};
+        box.querySelectorAll('[data-payfee]').forEach(i => (payFees[i.dataset.payfee] = i.value.trim() === '' ? null : Number(i.value)));
+        try { await API.admin.supplierSettings({ markupPct: Number($('#prMarkup').value || 0), payFees }); toast('Цены и комиссия сохранены'); renderTab(); }
+        catch (e) { toast(e.message); }
+      };
+      box.querySelectorAll('[data-mk]').forEach(i => (i.onchange = async () => {
+        const v = i.value.trim();
+        try {
+          await API.admin.supplierMarkup({ gameId: i.dataset.mk, pct: v === '' ? null : Number(v) });
+          toast(v === '' ? 'Наценка игры: как у всех' : `Наценка игры: ${v}%`); renderTab();
+        } catch (e) { toast(e.message); }
+      }));
       box.querySelectorAll('[data-sf]').forEach(b => (b.onclick = () => { $('#supFilter').value = b.dataset.sf; renderTab(); }));
       box.querySelectorAll('[data-auto-g]').forEach(b => (b.onclick = async () => {
         const on = !b.classList.contains('on');

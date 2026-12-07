@@ -57,7 +57,12 @@
   const PAY_BADGES = { SBP: ['СБП'], CARD: ['Мир', 'Visa', 'Mastercard'], CRYPTO: ['USDT'] };
   const PAY_TEXT = { SBP: 'СБП — по QR-коду или кнопкой в приложении любого российского банка', CARD: 'карты «Мир», Visa и Mastercard российских банков', CRYPTO: 'криптовалюта USDT' };
   const payList = ms => ms.map(m => PAY_TEXT[m]).filter(Boolean);
+  // Комиссия платёжной системы по способам оплаты: [{ method, label, fee }] — её платит покупатель, добавляется при оформлении.
+  let payFees = [];
+  let onPayFees = null;
+  const FEE_NAME = { SBP: 'СБП', CARD: 'оплаты картой', CRYPTO: 'оплаты в USDT' };
   API.config().then(c => {
+    if (c && Array.isArray(c.payFees)) { payFees = c.payFees.filter(p => PAY_TEXT[p.method]); onPayFees?.(); }
     if (c && c.supportBot) {
       supportBot = c.supportBot;
       $$('[data-support-link]').forEach(a => (a.href = supportUrl('support')));
@@ -88,7 +93,7 @@
   const priceOf = g => g.partner ? 'в GPTSubs ↗' : minPrice(g);
   const tile = g => `<a class="game" ${link(g)}>
     <div class="tile"><img src="${icon(g)}" alt="${esc(g.name)}" loading="lazy" width="128" height="128"><span class="cur">${esc(g.cur)}</span></div>
-    <span class="nm">${esc(g.name)}</span><span class="pr">${g.custom ? (g.custom.fee ? `комиссия ${g.custom.fee}%` : '0% комиссии') : priceOf(g)}</span></a>`;
+    <span class="nm">${esc(g.name)}</span><span class="pr">${g.custom ? (g.custom.fee ? `наценка ${g.custom.fee}%` : 'без наценки') : priceOf(g)}</span></a>`;
 
   const popular = games.filter(g => g.popular);
   const fresh = games.filter(g => g.fresh);
@@ -428,6 +433,12 @@
     } catch (ex) { errEl.textContent = ex.message; errEl.hidden = false; }
   }
 
+  const payViaText = m => m === 'SBP'
+    ? 'Оплата через СБП: откроется защищённая страница платёжного сервиса cisPay с QR-кодом. Отсканируйте его камерой телефона или выберите свой банк, если платите с телефона.'
+    : m === 'CARD' ? 'Откроется защищённая страница платёжного сервиса cisPay — там введёте данные банковской карты.'
+    : m === 'CRYPTO' ? 'Откроется защищённая страница платёжного сервиса cisPay с адресом для оплаты в USDT.'
+    : `Откроется защищённая страница платёжного сервиса cisPay, там выберете способ: ${esc(payList(payMethods).map(s => s.split(' — ')[0]).join(', '))}.`;
+
   function showPay(order) {
     const g = byId[order.gameId];
     $('#payBody').innerHTML = `
@@ -435,10 +446,9 @@
       <h2>Оплата заказа</h2>
       <p class="sub-t">${esc(order.title)}<br>Получатель: <b>${esc(order.account)}</b></p>
       <div class="pay-sum">${rub(order.amount)}</div>
+      ${order.fee ? `<p class="pay-fee">${rub(order.amount - order.fee)} + комиссия ${esc(FEE_NAME[order.payMethod] || 'платёжной системы')} ${rub(order.fee)}</p>` : ''}
       <div class="pay-box">Заказ <b>${esc(order.id)}</b>. ${g?.recordWarning ? 'После оплаты код появится в разделе «Мои покупки».' : 'После оплаты заказ сразу уйдёт в выдачу, статус будет в разделе «Мои покупки».'}</div>
-      ${payMethods ? `<p class="pay-via">${payMethods.length === 1 && payMethods[0] === 'SBP'
-        ? 'Оплата через СБП: откроется защищённая страница платёжного сервиса cisPay с QR-кодом. Отсканируйте его камерой телефона или выберите свой банк, если платите с телефона.'
-        : `Откроется защищённая страница платёжного сервиса cisPay, там выберете способ: ${esc(payList(payMethods).map(s => s.split(' — ')[0]).join(', '))}.`}</p>` : ''}
+      ${payMethods ? `<p class="pay-via">${payViaText(order.payMethod || (payMethods.length === 1 ? payMethods[0] : null))}</p>` : ''}
       ${g?.recordWarning ? `<p class="rec-note"><svg class="i"><use href="#i-rec"/></svg><span>Код выдаётся в «Моих покупках». Перед открытием кода обязательно включите запись экрана — без видеозаписи претензии «код уже активирован» не принимаются. После открытия кода возврат невозможен.</span></p>` : ''}
       <p class="err" id="payErr" hidden></p>
       <button class="cta" id="payBtn" type="button">Оплатить ${rub(order.amount)} <svg class="i"><use href="#i-bolt"/></svg></button>`;
@@ -448,6 +458,7 @@
       try {
         const r = await API.pay(order.id);
         if (r.confirmationUrl) { location.href = r.confirmationUrl; return; }
+        markPaying(order.id, false);
         paid(r.order, g);
       } catch (ex) { $('#payErr').textContent = ex.message; $('#payErr').hidden = false; btn.disabled = false; }
     };
@@ -525,6 +536,11 @@
     }, 1500);
   }
 
+  // Цена пополнения в рублях: сумма в валюте кошелька × курс × (1 + наценка сервиса). Та же формула на сервере.
+  const customPrice = (sum, region, fee) => !region || region.cur === 'RUB'
+    ? Math.round(sum * (1 + fee / 100))
+    : Math.ceil(sum * region.rate * (1 + fee / 100));
+
   // ───────── Страница игры ─────────
   function renderGame(g) {
     const recent = [g.id, ...store.get('vaigame-recent', []).filter(x => x !== g.id)].slice(0, 8);
@@ -532,16 +548,23 @@
     const cat = catalog.categories.find(c => c.id === g.cat);
     const custom = !!g.custom;
     const isEmailField = /email|почт/i.test(g.field?.label || '');
+    // Пополнение на любую сумму (Steam): регион аккаунта = валюта кошелька, сумма вводится в ней, к оплате — в рублях по курсу.
+    // Регион без курса (сервер не получил его у поставщика, демо-версия) не показываем.
+    const regions = !custom ? [] : (g.custom.regions || []).filter(r => r.cur === 'RUB' || r.rate > 0);
+    if (custom && !regions.some(r => r.cur === 'RUB')) regions.unshift({ cur: 'RUB', label: 'Россия', sign: '₽', rate: 1, quick: [500, 1000, 2500, 5000, 10000] });
+    let region = custom ? (regions.find(r => r.cur === store.get('vaigame-steam-region', 'RUB')) || regions[0]) : null;
     $('#view-game').innerHTML = `
       <nav class="crumbs"><a href="#/">Главная</a><span>/</span><span>${esc(cat.name)}</span><span>/</span><span>${esc(g.name)}</span></nav>
       <div class="g-head"><img src="${icon(g)}" alt="" width="112" height="112"><div><h1>${esc(g.name)}</h1><p>${esc(g.cur)} · выдача за 1–5 минут · без пароля от аккаунта</p></div></div>
       <div class="g-body">
         <div>
           <div class="g-block">
-            <div class="step-title"><i>1</i>${custom ? 'Сумма пополнения' : 'Выберите пакет'}</div>
+            <div class="step-title"><i>1</i>${custom ? (regions.length > 1 ? 'Регион аккаунта и сумма' : 'Сумма пополнения') : 'Выберите пакет'}</div>
             ${custom
-              ? `<div class="quick" id="gQuick" style="margin:0 0 4px">${[500, 1000, 2500, 5000, 10000].map(v => `<button type="button" class="pack" data-v="${v}" style="padding:12px 16px"><b>${rub(v)}</b></button>`).join('')}</div>
-                 <label class="field"><span>Своя сумма, от ${g.custom.min} до ${rub(g.custom.max)}</span><input id="gAmount" inputmode="numeric" value="1000"></label>`
+              ? `${regions.length > 1 ? `<div class="regions" id="gRegion">${regions.map(r => `<button type="button" class="reg${r === region ? ' on' : ''}" data-cur="${esc(r.cur)}"><b>${esc(r.label)}</b><span>${esc(r.sign)} · ${esc(r.cur)}</span></button>`).join('')}</div>
+                 <p class="note reg-note">Регион — страна, в которой зарегистрирован аккаунт Steam. Его валюта видна в Steam рядом с балансом.</p>` : ''}
+                 <div class="quick" id="gQuick" style="margin:0 0 4px"></div>
+                 <label class="field"><span id="gAmtLbl"></span><input id="gAmount" inputmode="numeric"></label>`
               : `<div class="packs">${g.packages.map((p, i) => `<button type="button" class="pack${i === 0 ? ' on' : ''}" data-id="${p.id}"><b>${esc(p.title)}</b><span>${rub(p.price)}</span></button>`).join('')}</div>`}
           </div>
         </div>
@@ -550,8 +573,10 @@
           <div style="margin-top:14px">
             <div class="row"><span>Игра</span><b>${esc(g.name)}</b></div>
             <div class="row"><span>Товар</span><b id="sItem">—</b></div>
-            <div class="row"><span>Комиссия</span><b id="sFee">0 ₽</b></div>
+            ${custom ? `<div class="row" id="sRateRow" hidden><span>Курс</span><b id="sRate">—</b></div>
+            <div class="row" id="sSvcRow" hidden><span>Наценка сервиса</span><b id="sSvc">—</b></div>` : ''}
             <div class="row" id="sDiscRow" hidden><span>Скидка</span><b id="sDisc" style="color:var(--ok)">—</b></div>
+            <div class="row"><span id="sFeeLbl">Комиссия</span><b id="sFee">0 ₽</b></div>
           </div>
           <div class="sum-acc">
             <label class="field"><span>${esc(g.field.label)}</span><input id="gAccount" placeholder="${esc(g.field.placeholder)}" autocomplete="off"${isEmailField ? ` type="email" inputmode="email" value="${esc(user?.email || '')}"` : ''}></label>
@@ -561,6 +586,7 @@
             <p class="err" id="gAccErr" hidden></p>
             <p class="note">${isEmailField ? 'Код также появится в «Моих покупках».' : 'Проверьте данные перед оплатой.'} Пароль от аккаунта мы не спрашиваем никогда.</p>
           </div>
+          <div class="pay-pick" id="gPay" hidden></div>
           <div class="promo-row"><input id="gPromo" placeholder="Промокод (если есть)" autocomplete="off" maxlength="24"><button type="button" id="gPromoBtn">Применить</button></div>
           <p class="note" id="gPromoMsg" hidden style="margin-top:6px"></p>
           <div class="sum"><span>К оплате</span><b id="sTotal">—</b></div>
@@ -575,25 +601,36 @@
 
     let pkg = g.packages[0];
     let appliedPromo = null;
-    const baseTotal = () => {
-      if (custom) {
-        const v = parseInt($('#gAmount').value.replace(/\D/g, ''), 10) || 0;
-        const feePct = Number(g.custom.fee || 0);
-        return Math.round(v * (1 + feePct / 100));
-      }
-      return pkg ? pkg.price : 0;
+    let payPick = null;
+    const money = (n, r) => `${Number(n).toLocaleString('ru-RU')} ${r.sign}`;
+    const amountVal = () => parseInt($('#gAmount').value.replace(/\D/g, ''), 10) || 0;
+    const svcPct = () => Number(g.custom?.fee || 0);
+    const baseTotal = () => custom ? customPrice(amountVal(), region, svcPct()) : (pkg ? pkg.price : 0);
+    const renderRegion = () => {
+      const [min, max] = region.cur === 'RUB' ? [g.custom.min, g.custom.max] : [region.min, region.max];
+      $('#gQuick').innerHTML = (region.quick || []).map(v => `<button type="button" class="pack" data-v="${v}" style="padding:12px 16px"><b>${money(v, region)}</b></button>`).join('');
+      $('#gAmtLbl').textContent = `Своя сумма, от ${money(min, region)} до ${money(max, region)}`;
+      $('#gAmount').value = String(region.quick?.[1] ?? min);
+    };
+    // Способ оплаты: выбор показываем, только если включено несколько (у каждого своя комиссия).
+    const renderPayPick = () => {
+      if (!payFees.some(p => p.method === payPick)) payPick = payFees[0]?.method || null;
+      const box = $('#gPay');
+      box.hidden = payFees.length < 2;
+      box.innerHTML = payFees.length < 2 ? '' : `<span>Способ оплаты</span><div class="seg">${payFees.map(p => `<button type="button" data-pm="${esc(p.method)}"${p.method === payPick ? ' class="on"' : ''}>${esc(p.label)}${p.fee ? ` <small>+${p.fee}%</small>` : ''}</button>`).join('')}</div>`;
     };
     const update = () => {
       const rawTotal = baseTotal();
       if (custom) {
-        const v = parseInt($('#gAmount').value.replace(/\D/g, ''), 10) || 0;
-        const feePct = Number(g.custom.fee || 0);
-        const feeRub = Math.max(0, rawTotal - v);
-        $('#sItem').textContent = 'Пополнение на ' + rub(v);
-        $('#sFee').textContent = feePct ? `${rub(feeRub)} (${feePct}%)` : '0 ₽';
+        const v = amountVal();
+        $('#sItem').textContent = 'Пополнение на ' + money(v, region);
+        $('#sRateRow').hidden = region.cur === 'RUB';
+        if (region.cur !== 'RUB') $('#sRate').textContent = `1 ${region.sign} ≈ ${region.rate.toLocaleString('ru-RU', { maximumFractionDigits: region.rate < 1 ? 3 : 2 })} ₽`;
+        const svc = Math.max(0, rawTotal - customPrice(v, region, 0));
+        $('#sSvcRow').hidden = !svcPct();
+        if (svcPct()) $('#sSvc').textContent = `${rub(svc)} (${svcPct()}%)`;
       } else {
         $('#sItem').textContent = pkg.title;
-        $('#sFee').textContent = '0 ₽';
       }
       let finalTotal = rawTotal;
       if (appliedPromo && rawTotal > 0) {
@@ -606,7 +643,12 @@
       } else {
         $('#sDiscRow').hidden = true;
       }
-      $('#sTotal').textContent = rub(finalTotal);
+      // Комиссия платёжной системы — сверху, после скидки (так же считает сервер).
+      const pm = payFees.find(p => p.method === payPick) || null;
+      const fee = pm && pm.fee > 0 ? Math.ceil(finalTotal * pm.fee / 100) : 0;
+      $('#sFeeLbl').textContent = pm ? `Комиссия ${FEE_NAME[pm.method] || pm.label}${pm.fee ? ` ${String(pm.fee).replace('.', ',')}%` : ''}` : 'Комиссия';
+      $('#sFee').textContent = rub(fee);
+      $('#sTotal').textContent = rub(finalTotal + fee);
     };
     $('#gPromoBtn').onclick = async () => {
       const code = $('#gPromo').value.trim();
@@ -663,13 +705,29 @@
       return {
         gameId: g.id,
         packageId: pkg && pkg.id,
-        amount: custom ? parseInt($('#gAmount').value.replace(/\D/g, ''), 10) : undefined,
+        amount: custom ? amountVal() : undefined,
+        region: custom ? region.cur : undefined,
+        payMethod: payPick || undefined,
         account,
         extra: g.extra?.length ? extra : undefined,
         promoCode: appliedPromo ? appliedPromo.code : undefined,
       };
     }, $('#gErr'));
+    $('#gPay').addEventListener('click', e => {
+      const b = e.target.closest('[data-pm]'); if (!b) return;
+      payPick = b.dataset.pm; renderPayPick(); update();
+    });
+    onPayFees = () => { if (document.body.contains(accInput)) { renderPayPick(); update(); } };
+    renderPayPick();
     if (custom) {
+      renderRegion();
+      $('#gRegion')?.addEventListener('click', e => {
+        const b = e.target.closest('[data-cur]'); if (!b) return;
+        region = regions.find(r => r.cur === b.dataset.cur) || regions[0];
+        store.set('vaigame-steam-region', region.cur);
+        $$('#gRegion .reg').forEach(x => x.classList.toggle('on', x === b));
+        renderRegion(); update();
+      });
       $('#gAmount').addEventListener('input', update);
       $('#gAmount').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submitGame(); } });
       $('#gQuick').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) { $('#gAmount').value = b.dataset.v; update(); } });
@@ -689,11 +747,68 @@
   }
 
   // ───────── Мои покупки ─────────
-  const ST = { pending: 'Ждёт оплаты', paid: 'Оплачен', processing: 'Выдаётся', done: 'Выполнен', canceled: 'Отменён', refunded: 'Возврат' };
+  const ST = { pending: 'Ждёт оплаты', paid: 'Выдача товара', processing: 'Выдача товара', done: 'Выполнен', canceled: 'Отменён', refunded: 'Возврат' };
+  // Заказы, с которыми покупатель вернулся со страницы оплаты: пока банк подтверждает платёж, это «Обработка платежа», а не «Ждёт оплаты».
+  const PAYING_KEY = 'vaigame-paying', PAYING_TTL = 30 * 60e3;
+  const payingMap = () => {
+    const m = store.get(PAYING_KEY, {}) || {}, now = Date.now();
+    for (const k of Object.keys(m)) if (!(now - m[k] < PAYING_TTL)) delete m[k];
+    return m;
+  };
+  const markPaying = (id, on) => {
+    const m = payingMap();
+    if (on) m[id] = m[id] || Date.now(); else delete m[id];
+    store.set(PAYING_KEY, m);
+  };
+  const payingSince = o => o.status === 'pending' ? payingMap()[o.id] || 0 : 0;
+  const minutesSince = s => s ? (Date.now() - new Date(s.replace(' ', 'T') + (/Z|\+/.test(s) ? '' : 'Z')).getTime()) / 60e3 : 0;
+  const inWork = o => !!payingSince(o) || o.status === 'paid' || o.status === 'processing';
+
+  function stHtml(o) {
+    const paying = !!payingSince(o);
+    return `<span class="st ${paying ? 'paying' : o.status}">${inWork(o) ? '<span class="spinner"></span>' : ''}${paying ? 'Обработка платежа' : ST[o.status] || o.status}</span>`;
+  }
+  // Ход заказа: обработка платежа → выдача (пополнение или код) → готово.
+  function trackHtml(o) {
+    if (!inWork(o)) return '';
+    const g = byId[o.gameId], code = !!g?.recordWarning, since = payingSince(o), step = since ? 0 : 1;
+    const steps = ['Обработка платежа', code ? 'Выдача кода' : 'Пополнение аккаунта', 'Готово'];
+    const note = since
+      ? (Date.now() - since > 10 * 60e3
+        ? `Банк подтверждает платёж дольше обычного. Если деньги уже списались — заказ не потеряется, статус обновится сам. Вопрос можно задать в поддержке, номер заказа ${esc(o.id)}.`
+        : 'Банк подтверждает платёж — обычно это занимает до пары минут. Страница обновится сама.')
+      : minutesSince(o.statusAt) > 15
+        ? 'Выдача занимает больше обычного — мы уже разбираемся. Если есть вопросы, напишите в поддержку.'
+        : code ? 'Оплата получена. Готовим код — он появится здесь, обычно в течение пары минут.'
+        : `Оплата получена. Пополняем <b>${esc(o.account)}</b> — обычно это пара минут.`;
+    return `<div class="track"><ol>${steps.map((t, i) => `<li class="${i < step ? 'ok' : i === step ? 'now' : ''}">${
+      i < step ? '<svg class="i"><use href="#i-check"/></svg>' : i === step ? '<span class="spinner"></span>' : `<i>${i + 1}</i>`}<span>${t}</span></li>`).join('')}</ol>
+      <p class="tr-note">${note}</p></div>`;
+  }
+  function orderHtml(o) {
+    const g = byId[o.gameId];
+    return `<div class="order">
+            <img src="${g ? icon(g) : 'assets/icon.svg'}" alt="" width="52" height="52">
+            <div><b>${esc(o.title)}</b><small>${esc(o.id)} · ${esc(o.account)} · ${fmtDate(o.createdAt)}</small></div>
+            <span class="sumo">${rub(o.amount)}</span>
+            ${stHtml(o)}
+            ${trackHtml(o)}
+            ${o.hasCode && !['canceled', 'refunded'].includes(o.status) ? (o.code
+              ? `<div class="code-box"><span>Ваш код</span><code>${esc(o.code)}</code><button class="btn-line" data-copy="${esc(o.id)}" type="button">Копировать</button><small>Открыт ${fmtDate(o.codeRevealedAt)}</small></div>`
+              : `<div class="code-box locked"><span>Код готов</span><button class="cta" data-reveal="${esc(o.id)}" type="button">Получить код</button><small>Пока код не открыт, деньги можно вернуть через поддержку.</small></div>`) : ''}
+            ${o.review ? `<div class="my-rv">${starsHtml(o.review.rating)}<span>${o.review.hidden ? 'Ваш отзыв скрыт модератором' : o.review.text ? esc(o.review.text.length > 90 ? o.review.text.slice(0, 90) + '…' : o.review.text) : 'Ваша оценка'}</span><button type="button" data-review="${esc(o.id)}">Изменить</button></div>${o.review.reply && !o.review.hidden ? rvReplyHtml(o.review.reply, 'my-rv-reply') : ''}` : ''}
+            <div class="act">
+              ${o.status === 'pending' && !payingSince(o) ? `<button class="btn-line" data-pay="${esc(o.id)}" type="button">Оплатить</button>` : ''}
+              ${o.status === 'done' && !o.review ? `<button class="btn-line rv-btn" data-review="${esc(o.id)}" type="button">★ Оставить отзыв</button>` : ''}
+              <a class="btn-line" href="${supportUrl('order_' + o.id)}" target="_blank" rel="noopener">Поддержка</a>
+            </div>
+          </div>`;
+  }
+  const ordersHtml = orders => orders.length ? orders.map(orderHtml).join('') : `<div class="blank">Заказов пока нет.<br><a class="cta" href="#/">Выбрать игру</a></div>`;
   let accPoll;
   async function renderAccount() {
     const v = $('#view-account');
-    clearInterval(accPoll);
+    clearTimeout(accPoll);
     if (!user) {
       v.innerHTML = `<div class="blank" style="margin-top:32px"><h2 class="h2">Мои покупки</h2><p style="margin-top:8px">Войдите, чтобы видеть свои заказы.</p><button class="cta" id="accLogin" type="button">Войти</button></div>`;
       $('#accLogin').onclick = () => openAuth();
@@ -711,11 +826,14 @@
     if (paidId || failedId) {
       history.replaceState(null, '', location.pathname + location.search + '#/account');
       if (paidId) {
+        markPaying(paidId, true);
         try {
           const r = await API.syncOrder(paidId);
-          toast(r.order?.status === 'pending' ? `Проверяем оплату заказа ${paidId}…` : `Оплата по заказу ${paidId} подтверждена!`);
-        } catch (e) { toast(`Проверяем оплату заказа ${paidId}…`); }
+          if (r.order && r.order.status !== 'pending') markPaying(paidId, false);
+          toast(r.order?.status === 'pending' ? `Платёж по заказу ${paidId} обрабатывается — статус обновится сам` : `Оплата по заказу ${paidId} получена!`);
+        } catch (e) { toast(`Платёж по заказу ${paidId} обрабатывается — статус обновится сам`); }
       } else if (failedId) {
+        markPaying(failedId, false);
         toast(`Оплата по заказу ${failedId} не завершена. Можно попробовать снова.`);
       }
     }
@@ -761,24 +879,7 @@
       </section>` : ''}
       <section class="sec" style="margin-top:36px">
         <h2 class="h2">Мои покупки</h2>
-        <div class="orders">${orders.length ? orders.map(o => {
-          const g = byId[o.gameId];
-          return `<div class="order">
-            <img src="${g ? icon(g) : 'assets/icon.svg'}" alt="" width="52" height="52">
-            <div><b>${esc(o.title)}</b><small>${esc(o.id)} · ${esc(o.account)} · ${new Date(o.createdAt.replace(' ', 'T') + (o.createdAt.includes('Z') || o.createdAt.includes('+') ? '' : 'Z')).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</small></div>
-            <span class="sumo">${rub(o.amount)}</span>
-            <span class="st ${o.status}">${ST[o.status] || o.status}</span>
-            ${o.hasCode && !['canceled', 'refunded'].includes(o.status) ? (o.code
-              ? `<div class="code-box"><span>Ваш код</span><code>${esc(o.code)}</code><button class="btn-line" data-copy="${esc(o.id)}" type="button">Копировать</button><small>Открыт ${fmtDate(o.codeRevealedAt)}</small></div>`
-              : `<div class="code-box locked"><span>Код готов</span><button class="cta" data-reveal="${esc(o.id)}" type="button">Получить код</button><small>Пока код не открыт, деньги можно вернуть через поддержку.</small></div>`) : ''}
-            ${o.review ? `<div class="my-rv">${starsHtml(o.review.rating)}<span>${o.review.hidden ? 'Ваш отзыв скрыт модератором' : o.review.text ? esc(o.review.text.length > 90 ? o.review.text.slice(0, 90) + '…' : o.review.text) : 'Ваша оценка'}</span><button type="button" data-review="${esc(o.id)}">Изменить</button></div>${o.review.reply && !o.review.hidden ? rvReplyHtml(o.review.reply, 'my-rv-reply') : ''}` : ''}
-            <div class="act">
-              ${o.status === 'pending' ? `<button class="btn-line" data-pay="${esc(o.id)}" type="button">Оплатить</button>` : ''}
-              ${o.status === 'done' && !o.review ? `<button class="btn-line rv-btn" data-review="${esc(o.id)}" type="button">★ Оставить отзыв</button>` : ''}
-              <a class="btn-line" href="${supportUrl('order_' + o.id)}" target="_blank" rel="noopener">Поддержка</a>
-            </div>
-          </div>`;
-        }).join('') : `<div class="blank">Заказов пока нет.<br><a class="cta" href="#/">Выбрать игру</a></div>`}</div>
+        <div class="orders" id="accOrders">${ordersHtml(orders)}</div>
       </section>`;
     // Фото: обрезаем по центру в квадрат 256×256 прямо в браузере и отправляем WebP (или JPEG).
     const pickAva = () => $('#avaFile').click();
@@ -815,16 +916,51 @@
       try { await API.unlink(p); toast(`${PROVIDER_NAMES[p]} отвязан`); renderAccount(); } catch (ex) { toast(ex.message); }
     }));
     $('#logout').onclick = async () => { await API.logout().catch(() => {}); user = null; renderUser(); refreshOrdersDot(); loadHomeReviews(); toast('Вы вышли из аккаунта'); location.hash = '#/'; };
-    v.querySelectorAll('[data-pay]').forEach(b => (b.onclick = () => showPay(orders.find(o => o.id === b.dataset.pay))));
-    v.querySelectorAll('[data-reveal]').forEach(b => (b.onclick = () => showReveal(orders.find(o => o.id === b.dataset.reveal))));
-    v.querySelectorAll('[data-review]').forEach(b => (b.onclick = () => showReviewForm(orders.find(o => o.id === b.dataset.review))));
-    v.querySelectorAll('[data-copy]').forEach(b => (b.onclick = () => {
-      const o = orders.find(x => x.id === b.dataset.copy);
-      navigator.clipboard?.writeText(o.code).then(() => toast('Код скопирован'), () => toast('Не удалось скопировать — выделите код вручную'));
-    }));
-    if (orders.some(o => o.status === 'paid' || o.status === 'processing' || o.status === 'pending')) {
-      accPoll = setInterval(() => { if (location.hash.startsWith('#/account') && $('#payModal').hidden) renderAccount(); }, 5000);
-    }
+    const list = $('#accOrders');
+    list.addEventListener('click', e => {
+      const b = e.target.closest('[data-pay],[data-reveal],[data-review],[data-copy]');
+      if (!b) return;
+      const find = id => orders.find(o => o.id === id);
+      if (b.dataset.pay) showPay(find(b.dataset.pay));
+      else if (b.dataset.reveal) showReveal(find(b.dataset.reveal));
+      else if (b.dataset.review) showReviewForm(find(b.dataset.review));
+      else if (b.dataset.copy) navigator.clipboard?.writeText(find(b.dataset.copy).code).then(() => toast('Код скопирован'), () => toast('Не удалось скопировать — выделите код вручную'));
+    });
+    // Обновляем только список заказов: пока платёж обрабатывается — опрашиваем платёжку часто, пока идёт выдача — каждые 5 с.
+    let shown = list.innerHTML;
+    const next = () => {
+      const paying = orders.filter(o => payingSince(o));
+      const delay = paying.some(o => Date.now() - payingSince(o) < 2 * 60e3) ? 3000
+        : orders.some(o => o.status === 'paid' || o.status === 'processing') ? 5000
+        : paying.length ? 10000
+        : orders.some(o => o.status === 'pending' && minutesSince(o.createdAt) < 180) ? 15000 : 0;
+      if (delay) accPoll = setTimeout(tick, delay);
+    };
+    const tick = async () => {
+      if (!location.hash.startsWith('#/account') || !document.body.contains(list)) return;
+      if ($('#payModal').hidden) {
+        try {
+          const paying = orders.filter(o => payingSince(o));
+          if (paying.length) await Promise.allSettled(paying.map(o => API.syncOrder(o.id)));
+          const fresh = (await API.orders()).orders;
+          const was = new Map(orders.map(o => [o.id, o.status]));
+          for (const o of fresh) {
+            const before = was.get(o.id);
+            if (o.status !== 'pending') markPaying(o.id, false);
+            if (!before || before === o.status) continue;
+            if (before === 'pending' && (o.status === 'paid' || o.status === 'processing')) toast(`Оплата по заказу ${o.id} получена — начинаем выдачу`);
+            else if (o.status === 'done') toast(byId[o.gameId]?.recordWarning ? `Заказ ${o.id}: код готов!` : `Заказ ${o.id} выполнен!`);
+          }
+          orders = fresh;
+          if (!document.body.contains(list)) return;
+          const html = ordersHtml(orders);
+          if (html !== shown) { list.innerHTML = html; shown = list.innerHTML; }
+          refreshOrdersDot(orders);
+        } catch (e) {}
+      }
+      next();
+    };
+    next();
   }
 
   // ───────── Отзывы ─────────
@@ -1018,7 +1154,7 @@
     $('#view-reviews').hidden = view !== 'reviews';
     if (view === 'reviews') renderReviews();
     $$('#nav a[data-nav]').forEach(a => a.classList.toggle('active', a.dataset.nav === view));
-    if (view !== 'account') clearInterval(accPoll);
+    if (view !== 'account') clearTimeout(accPoll);
     if (view === 'game') renderGame(byId[m[1]]);
     if (view === 'account') renderAccount();
     sug.hidden = true; q.blur();

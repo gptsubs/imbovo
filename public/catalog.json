@@ -6,7 +6,12 @@
     { "id": "cards", "name": "Карты и подписки" }
   ],
   "games": [
-    { "id": "steam", "name": "Steam", "cur": "Баланс", "cat": "steam", "icon": "steam.webp", "popular": true, "custom": { "min": 100, "max": 50000, "fee": 0 },
+    { "id": "steam", "name": "Steam", "cur": "Баланс", "cat": "steam", "icon": "steam.webp", "popular": true, "custom": { "min": 100, "max": 50000, "fee": 0,
+        "regions": [
+          { "cur": "RUB", "label": "Россия", "sign": "₽", "quick": [500, 1000, 2500, 5000, 10000] },
+          { "cur": "KZT", "label": "Казахстан", "sign": "₸", "min": 1000, "max": 250000, "quick": [2000, 5000, 10000, 25000, 50000] },
+          { "cur": "UAH", "label": "Украина", "sign": "₴", "min": 100, "max": 25000, "quick": [200, 500, 1000, 2000, 5000] },
+          { "cur": "USD", "label": "Другие регионы", "sign": "$", "min": 2, "max": 600, "quick": [5, 10, 20, 50, 100] } ] },
       "field": { "label": "Логин Steam", "placeholder": "логин, а не ник", "format": "steam" },
       "packages": [] },
     { "id": "roblox", "name": "Roblox", "cur": "Робуксы", "cat": "cur", "icon": "roblox.webp", "popular": true, "recordWarning": true,
