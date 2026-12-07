@@ -135,6 +135,14 @@
   V.asset = p => /^(data:|https?:|\/)/.test(p) ? p : (window.VG_ASSET_BASE != null ? window.VG_ASSET_BASE : '/') + p;
   V.icon = g => V.asset(g.iconUrl || 'assets/games/' + g.icon);
   V.color = g => COLOR[g.id] || '#7b3cff';
+  // Баннеры игр (assets/banners/<id>.webp, 4:3): официальный арт из Google Play, Steam, Microsoft Store и с сайтов игр.
+  // У кошельков и сервисов без своего арта (Steam, PlayStation, App Store…) баннера нет — у них остаётся фирменный цвет с иконкой.
+  const BANNERS = new Set(('telegram-premium battle-net xbox-game-pass roblox pubg genshin free-fire mlbb delta-force hsr zzz arena-breakout ' +
+    'fortnite blood-strike valorant minecraft wuthering-waves arena-breakout-infinite apex-legends arknights-endfield league-of-legends ' +
+    'marvel-rivals ea-fc super-sus where-winds-meet pubg-new-state state-of-survival honor-of-kings whiteout-survival stumble-guys ' +
+    'pubg-battlegrounds wild-rift modern-warships bullet-echo pixel-gun-3d lords-mobile identity-v 8-ball-pool farlight-84 ' +
+    'love-and-deepspace nikke afk-journey eggy-party crossout-mobile modern-strike magic-chess-go-go r6-mobile kingshot').split(' '));
+  V.banner = g => (BANNERS.has(g.id) && !g.manual ? V.asset('assets/banners/' + g.id + '.webp') : '');
 
   const ICONS = {
     search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
@@ -383,10 +391,13 @@
     ? `<span class="dl">${V.i('bolt')}${short ? 'Моментально' : 'Автовыдача · ' + V.esc(g.delivery.eta)}</span>`
     : `<span class="dl man">${V.i('clock')}${V.esc(g.delivery.eta)}</span>`;
   V.badges = p => (p.hit ? `<span class="bdg b-hit">${V.i('fire')}Хит</span>` : '') + (p.value ? `<span class="bdg b-val">Выгодно</span>` : '');
-  V.art = (p, cls) => {
+  // ban = true: фоном баннер игры (если есть), иконка — маленькой плашкой в углу.
+  V.art = (p, cls, ban) => {
     const g = p.g;
-    const txt = !p.big;
-    return `<div class="art${txt ? ' txt' : ''}${cls ? ' ' + cls : ''}" style="--c:${V.color(g)}"><img src="${V.icon(g)}" alt="" loading="lazy">${txt ? '' : `<b>${V.esc(p.big)}</b>`}<span>${V.esc(txt ? p.title.replace(/\s*\(.*\)/, '') : p.unit)}</span>${p.note ? `<small>${V.esc(p.note)}</small>` : ''}</div>`;
+    const txt = !p.big, bn = ban && V.banner(g);
+    const label = `${txt ? '' : `<b>${V.esc(p.big)}</b>`}<span>${V.esc(txt ? p.title.replace(/\s*\(.*\)/, '') : p.unit)}</span>${p.note ? `<small>${V.esc(p.note)}</small>` : ''}`;
+    if (bn) return `<div class="art ban${txt ? ' txt' : ''}${cls ? ' ' + cls : ''}"><img class="art-bg" src="${bn}" alt="" loading="lazy"><img class="art-ic" src="${V.icon(g)}" alt="" loading="lazy">${label}</div>`;
+    return `<div class="art${txt ? ' txt' : ''}${cls ? ' ' + cls : ''}" style="--c:${V.color(g)}"><img src="${V.icon(g)}" alt="" loading="lazy">${label}</div>`;
   };
   V.more = (shown, total, what) => total > shown
     ? `<div class="more">Показаны ${shown} ${what || 'самых покупаемых'} из ${total}. Остальное — <button type="button" data-focus-search>${V.i('search')}через поиск</button></div>` : '';

@@ -6,7 +6,7 @@
   const st = { feed: 'all', q: 'steam', reg: 'RUB', amount: 1000, pack: {}, err: '' };
 
   const card = p => `<div class="po-c" data-buy="${p.gid}|${p.id}" role="button" tabindex="0">
-      ${V.art(p)}
+      ${V.art(p, '', true)}
       <div class="po-ci"><b>${esc(p.title)}</b><span>${esc(p.g.name)}</span></div>
       <div class="po-cm"><strong>${V.rub(p.price)}</strong><small>${V.buys(p.sold)}</small></div>
     </div>`;

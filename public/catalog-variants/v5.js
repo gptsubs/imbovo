@@ -61,10 +61,12 @@
         <h2 class="h2">Популярные товары</h2>
         <div class="dt-sb">${i('search')}<input data-search placeholder="Товар" aria-label="Поиск товара" autocomplete="off"></div>
       </div>
-      <div class="dt-grid">${tiles.map((g, k) => `<a class="dt-t" href="#/g/${g.id}">
-          <span class="dt-cv" style="--c:${V.color(g)}"><img src="${V.icon(g)}" alt="" loading="lazy">${badge(g, k)}</span>
+      <div class="dt-grid">${tiles.map((g, k) => { const bn = V.banner(g); return `<a class="dt-t" href="#/g/${g.id}">
+          <span class="dt-cv${bn ? ' ban' : ''}" style="--c:${V.color(g)}">${bn
+            ? `<img class="dt-bg" src="${bn}" alt="" loading="lazy"><img class="dt-ic" src="${V.icon(g)}" alt="" loading="lazy">`
+            : `<img src="${V.icon(g)}" alt="" loading="lazy">`}${badge(g, k)}</span>
           <b>${esc(g.name)}</b><small>от ${V.rub(g.minPrice)}</small>
-        </a>`).join('')}</div>
+        </a>`; }).join('')}</div>
       ${V.more(tiles.length + WIDGET.length, V.games.length)}
     </section>`;
   }
