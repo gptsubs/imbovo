@@ -1508,7 +1508,11 @@ const routes = {
   // cisPay присылает уведомления сюда. Проверяем HMAC-SHA256(X-Api-Key, rawBody) из заголовка X-Signature.
   'POST /api/payments/cispay': async ({ req, body, rawBody }) => {
     if (PAYMENT_MODE !== 'cispay') return { ok: true };
-    if (!verifyCispaySignature(rawBody, req.headers['x-signature'])) throw httpError(401, 'Invalid signature');
+    if (!verifyCispaySignature(rawBody, req.headers['x-signature'])) {
+      console.error('cisPay webhook: неверная подпись (ключ в .env не совпадает с ключом магазина или запрос поддельный)');
+      throw httpError(401, 'Invalid signature');
+    }
+    console.log(`cisPay webhook: ${body?.event || body?.status} ${body?.order_id || ''} ${body?.amount != null ? Number(body.amount) / 100 + ' ₽' : ''}${body?.is_sandbox ? ' [песочница]' : ''}`);
     // События подписок имеют поле event — пропускаем их.
     if (body?.event) return { ok: true };
     if (body?.is_sandbox && !CISPAY_ALLOW_SANDBOX) return { ok: true };
