@@ -1,0 +1,116 @@
+/* Витрина в стиле Playerok (po.js): главная и карточки товаров на странице игры. */
+.po{margin-top:18px}
+#view-home .po+.hero{margin-top:40px}
+
+/* ───────── Иконки игр ───────── */
+.po-games{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:6px}
+.po-g{display:flex;flex-direction:column;align-items:center;gap:7px;padding:10px 2px 8px;border-radius:18px;text-align:center;font-size:12.5px;font-weight:600;line-height:1.2;min-width:0;transition:background .15s}
+.po-g:hover{background:var(--chip)}
+.po-gi{position:relative;flex:none}
+.po-gi img,.po-plus{width:58px;height:58px;border-radius:17px;display:block}
+.po-gi img{object-fit:cover;box-shadow:0 0 0 1px var(--line)}
+.po-new{position:absolute;right:-5px;top:-5px;background:var(--lime);color:var(--lime-ink);font:700 9.5px/1 var(--body);font-style:normal;padding:3px 5px;border-radius:6px;text-transform:uppercase;letter-spacing:.03em}
+.po-gn{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;max-width:100%}
+.po-plus{background:var(--chip);display:grid;place-items:center;font:700 15px var(--display);flex:none}
+.po-g:hover .po-plus{background:var(--chip-hover)}
+.po-games:not(.all) .po-g:nth-child(n+13):not(.po-g-all){display:none}
+
+/* ───────── Виджет пополнения и «Популярное» ───────── */
+.po-row{display:grid;grid-template-columns:372px minmax(0,1fr);gap:20px;align-items:stretch;margin-top:16px}
+.po-quick{display:grid;grid-template-columns:66px minmax(0,1fr);background:var(--panel);color:var(--panel-ink);border-radius:26px;overflow:hidden}
+.po-qt{display:flex;flex-direction:column;gap:6px;padding:12px 9px;background:var(--panel-2)}
+.po-qt button{width:48px;height:48px;border-radius:14px;display:grid;place-items:center;opacity:.5;transition:opacity .15s}
+.po-qt button:hover{opacity:.85}
+.po-qt button img{width:36px;height:36px;border-radius:11px;object-fit:cover}
+.po-qt button.on{opacity:1;background:rgba(255,255,255,.1);box-shadow:inset 0 0 0 1px rgba(255,255,255,.16)}
+.po-qf{padding:18px 18px 18px 16px;display:flex;flex-direction:column;gap:11px;min-width:0}
+.po-qf h3{font:700 18px/1.2 var(--display);letter-spacing:-.02em}
+.po-sub{color:var(--panel-muted);font-size:13px;margin-top:3px}
+.po-fld{display:block}
+.po-fld>span{display:block;font-size:12.5px;color:var(--panel-muted);font-weight:600;margin-bottom:6px}
+.po-in{width:100%;height:44px;border-radius:12px;border:1px solid var(--panel-line);background:var(--panel-2);color:#fff;padding:0 12px;outline:none;font:500 15px var(--body)}
+.po-in::placeholder{color:#6f6f77}
+.po-in:focus{border-color:var(--lime)}
+select.po-in{appearance:none;-webkit-appearance:none;text-overflow:ellipsis;padding-right:32px;cursor:pointer;
+  background-image:linear-gradient(45deg,transparent 50%,#9a9aa1 50%),linear-gradient(135deg,#9a9aa1 50%,transparent 50%);
+  background-position:calc(100% - 18px) 19px,calc(100% - 13px) 19px;background-size:5px 5px;background-repeat:no-repeat}
+select.po-in option{background:#1a1a1d;color:#fff}
+.po-seg{display:flex;gap:5px;flex-wrap:wrap}
+.po-seg button{height:30px;padding:0 10px;border-radius:9px;background:var(--panel-2);font-size:12.5px;font-weight:600;color:#fff;border:1px solid var(--panel-line)}
+.po-seg button:hover{border-color:#55555c}
+.po-seg button.on{background:var(--lime);border-color:var(--lime);color:var(--lime-ink)}
+.po-note{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--lime-hi);font-weight:600}
+.po-note svg.i{width:15px;height:15px}
+.po-tot{display:flex;justify-content:space-between;align-items:baseline;margin-top:auto;padding-top:4px}
+.po-tot span{color:var(--panel-muted);font-size:13px}
+.po-tot b{font:700 22px var(--display);letter-spacing:-.02em}
+.po-err{font-size:12.5px;color:#ff8f93}
+.po-err:empty{display:none}
+.po-buy{width:100%;padding:13px 20px}
+
+.po-feed{min-width:0}
+.po-fh{display:flex;align-items:center;gap:6px;margin-bottom:12px;flex-wrap:wrap}
+.po-fh .h2{margin-right:auto;font-size:clamp(20px,2vw,26px)}
+.po-fh .chip,.po-tabs .chip{padding:8px 13px;font-size:13.5px}
+.po-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px 12px}
+
+/* ───────── Карточка товара ───────── */
+.po-c,.po-card{display:flex;flex-direction:column;gap:7px;min-width:0;border-radius:16px;text-align:left;cursor:pointer;color:inherit}
+.po-art{--c:#7b3cff;position:relative;overflow:hidden;border-radius:16px;aspect-ratio:4/3;display:flex;flex-direction:column;justify-content:flex-end;padding:12px 13px;color:#fff;transition:transform .15s,box-shadow .15s;
+  background:radial-gradient(110% 80% at 90% 0%,color-mix(in srgb,var(--c) 80%,transparent) 0%,transparent 62%),linear-gradient(155deg,color-mix(in srgb,var(--c) 62%,#000) 0%,#0b0b0c 88%)}
+.po-c:hover .po-art,.po-card:hover .po-art{transform:translateY(-3px)}
+.po-art .po-ic0{position:absolute;right:-7%;top:-7%;width:46%;aspect-ratio:1;border-radius:22%;object-fit:cover;transform:rotate(9deg);box-shadow:0 18px 30px -12px rgba(0,0,0,.6)}
+.po-art b{position:relative;font:800 26px/1 var(--display);letter-spacing:-.03em;text-shadow:0 2px 12px rgba(0,0,0,.35)}
+.po-art b.l{font-size:21px}
+.po-art b.xl{font-size:18px}
+.po-art .po-u{position:relative;font-weight:700;font-size:12.5px;opacity:.9;margin-top:5px;text-transform:uppercase;letter-spacing:.04em;line-height:1.15}
+.po-art small{position:relative;font-size:11.5px;opacity:.65;margin-top:3px;line-height:1.2}
+/* Название без номинала («Благословение полой луны») — узким шрифтом, чтобы длинное слово не вылезало за карточку */
+.po-art.txt .po-u{font:700 16px/1.15 var(--body);text-transform:none;letter-spacing:-.01em;overflow-wrap:anywhere}
+/* Баннер игры фоном: снизу затемнение с размытием, чтобы номинал не сливался с картинкой */
+.po-art.ban{background:#121216}
+.po-art.ban::before{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;
+  background:linear-gradient(180deg,rgba(9,9,12,.2) 0%,rgba(9,9,12,.45) 30%,rgba(9,9,12,.8) 52%,rgba(9,9,12,.93) 100%);
+  -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);
+  -webkit-mask-image:linear-gradient(180deg,transparent 18%,#000 44%);mask-image:linear-gradient(180deg,transparent 18%,#000 44%)}
+.po-art .po-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.po-art .po-ic{position:absolute;right:10px;top:10px;width:22%;max-width:46px;aspect-ratio:1;object-fit:cover;z-index:2;border-radius:26%;box-shadow:0 0 0 1.5px rgba(255,255,255,.8),0 6px 16px -4px rgba(0,0,0,.6)}
+.po-art.ban b,.po-art.ban .po-u,.po-art.ban small{z-index:2;text-shadow:0 1px 2px rgba(0,0,0,.6),0 2px 14px rgba(0,0,0,.5)}
+.po-art.ban .po-u{opacity:1}
+.po-art.ban small{opacity:.85}
+.po-ci{min-width:0;padding:0 2px;display:flex;flex-direction:column;gap:1px}
+.po-ci b{font-weight:600;font-size:14px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.po-ci small{font-size:12.5px;color:var(--muted)}
+.po-pr{font:700 16px var(--display);letter-spacing:-.01em;padding:0 2px;white-space:nowrap;margin-top:auto}
+
+/* ───────── Страница игры: вкладки и выбор товара ───────── */
+.po-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+.po-lots .po-cards,.po-amts{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+.po-card .po-ci b{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.po-ok{position:absolute;left:10px;top:10px;z-index:3;width:24px;height:24px;border-radius:50%;background:var(--lime);color:#fff;display:none;place-items:center;box-shadow:0 2px 8px rgba(0,0,0,.35)}
+.po-ok svg.i{width:15px;height:15px;stroke-width:2.6}
+.po-card.on .po-ok{display:grid}
+.po-card.on .po-art{box-shadow:0 0 0 2.5px var(--bg),0 0 0 5px var(--lime)}
+.po-card:focus-visible{outline:none}
+.po-card:focus-visible .po-art{box-shadow:0 0 0 2.5px var(--bg),0 0 0 5px var(--lime-2)}
+.po-more{display:flex;margin:16px auto 0;background:var(--chip);border-radius:12px;padding:10px 18px;font-weight:600;font-size:14px}
+.po-more:hover{background:var(--chip-hover)}
+
+@media (max-width:1240px){
+  .po-games{grid-template-columns:repeat(9,minmax(0,1fr))}
+  .po-games:not(.all) .po-g:nth-child(n+9):not(.po-g-all){display:none}
+}
+@media (max-width:1180px){
+  .po-row{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:900px){
+  .po-games{display:flex;overflow-x:auto;scrollbar-width:none;margin-right:-16px;padding-right:16px}
+  .po-games::-webkit-scrollbar{display:none}
+  .po-games .po-g{flex:0 0 76px}
+  .po-games:not(.all) .po-g:nth-child(n+9):not(.po-g-all){display:flex}
+  .po-games:not(.all) .po-g:nth-child(n+13):not(.po-g-all){display:none}
+  .po-games.all{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));overflow:visible;margin-right:0;padding-right:0}
+  .po-cards,.po-lots .po-cards,.po-amts{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .po-fh .h2{width:100%}
+  .po-art b{font-size:22px}
+}

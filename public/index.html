@@ -12,6 +12,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Unbounded:wght@500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css?v=1796672535">
+<link rel="stylesheet" href="po.css?v=1">
 <script src="theme.js?v=1796672535"></script>
 </head>
 <body>
@@ -109,7 +110,8 @@
 
   <!-- ───────── Главная ───────── -->
   <div id="view-home">
-    <div class="chips" id="chips"></div>
+    <!-- Каталог в стиле Playerok: иконки игр, виджет пополнения, «Популярное» (po.js) -->
+    <section class="po" id="games" aria-label="Каталог"></section>
 
     <section class="hero" id="hero" aria-roledescription="карусель" tabindex="0">
       <div class="slide on">
@@ -161,21 +163,6 @@
         <button type="button" class="hero-arr" id="heroPrev" aria-label="Предыдущий слайд"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
         <div class="dots" id="dots"></div>
         <button type="button" class="hero-arr" id="heroNext" aria-label="Следующий слайд"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
-      </div>
-    </section>
-
-    <section class="sec" id="games">
-      <div class="games-row">
-        <div>
-          <div class="sec-head">
-            <h2 class="h2" id="gamesTitle">Популярное</h2>
-          </div>
-          <div class="grid" id="popular"></div>
-        </div>
-        <aside class="new-panel" id="freshPanel">
-          <h2 class="h2">Новинки<span class="tag">свежак</span></h2>
-          <div class="grid" id="fresh"></div>
-        </aside>
       </div>
     </section>
 
@@ -322,6 +309,7 @@
 <div class="toast" id="toast" hidden></div>
 
 <script src="api.js?v=1796672535"></script>
+<script src="po.js?v=1"></script>
 <script src="app.js?v=1796672535"></script>
 </body>
 </html>

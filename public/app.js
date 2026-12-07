@@ -46,6 +46,8 @@
   catch (e) { toast('Не удалось загрузить каталог. Обновите страницу.'); return; }
   const games = catalog.games;
   const byId = Object.fromEntries(games.map(g => [g.id, g]));
+  // Порядок игр и товаров для витрины; товары каждой игры — от самого покупаемого (он выбран по умолчанию).
+  PO.prepare(games);
   const minPrice = g => g.custom ? `от ${g.custom.min} ₽` : (g.packages.length ? 'от ' + rub(Math.min(...g.packages.map(p => p.price))) : '—');
   let user = null;
   let supportBot = 'vaigame_bot';
@@ -87,41 +89,15 @@
   $('#cookieMin').onclick = () => setConsent('necessary');
   $('#cookieSettings').onclick = () => ($('#cookie').hidden = false);
 
-  // ───────── Плитки ─────────
+  // ───────── Каталог на главной ─────────
   // Нейросети продаёт партнёр GPTSubs: такие позиции ведут в его Telegram-бот.
   const link = g => g.partner ? `href="${g.partner}" target="_blank" rel="noopener"` : `href="#/game/${g.id}"`;
   const priceOf = g => g.partner ? 'в GPTSubs ↗' : minPrice(g);
-  const tile = g => `<a class="game" ${link(g)}>
-    <div class="tile"><img src="${icon(g)}" alt="${esc(g.name)}" loading="lazy" width="128" height="128"><span class="cur">${esc(g.cur)}</span></div>
-    <span class="nm">${esc(g.name)}</span><span class="pr">${g.custom ? (g.custom.fee ? `наценка ${g.custom.fee}%` : 'без наценки') : priceOf(g)}</span></a>`;
-
+  // Витрина в стиле Playerok (po.js): иконки игр, быстрый виджет пополнения и «Популярное».
   const popular = games.filter(g => g.popular);
-  const fresh = games.filter(g => g.fresh);
-  $('#fresh').innerHTML = fresh.map(tile).join('');
+  PO.home($('#games'));
   const words = ['Робуксы', 'UC', 'Steam', 'Кристаллы', 'Осколки', 'Монохромы', 'Лунит', 'VP', 'Алмазы', 'Minecoins', 'Telegram Stars', 'Голда', 'Telegram Premium'];
   $('#mq').innerHTML = [...words, ...words].map(w => `<span>${w}</span>`).join('');
-
-  // Чипсы категорий фильтруют сетку «Популярное».
-  let activeCat = 'all';
-  const counts = c => games.filter(g => g.cat === c).length;
-  $('#chips').innerHTML = `<button class="chip on" data-cat="all">Все <span>${games.length}</span></button>` +
-    catalog.categories.map(c => `<button class="chip" data-cat="${c.id}">${esc(c.name)} <span>${counts(c.id)}</span></button>`).join('');
-  function renderGrid() {
-    const list = activeCat === 'all' ? popular : games.filter(g => g.cat === activeCat);
-    $('#popular').innerHTML = list.map(tile).join('') || '<p class="empty">Здесь пока пусто.</p>';
-    $('#gamesTitle').textContent = activeCat === 'all' ? 'Популярное' : catalog.categories.find(c => c.id === activeCat).name;
-  }
-  function setCat(cat) {
-    activeCat = cat;
-    $$('#chips .chip').forEach(c => c.classList.toggle('on', c.dataset.cat === activeCat));
-    renderGrid();
-  }
-  $('#chips').addEventListener('click', e => {
-    const b = e.target.closest('.chip'); if (!b) return;
-    setCat(b.dataset.cat);
-    if (activeCat !== 'all') $('#games').scrollIntoView({ behavior: 'smooth', block: 'start' });
-  });
-  renderGrid();
 
   // Недавние в сайдбаре.
   function renderRecent() {
@@ -281,13 +257,13 @@
   });
   grInput?.addEventListener('input', () => { if (grMsg && !grMsg.hidden) setGrMsg(''); });
 
-  // Ссылки «к разделу на главной» и сброс фильтра категорий при возврате на главную / в каталог.
+  // Ссылки «к разделу на главной»; «Каталог» раскрывает все игры, возврат на главную — сворачивает.
   document.addEventListener('click', e => {
-    if (e.target.closest('[data-nav="home"], .brand')) setCat('all');
+    if (e.target.closest('[data-nav="home"], .brand')) PO.showAll(false);
     const a = e.target.closest('[data-scroll]'); if (!a) return;
     e.preventDefault();
     const id = a.dataset.scroll;
-    if (id === 'games') setCat('all');
+    if (id === 'games') PO.showAll(true);
     if (location.hash !== '#/' && location.hash !== '') { location.hash = '#/'; setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }), 60); }
     else document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
   });
@@ -561,11 +537,11 @@
           <div class="g-block">
             <div class="step-title"><i>1</i>${custom ? (regions.length > 1 ? 'Регион аккаунта и сумма' : 'Сумма пополнения') : 'Выберите пакет'}</div>
             ${custom
-              ? `${regions.length > 1 ? `<div class="regions" id="gRegion">${regions.map(r => `<button type="button" class="reg${r === region ? ' on' : ''}" data-cur="${esc(r.cur)}"><b>${esc(r.label)}</b><span>${esc(r.sign)} · ${esc(r.cur)}</span></button>`).join('')}</div>
+              ? `${regions.length > 1 ? `<div class="po-tabs" id="gRegion">${regions.map(r => `<button type="button" class="chip${r === region ? ' on' : ''}" data-cur="${esc(r.cur)}">${esc(r.label)} <span>${esc(r.sign)} · ${esc(r.cur)}</span></button>`).join('')}</div>
                  <p class="note reg-note">Регион — страна, в которой зарегистрирован аккаунт Steam. Его валюта видна в Steam рядом с балансом.</p>` : ''}
-                 <div class="quick" id="gQuick" style="margin:0 0 4px"></div>
+                 <div class="packs po-cards po-amts" id="gQuick"></div>
                  <label class="field"><span id="gAmtLbl"></span><input id="gAmount" inputmode="numeric"></label>`
-              : `<div class="packs">${g.packages.map((p, i) => `<button type="button" class="pack${i === 0 ? ' on' : ''}" data-id="${p.id}"><b>${esc(p.title)}</b><span>${rub(p.price)}</span></button>`).join('')}</div>`}
+              : PO.lots(g)}
           </div>
         </div>
         <aside class="card dark summary">
@@ -609,7 +585,7 @@
     const baseTotal = () => custom ? customPrice(amountVal(), region, svcPct()) : (pkg ? pkg.price : 0);
     const renderRegion = () => {
       const [min, max] = region.cur === 'RUB' ? [g.custom.min, g.custom.max] : [region.min, region.max];
-      $('#gQuick').innerHTML = (region.quick || []).map(v => `<button type="button" class="pack" data-v="${v}" style="padding:12px 16px"><b>${money(v, region)}</b></button>`).join('');
+      $('#gQuick').innerHTML = PO.steamCards(g, region);
       $('#gAmtLbl').textContent = `Своя сумма, от ${money(min, region)} до ${money(max, region)}`;
       $('#gAmount').value = String(region.quick?.[1] ?? min);
     };
@@ -625,6 +601,7 @@
       if (custom) {
         const v = amountVal();
         $('#sItem').textContent = 'Пополнение на ' + money(v, region);
+        $$('#gQuick [data-v]').forEach(b => b.classList.toggle('on', +b.dataset.v === v));
         $('#sRateRow').hidden = region.cur === 'RUB';
         if (region.cur !== 'RUB') $('#sRate').textContent = `1 ${region.sign} ≈ ${region.rate.toLocaleString('ru-RU', { maximumFractionDigits: region.rate < 1 ? 3 : 2 })} ₽`;
         const svc = Math.max(0, rawTotal - customPrice(v, region, 0));
@@ -729,7 +706,7 @@
         const b = e.target.closest('[data-cur]'); if (!b) return;
         region = regions.find(r => r.cur === b.dataset.cur) || regions[0];
         store.set('vaigame-steam-region', region.cur);
-        $$('#gRegion .reg').forEach(x => x.classList.toggle('on', x === b));
+        $$('#gRegion [data-cur]').forEach(x => x.classList.toggle('on', x === b));
         renderRegion(); update();
       });
       $('#gAmount').addEventListener('input', update);
@@ -737,9 +714,9 @@
       $('#gQuick').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) { $('#gAmount').value = b.dataset.v; update(); } });
     } else {
       $('#view-game .packs').addEventListener('click', e => {
-        const b = e.target.closest('.pack'); if (!b) return;
+        const b = e.target.closest('[data-id]'); if (!b) return;
         pkg = g.packages.find(p => p.id === b.dataset.id);
-        $$('#view-game .pack').forEach(x => x.classList.toggle('on', x === b));
+        $$('#view-game .packs [data-id]').forEach(x => x.classList.toggle('on', x === b));
         update();
       });
     }
@@ -748,6 +725,8 @@
     }
     update();
     $('#gBuy').onclick = submitGame;
+    // Товар из ссылки (#/game/<id>?p=<товар>) и данные, введённые в виджете на главной.
+    PO.fill(g);
   }
 
   // ───────── Мои покупки ─────────
