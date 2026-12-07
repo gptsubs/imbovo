@@ -581,8 +581,8 @@ function refreshSupplierCache(force = false) {
         }
       }
       const list = [...cats];
-      for (let i = 0; i < list.length; i += 6) {
-        await Promise.all(list.slice(i, i + 6).map(async c => {
+      for (let i = 0; i < list.length; i += 10) {
+        await Promise.all(list.slice(i, i + 10).map(async c => {
           const [kind, id] = c.split(':');
           try {
             const r = await bulkepin('GET', `/offers?kind=${kind}&id=${encodeURIComponent(id)}`);
@@ -595,7 +595,7 @@ function refreshSupplierCache(force = false) {
     } catch (e) {
       supCache.error = e.message;
     } finally {
-      supCache.at = Date.now();
+      supCache.at = Date.now() - (supCache.error ? 9 * 60_000 : 0); // после ошибки пробуем снова через минуту
       supCacheBusy = null;
     }
   })();
@@ -1428,7 +1428,10 @@ const routes = {
   // ── Поставщики: каждый товар → поставщик, себестоимость, маржа, остаток, автозакуп ──
   'GET /api/admin/suppliers': async ({ user, url }) => {
     requireAdmin(user);
-    await refreshSupplierCache(url.searchParams.get('refresh') === '1');
+    // Цены у поставщика собираются ~40 запросами и долго: отдаём кэш сразу, устаревший обновляем в фоне.
+    const force = url.searchParams.get('refresh') === '1';
+    if (force || !supCache.at) await refreshSupplierCache(force);
+    else refreshSupplierCache().catch(() => {});
     const eff = getEffectiveCatalog({ includeHidden: true });
     const rate = usdRate(), fee = PAY_FEE_PCT / 100;
     const rows = [];
@@ -2148,10 +2151,10 @@ if (process.argv[2] === 'set-tg-webhook') {
   // Раз в 2 минуты сверяем с платёжкой неоплаченные заказы, по которым за последние 3 часа выставлялся счёт.
   refreshPayMethods();
   setInterval(refreshPayMethods, 3600e3).unref();
-  // Автозакуп у поставщика: опрос статусов закупок раз в 10 с, курс поставщика раз в час.
+  // Автозакуп у поставщика: опрос статусов закупок раз в 10 с; курс, цены и баланс — раз в 30 минут.
   if (BULKEPIN_KEY) {
-    refreshSupplierRate();
-    setInterval(refreshSupplierRate, 3600e3).unref();
+    refreshSupplierRate().then(() => refreshSupplierCache());
+    setInterval(() => refreshSupplierCache().catch(() => {}), 30 * 60e3).unref();
     setInterval(() => supplierTick().catch(e => console.error('supplier tick:', e.message)), 10e3).unref();
   }
   if (PAYMENT_MODE !== 'test') {

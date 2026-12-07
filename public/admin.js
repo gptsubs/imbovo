@@ -311,7 +311,7 @@
                 <div><small>Баланс</small><b>${s.balance != null ? usd(s.balance) : '—'}</b><span>${s.balance != null ? '≈ ' + rub(Math.round(s.balance * d.rate)) : 'нет данных'}</span></div>
                 <div><small>Курс для расчёта</small><b>${Number(d.rate).toLocaleString('ru-RU', { maximumFractionDigits: 2 })} ₽</b><span>${esc(rateSrc)}</span></div>
                 <div><small>Товаров у него</small><b>${mine}</b><span>вручную: ${cnt.manual}</span></div>
-                <div><small>Цены проверены</small><b>${s.checkedAt ? when(s.checkedAt) : '—'}</b><span>кэш на 10 минут</span></div>
+                <div><small>Цены проверены</small><b>${s.checkedAt ? when(s.checkedAt) : '—'}</b><span>обновляются автоматически</span></div>
               </div>
               ${s.error ? `<p class="sup-note bad">Поставщик: ${esc(s.error)}</p>` : ''}
               ${cant ? `<p class="sup-note bad">Баланса хватает не на всё: ${cant} из ${mine} товаров дороже ${usd(s.balance)}. Такие заказы не купятся автоматически — придут вам с пометкой «не закуплен». Пополните баланс в кабинете поставщика.</p>` : ''}
