@@ -43,6 +43,11 @@ const db = new DatabaseSync(DB_PATH);
 const AVATAR_DIR = path.join(path.dirname(DB_PATH), 'avatars');
 fs.mkdirSync(AVATAR_DIR, { recursive: true });
 const AVATAR_FILE = /^u\d+-[a-f0-9]{12}\.(webp|png|jpg)$/;
+// Иконки ручных игр, добавленных в админке (рядом с базой, как аватарки).
+const GAME_ICON_DIR = path.join(path.dirname(DB_PATH), 'game-icons');
+fs.mkdirSync(GAME_ICON_DIR, { recursive: true });
+const GAME_ICON_FILE = /^[a-z0-9-]{1,48}-[a-f0-9]{8}\.(webp|png|jpg)$/;
+const IMG_TYPES = { webp: 'image/webp', png: 'image/png', jpg: 'image/jpeg' };
 db.exec(`
   PRAGMA journal_mode = WAL;
   PRAGMA foreign_keys = ON;
@@ -127,13 +132,90 @@ function logAdmin(admin, action, target, details) {
   } catch {}
 }
 
+// ───────── Ручные игры и товары (добавлены в админке, выдаются вручную) ─────────
+// Игра из базы выглядит так же, как из catalog.json; её товары и ручные товары обычных игр лежат в custom_packages.
+const manualGame = r => ({
+  id: r.id, name: r.name, cur: r.cur, cat: r.cat, icon: null,
+  iconUrl: r.icon ? `game-icons/${r.icon}` : 'assets/icon.svg', manual: true,
+  ...(r.popular ? { popular: true } : {}), ...(r.fresh ? { fresh: true } : {}),
+  field: { label: r.field_label, placeholder: r.field_placeholder || '' }, packages: [],
+});
+const manualGames = () => db.prepare('SELECT * FROM custom_games WHERE deleted_at IS NULL ORDER BY created_at').all().map(manualGame);
+const allBaseGames = () => [...catalog.games, ...manualGames()];
+function getBaseGame(id) {
+  if (gamesById.has(id)) return gamesById.get(id);
+  const r = db.prepare('SELECT * FROM custom_games WHERE id = ? AND deleted_at IS NULL').get(String(id));
+  return r ? manualGame(r) : null;
+}
+const TRANSLIT = { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'h', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'sch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya' };
+const slugify = s => String(s).toLowerCase().replace(/[а-яё]/g, ch => TRANSLIT[ch] ?? '')
+  .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '') || 'game';
+// Адрес страницы (#/game/<id>) из названия; занятые id (в том числе удалённых игр — на них ссылаются старые заказы) пропускаем.
+function newGameId(name) {
+  const base = slugify(name);
+  let id = base;
+  for (let n = 2; gamesById.has(id) || db.prepare('SELECT 1 FROM custom_games WHERE id = ?').get(id); n++) id = `${base}-${n}`;
+  return id;
+}
+// Картинка из data:URL (сжата в браузере): проверяем формат по сигнатуре и размер.
+function decodeImage(dataUrl, maxBytes) {
+  const m = String(dataUrl).match(/^data:image\/(webp|png|jpeg);base64,([A-Za-z0-9+/=]+)$/);
+  if (!m) throw httpError(400, 'Нужна картинка в формате JPG, PNG или WebP.');
+  const buf = Buffer.from(m[2], 'base64');
+  if (buf.length < 64) throw httpError(400, 'Файл повреждён или это не картинка.');
+  if (buf.length > maxBytes) throw httpError(400, 'Картинка слишком большая.');
+  const magic = { webp: b => b.slice(0, 4).toString() === 'RIFF' && b.slice(8, 12).toString() === 'WEBP', png: b => b.readUInt32BE(0) === 0x89504e47, jpeg: b => b[0] === 0xff && b[1] === 0xd8 };
+  if (!magic[m[1]](buf)) throw httpError(400, 'Файл повреждён или это не картинка.');
+  return { buf, ext: m[1] === 'jpeg' ? 'jpg' : m[1] };
+}
+function saveGameIcon(id, dataUrl) {
+  const img = decodeImage(dataUrl, 200 * 1024);
+  const file = `${id}-${crypto.randomBytes(4).toString('hex')}.${img.ext}`;
+  fs.writeFileSync(path.join(GAME_ICON_DIR, file), img.buf);
+  return file;
+}
+const removeGameIcon = file => { if (file && GAME_ICON_FILE.test(file)) fs.rm(path.join(GAME_ICON_DIR, file), { force: true }, () => {}); };
+const cleanText = (v, min, max, label) => {
+  const t = String(v ?? '').trim().replace(/\s+/g, ' ');
+  if (t.length < min || t.length > max) throw httpError(400, `${label}: от ${min} до ${max} символов.`);
+  return t;
+};
+// Поля ручной игры: при создании обязательны, при изменении берутся из прежней записи.
+function manualGameFields(body, prev) {
+  const pick = (k, col) => body[k] !== undefined ? body[k] : prev?.[col];
+  const f = {
+    name: cleanText(pick('name', 'name'), 2, 60, 'Название'),
+    cur: cleanText(pick('cur', 'cur'), 2, 40, 'Подпись под иконкой'),
+    cat: String(pick('cat', 'cat') || ''),
+    fieldLabel: cleanText(pick('fieldLabel', 'field_label') || 'ID игрока', 2, 40, 'Поле получателя'),
+    fieldPlaceholder: String(pick('fieldPlaceholder', 'field_placeholder') ?? '').trim().replace(/\s+/g, ' ').slice(0, 60),
+    popular: body.popular !== undefined ? !!body.popular : !!prev?.popular,
+    fresh: body.fresh !== undefined ? !!body.fresh : !!prev?.fresh,
+  };
+  if (!catalog.categories.some(c => c.id === f.cat)) throw httpError(400, 'Выберите категорию.');
+  return f;
+}
+function manualPkgFields(conf, label) {
+  const title = cleanText(conf.title, 2, 80, `${label}: название`);
+  const price = Math.round(Number(conf.price));
+  if (!(price > 0 && price <= 1_000_000)) throw httpError(400, `${label}: цена от 1 до 1 000 000 ₽.`);
+  return { title, price };
+}
+const newPkgId = () => 'm' + crypto.randomBytes(4).toString('hex');
+
 // ───────── Динамический каталог (оверрайды цен и скрытия из SQLite) ─────────
 function getEffectiveCatalog({ includeHidden = false } = {}) {
   const ovRows = db.prepare('SELECT * FROM catalog_overrides').all();
   const ovMap = new Map(ovRows.map(r => [r.game_id, r]));
   const pc = pricingCtx();
+  // Ручные товары: и у ручных игр, и добавленные к обычным.
+  const extraPkgs = new Map();
+  for (const r of db.prepare('SELECT * FROM custom_packages WHERE deleted_at IS NULL ORDER BY sort, created_at').all()) {
+    if (!extraPkgs.has(r.game_id)) extraPkgs.set(r.game_id, []);
+    extraPkgs.get(r.game_id).push(r);
+  }
   const games = [];
-  for (const base of catalog.games) {
+  for (const base of allBaseGames()) {
     const ov = ovMap.get(base.id);
     const hidden = !!(ov && ov.hidden);
     if (!includeHidden && hidden) continue;
@@ -172,11 +254,18 @@ function getEffectiveCatalog({ includeHidden = false } = {}) {
       const price = manual ?? auto ?? bp.price;
       pkgs.push(includeHidden ? { ...bp, basePrice: bp.price, price, hidden: pHidden, autoPrice: auto, pinned: manual != null } : { ...bp, price });
     }
+    for (const cp of extraPkgs.get(base.id) || []) {
+      if (!includeHidden && cp.hidden) continue;
+      pkgs.push(includeHidden ? { id: cp.id, title: cp.title, price: cp.price, basePrice: cp.price, hidden: !!cp.hidden, manual: true } : { id: cp.id, title: cp.title, price: cp.price });
+    }
     if (!includeHidden && !base.custom && !base.partner && pkgs.length === 0) continue;
     g.packages = pkgs;
     games.push(g);
   }
-  return { categories: catalog.categories, games };
+  if (!includeHidden) return { categories: catalog.categories, games };
+  // Для админки: удалённые ручные игры — только чтобы у старых заказов были название и иконка.
+  const archived = db.prepare('SELECT * FROM custom_games WHERE deleted_at IS NOT NULL').all().map(r => ({ ...manualGame(r), deleted: true }));
+  return { categories: catalog.categories, games, archived };
 }
 
 function evaluatePromo(rawCode, baseAmount) {
@@ -233,7 +322,7 @@ const publicOrder = o => o && ({
 });
 const adminOrderCode = o => ({ code: o.code || null, codeSetAt: o.code_set_at || null, codeRevealedAt: o.code_revealed_at || null, codeRevealIp: o.code_reveal_ip || null, codeRevealUa: o.code_reveal_ua || null });
 const recordWarningFor = gameId => {
-  const base = gamesById.get(gameId);
+  const base = getBaseGame(gameId);
   const ov = db.prepare('SELECT record_warning FROM catalog_overrides WHERE game_id = ?').get(gameId);
   return ov && ov.record_warning != null ? !!ov.record_warning : !!base?.recordWarning;
 };
@@ -1205,7 +1294,7 @@ function reviewFilter(url) {
   const cat = url.searchParams.get('cat');
   if (game) return { where: 'r.game_id = ?', args: [game] };
   if (cat) {
-    const ids = catalog.games.filter(g => g.cat === cat).map(g => g.id);
+    const ids = allBaseGames().filter(g => g.cat === cat).map(g => g.id);
     if (!ids.length) return { where: '0', args: [] };
     return { where: `r.game_id IN (${ids.map(() => '?').join(',')})`, args: ids };
   }
@@ -1455,8 +1544,23 @@ const routes = {
 
   'POST /api/admin/catalog/:gameId': ({ user, params, body }) => {
     requireAdmin(user);
-    const base = gamesById.get(params.gameId);
+    const base = getBaseGame(params.gameId);
     if (!base) throw httpError(404, 'Игра не найдена.');
+    // Ручные товары: сначала проверяем всё, потом пишем одной транзакцией.
+    const manualOps = [];
+    const manualRows = new Map(db.prepare('SELECT * FROM custom_packages WHERE game_id = ? AND deleted_at IS NULL').all(base.id).map(r => [r.id, r]));
+    if (body.packages && typeof body.packages === 'object') {
+      for (const [pid, conf] of Object.entries(body.packages)) {
+        const row = manualRows.get(pid);
+        if (!row || !conf || typeof conf !== 'object') continue;
+        if (conf.delete === true) { manualOps.push(['delete', row]); continue; }
+        const f = manualPkgFields({ title: conf.title ?? row.title, price: conf.price ?? row.price }, `Товар «${row.title}»`);
+        manualOps.push(['update', row, { ...f, hidden: typeof conf.hidden === 'boolean' ? conf.hidden : !!row.hidden }]);
+      }
+    }
+    const added = Array.isArray(body.added) ? body.added : [];
+    if (manualRows.size + added.length > 100) throw httpError(400, 'Слишком много товаров у одной игры (максимум 100 ручных).');
+    added.forEach((a, i) => manualOps.push(['add', null, { ...manualPkgFields(a || {}, `Новый товар ${i + 1}`), hidden: !!a?.hidden }]));
     if (body.reset) {
       db.prepare('DELETE FROM catalog_overrides WHERE game_id = ?').run(base.id);
       logAdmin(user, 'catalog.reset', base.id, `${base.name}: сброс к базовым ценам`);
@@ -1501,16 +1605,73 @@ const routes = {
         customOv.max = mx;
       }
     }
-    db.prepare(`INSERT INTO catalog_overrides (game_id, hidden, packages_json, custom_json, updated_at, updated_by)
-      VALUES (?, ?, ?, ?, datetime('now'), ?)
-      ON CONFLICT(game_id) DO UPDATE SET hidden = excluded.hidden, packages_json = excluded.packages_json,
-        custom_json = excluded.custom_json, updated_at = datetime('now'), updated_by = excluded.updated_by`)
-      .run(base.id, hidden, JSON.stringify(pkgOv), customOv ? JSON.stringify(customOv) : null, user.name || user.email);
+    let sort = db.prepare('SELECT COALESCE(MAX(sort), 0) m FROM custom_packages WHERE game_id = ?').get(base.id).m;
+    const counts = { add: 0, update: 0, delete: 0 };
+    db.exec('BEGIN');
+    try {
+      for (const [op, row, f] of manualOps) {
+        counts[op]++;
+        if (op === 'delete') db.prepare(`UPDATE custom_packages SET deleted_at = datetime('now') WHERE game_id = ? AND id = ?`).run(base.id, row.id);
+        else if (op === 'update') db.prepare('UPDATE custom_packages SET title = ?, price = ?, hidden = ? WHERE game_id = ? AND id = ?').run(f.title, f.price, f.hidden ? 1 : 0, base.id, row.id);
+        else db.prepare('INSERT INTO custom_packages (game_id, id, title, price, hidden, sort) VALUES (?, ?, ?, ?, ?, ?)').run(base.id, newPkgId(), f.title, f.price, f.hidden ? 1 : 0, ++sort);
+      }
+      db.prepare(`INSERT INTO catalog_overrides (game_id, hidden, packages_json, custom_json, updated_at, updated_by)
+        VALUES (?, ?, ?, ?, datetime('now'), ?)
+        ON CONFLICT(game_id) DO UPDATE SET hidden = excluded.hidden, packages_json = excluded.packages_json,
+          custom_json = excluded.custom_json, updated_at = datetime('now'), updated_by = excluded.updated_by`)
+        .run(base.id, hidden, JSON.stringify(pkgOv), customOv ? JSON.stringify(customOv) : null, user.name || user.email);
+      db.exec('COMMIT');
+    } catch (e) { db.exec('ROLLBACK'); throw e; }
+    if (manualOps.length) logAdmin(user, 'catalog.manual', base.id, `${base.name}: ручные товары — добавлено ${counts.add}, изменено ${counts.update}, удалено ${counts.delete}`);
     if (typeof body.recordWarning === 'boolean') {
       db.prepare('UPDATE catalog_overrides SET record_warning = ? WHERE game_id = ?').run(body.recordWarning ? 1 : 0, base.id);
       logAdmin(user, 'catalog.record_warning', base.id, `${base.name}: предупреждение о записи экрана ${body.recordWarning ? 'включено' : 'выключено'}`);
     }
     logAdmin(user, 'catalog.update', base.id, `${base.name}: ${hidden ? 'скрыта' : 'видна'}${body.packages ? ', обновлены цены/пакеты' : ''}${body.custom ? ', обновлена комиссия/лимиты' : ''}`);
+    return { ok: true };
+  },
+
+  // ── Ручные игры: создание, изменение, удаление (выдача вручную) ──
+  'POST /api/admin/games': ({ user, body }) => {
+    requireAdmin(user);
+    const f = manualGameFields(body, null);
+    const pkgs = (Array.isArray(body.packages) ? body.packages : []).slice(0, 100).map((p, i) => manualPkgFields(p || {}, `Товар ${i + 1}`));
+    const id = newGameId(f.name);
+    const icon = body.icon ? saveGameIcon(id, body.icon) : null;
+    db.exec('BEGIN');
+    try {
+      db.prepare(`INSERT INTO custom_games (id, name, cur, cat, icon, field_label, field_placeholder, popular, fresh, updated_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(id, f.name, f.cur, f.cat, icon, f.fieldLabel, f.fieldPlaceholder, f.popular ? 1 : 0, f.fresh ? 1 : 0, user.name || user.email);
+      pkgs.forEach((p, i) => db.prepare('INSERT INTO custom_packages (game_id, id, title, price, sort) VALUES (?, ?, ?, ?, ?)').run(id, newPkgId(), p.title, p.price, i + 1));
+      if (body.hidden || body.recordWarning) {
+        db.prepare(`INSERT INTO catalog_overrides (game_id, hidden, packages_json, record_warning, updated_by) VALUES (?, ?, '{}', ?, ?)`)
+          .run(id, body.hidden ? 1 : 0, body.recordWarning ? 1 : null, user.name || user.email);
+      }
+      db.exec('COMMIT');
+    } catch (e) { db.exec('ROLLBACK'); removeGameIcon(icon); throw e; }
+    logAdmin(user, 'game.create', id, `${f.name}: ручная игра, товаров ${pkgs.length}${body.hidden ? ', скрыта' : ''}`);
+    return { ok: true, id };
+  },
+
+  'POST /api/admin/games/:id': ({ user, params, body }) => {
+    requireAdmin(user);
+    const row = db.prepare('SELECT * FROM custom_games WHERE id = ? AND deleted_at IS NULL').get(params.id);
+    if (!row) throw httpError(404, 'Ручная игра не найдена.');
+    if (body.delete === true) {
+      // Мягкое удаление: со старыми заказами и отзывами остаются название и иконка.
+      db.prepare(`UPDATE custom_games SET deleted_at = datetime('now'), updated_at = datetime('now'), updated_by = ? WHERE id = ?`).run(user.name || user.email, row.id);
+      logAdmin(user, 'game.delete', row.id, `${row.name}: удалена`);
+      return { ok: true };
+    }
+    const f = manualGameFields(body, row);
+    let icon = row.icon;
+    if (body.icon === null) icon = null;
+    else if (body.icon) icon = saveGameIcon(row.id, body.icon);
+    db.prepare(`UPDATE custom_games SET name = ?, cur = ?, cat = ?, icon = ?, field_label = ?, field_placeholder = ?, popular = ?, fresh = ?,
+      updated_at = datetime('now'), updated_by = ? WHERE id = ?`)
+      .run(f.name, f.cur, f.cat, icon, f.fieldLabel, f.fieldPlaceholder, f.popular ? 1 : 0, f.fresh ? 1 : 0, user.name || user.email, row.id);
+    if (icon !== row.icon) removeGameIcon(row.icon);
+    logAdmin(user, 'game.update', row.id, `${f.name}: изменена`);
     return { ok: true };
   },
 
@@ -1538,7 +1699,7 @@ const routes = {
     const rows = [];
     for (const g of eff.games) {
       if (g.partner) continue;
-      const gRow = { gameId: g.id, gameName: g.name, icon: g.icon, cat: g.cat, gameMarkup: pc.markups.get(g.id) ?? null };
+      const gRow = { gameId: g.id, gameName: g.name, icon: g.icon, iconUrl: g.iconUrl || null, cat: g.cat, gameMarkup: pc.markups.get(g.id) ?? null };
       if (g.custom) {
         // Пополнение на любую сумму: строка на каждый регион с примером суммы.
         const spec = supplierSpec(g.id, '');
@@ -1921,15 +2082,9 @@ const routes = {
     const old = db.prepare('SELECT avatar FROM users WHERE id = ?').get(user.id)?.avatar;
     let file = null;
     if (body.image) {
-      const m = String(body.image).match(/^data:image\/(webp|png|jpeg);base64,([A-Za-z0-9+/=]+)$/);
-      if (!m) throw httpError(400, 'Нужна картинка в формате JPG, PNG или WebP.');
-      const buf = Buffer.from(m[2], 'base64');
-      if (buf.length < 64) throw httpError(400, 'Файл повреждён или это не картинка.');
-      if (buf.length > 200 * 1024) throw httpError(400, 'Картинка слишком большая.');
-      const magic = { webp: b => b.slice(0, 4).toString() === 'RIFF' && b.slice(8, 12).toString() === 'WEBP', png: b => b.readUInt32BE(0) === 0x89504e47, jpeg: b => b[0] === 0xff && b[1] === 0xd8 };
-      if (!magic[m[1]](buf)) throw httpError(400, 'Файл повреждён или это не картинка.');
-      file = `u${user.id}-${crypto.randomBytes(6).toString('hex')}.${m[1] === 'jpeg' ? 'jpg' : m[1]}`;
-      fs.writeFileSync(path.join(AVATAR_DIR, file), buf);
+      const img = decodeImage(body.image, 200 * 1024);
+      file = `u${user.id}-${crypto.randomBytes(6).toString('hex')}.${img.ext}`;
+      fs.writeFileSync(path.join(AVATAR_DIR, file), img.buf);
     }
     db.prepare('UPDATE users SET avatar = ? WHERE id = ?').run(file, user.id);
     if (old && AVATAR_FILE.test(old)) fs.rm(path.join(AVATAR_DIR, old), { force: true }, () => {});
@@ -2270,12 +2425,13 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   if (!url.pathname.startsWith('/api/')) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method Not Allowed');
-    if (url.pathname.startsWith('/avatars/')) {
-      const name = url.pathname.slice(9);
-      if (!AVATAR_FILE.test(name)) return send(res, 404, 'Не найдено');
-      return fs.readFile(path.join(AVATAR_DIR, name), (err, buf) => {
+    const up = url.pathname.startsWith('/avatars/') ? [AVATAR_DIR, AVATAR_FILE, 9] : url.pathname.startsWith('/game-icons/') ? [GAME_ICON_DIR, GAME_ICON_FILE, 12] : null;
+    if (up) {
+      const name = url.pathname.slice(up[2]);
+      if (!up[1].test(name)) return send(res, 404, 'Не найдено');
+      return fs.readFile(path.join(up[0], name), (err, buf) => {
         if (err) return send(res, 404, 'Не найдено');
-        res.writeHead(200, { 'Content-Type': { webp: 'image/webp', png: 'image/png', jpg: 'image/jpeg' }[name.split('.').pop()], 'Cache-Control': 'public, max-age=31536000, immutable' });
+        res.writeHead(200, { 'Content-Type': IMG_TYPES[name.split('.').pop()], 'Cache-Control': 'public, max-age=31536000, immutable' });
         res.end(buf);
       });
     }
@@ -2526,6 +2682,38 @@ function migrate() {
       );
       CREATE TABLE IF NOT EXISTS price_markup (game_id TEXT PRIMARY KEY, pct REAL NOT NULL);
       PRAGMA user_version = 10;
+    `);
+  }
+  if (version < 11) {
+    // v11: ручные игры и товары из админки (выдаются вручную). Удаление мягкое — на них ссылаются старые заказы.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS custom_games (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        cur TEXT NOT NULL,
+        cat TEXT NOT NULL,
+        icon TEXT,
+        field_label TEXT NOT NULL,
+        field_placeholder TEXT,
+        popular INTEGER NOT NULL DEFAULT 0,
+        fresh INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_by TEXT,
+        deleted_at TEXT
+      );
+      CREATE TABLE IF NOT EXISTS custom_packages (
+        game_id TEXT NOT NULL,
+        id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        price INTEGER NOT NULL,
+        hidden INTEGER NOT NULL DEFAULT 0,
+        sort INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        deleted_at TEXT,
+        PRIMARY KEY (game_id, id)
+      );
+      PRAGMA user_version = 11;
     `);
   }
 }

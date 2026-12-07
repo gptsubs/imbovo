@@ -227,3 +227,36 @@ body.adm{min-height:100vh}
 @media (max-width:960px){
   .price-grid{grid-template-columns:1fr}
 }
+
+/* ───────── Ручные игры и товары ───────── */
+.cat-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.cat-bar small{font-size:12.5px;line-height:1.4;flex:1;min-width:220px}
+.pkg-row.manual{grid-column:1/-1}
+.pkg-row .pkg-title{flex:1;min-width:0;height:34px;border-radius:10px;border:1px solid var(--line);background:var(--bg);padding:0 10px;font-weight:600;font-size:13.5px;color:var(--ink)}
+.pkg-row.is-new{border-style:dashed;border-color:color-mix(in srgb,var(--lime-2) 60%,var(--line))}
+.pkg-row.is-del{opacity:.5}
+.pkg-row.is-del .pkg-title{text-decoration:line-through}
+.pkg-row .pkg-x{padding:6px 10px}
+.pkg-save-bar{align-items:center}
+.pkg-save-bar small{font-size:12px}
+.gm-icon{display:flex;align-items:center;gap:14px;margin:16px 0 4px}
+.gm-icon img{width:88px;height:88px;border-radius:22px;box-shadow:0 0 0 1px var(--line);object-fit:cover;flex:none;background:var(--chip)}
+.gm-icon div{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.gm-icon small{flex-basis:100%;color:var(--muted);font-size:12px}
+.gm-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+.gm-grid .gm-wide{grid-column:1/-1}
+.gm-checks{display:grid;grid-template-columns:1fr 1fr;gap:8px 14px;margin-top:14px}
+.chk{display:flex;align-items:center;gap:8px;font-size:13.5px;line-height:1.35;cursor:pointer}
+.chk input{width:18px;height:18px;accent-color:var(--lime-2);flex:none}
+.gm-pkgs{margin-top:16px;padding:14px;border-radius:16px;background:var(--chip)}
+.gm-pkgs h4{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.03em;margin-bottom:10px}
+.np-row{display:grid;grid-template-columns:1fr 120px auto;gap:8px;margin-bottom:8px}
+.np-row .adm-input{height:40px;background:var(--surface)}
+#gameForm .cta{width:100%;margin-top:16px}
+@media (max-width:540px){
+  .gm-grid,.gm-checks{grid-template-columns:1fr}
+  .np-row{grid-template-columns:1fr 92px auto}
+  .pkg-row.manual{flex-wrap:wrap}
+  .pkg-row.manual .pkg-title{flex-basis:100%}
+  .pkg-row.manual .pkg-price{flex:1;width:auto}
+}

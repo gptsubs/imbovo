@@ -9,9 +9,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Unbounded:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=1796669712">
-<link rel="stylesheet" href="admin.css?v=1796669712">
-<script src="theme.js?v=1796669712"></script>
+<link rel="stylesheet" href="styles.css?v=1796670512">
+<link rel="stylesheet" href="admin.css?v=1796670512">
+<script src="theme.js?v=1796670512"></script>
 </head>
 <body class="adm">
 <header class="adm-top">
@@ -132,8 +132,46 @@
   </form>
 </div>
 
+<!-- ───────── Ручная игра или сервис ───────── -->
+<div class="modal" id="gameModal" hidden>
+  <form class="dialog adm-dialog-lg" id="gameForm" novalidate>
+    <button type="button" class="icon-btn x" data-close aria-label="Закрыть">✕</button>
+    <h2 id="gmTitle">Новая игра или сервис</h2>
+    <p class="sub-t">Товары этой игры выдаёте вы: после оплаты заказ появится во вкладке «Заказы» и будет ждать выдачи.</p>
+    <div class="gm-icon">
+      <img id="gmIconImg" src="assets/icon.svg" alt="" width="88" height="88">
+      <div>
+        <button type="button" class="adm-btn adm-btn-sm" id="gmIconPick">Загрузить иконку</button>
+        <button type="button" class="adm-btn adm-btn-sm adm-btn-ghost" id="gmIconDel" hidden>Убрать</button>
+        <small>Квадратная картинка JPG, PNG или WebP — обрежется по центру.</small>
+      </div>
+      <input type="file" id="gmIconFile" accept="image/png,image/jpeg,image/webp" hidden>
+    </div>
+    <div class="gm-grid">
+      <label class="field"><span>Название</span><input id="gmName" class="adm-input" maxlength="60" placeholder="например, Clash of Clans"></label>
+      <label class="field"><span>Подпись под иконкой</span><input id="gmCur" class="adm-input" maxlength="40" placeholder="Гемы, Подписка, Gift Card…"></label>
+      <label class="field"><span>Категория</span><select id="gmCat" class="adm-input"></select></label>
+      <label class="field"><span>Что спросить у покупателя</span><input id="gmField" class="adm-input" maxlength="40" placeholder="ID игрока, Email, Логин…"></label>
+      <label class="field gm-wide"><span>Подсказка в этом поле</span><input id="gmPh" class="adm-input" maxlength="60" placeholder="например, 123456789"></label>
+    </div>
+    <div class="gm-checks">
+      <label class="chk"><input type="checkbox" id="gmPopular"> В «Популярном» на главной</label>
+      <label class="chk"><input type="checkbox" id="gmFresh"> Метка «Новинка»</label>
+      <label class="chk"><input type="checkbox" id="gmCode"> Выдаётся кодом (предупредить о записи экрана)</label>
+      <label class="chk" id="gmHiddenRow"><input type="checkbox" id="gmHidden"> Пока не показывать на сайте</label>
+    </div>
+    <div class="gm-pkgs" id="gmPkgs">
+      <h4>Товары и цены</h4>
+      <div id="gmPkgList"></div>
+      <button type="button" class="adm-btn adm-btn-sm" id="gmAddPkg">+ ещё товар</button>
+    </div>
+    <p class="err" id="gmErr" hidden></p>
+    <button class="cta" type="submit" id="gmSubmit">Создать</button>
+  </form>
+</div>
+
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-<script src="api.js?v=1796669712"></script>
-<script src="admin.js?v=1796669712"></script>
+<script src="api.js?v=1796670512"></script>
+<script src="admin.js?v=1796670512"></script>
 </body>
 </html>

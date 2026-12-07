@@ -3,7 +3,7 @@
   const $$ = s => [...document.querySelectorAll(s)];
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const rub = n => Number(n).toLocaleString('ru-RU') + ' ₽';
-  const icon = g => 'assets/games/' + g.icon;
+  const icon = g => g.iconUrl || 'assets/games/' + g.icon;
   const store = {
     get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
