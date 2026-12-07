@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Вариант 1 — как у FunPay · Vaigame</title>
+<link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Unbounded:wght@500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="shared.css?v=1">
+<script src="/theme.js"></script>
+<style>
+/* FunPay: справочник «игра → подразделы», внутри — таблица предложений */
+.fp-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:14px}
+.fp-head .lead{margin-top:6px}
+.fp-sort{display:inline-flex;align-items:center;gap:7px;font-size:13.5px;color:var(--muted);white-space:nowrap}
+.fp-sort .i{width:16px;height:16px;color:var(--lime-2)}
+.fp-sort b{color:var(--ink)}
+.fp-abc{display:flex;flex-wrap:wrap;gap:2px;margin-bottom:12px}
+.fp-l{flex:none;min-width:30px;height:30px;padding:0 6px;border-radius:9px;font-weight:600;font-size:13.5px;color:var(--ink-2)}
+.fp-l:hover:not(:disabled){background:var(--chip)}
+.fp-l:disabled{color:var(--line);cursor:default}
+[data-theme="dark"] .fp-l:disabled{color:#3a3a3e}
+.fp-l.on{background:var(--ink);color:var(--bg)}
+.fp-all{padding:0 10px}
+.fp-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.fp-bar .tog{margin-left:auto}
+.fp-dir{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:28px;border-top:1px solid var(--line)}
+.fp-it{display:grid;grid-template-columns:44px minmax(0,1fr) auto;column-gap:12px;row-gap:3px;align-items:center;padding:11px 4px;border-bottom:1px solid var(--line)}
+.fp-it img{width:44px;height:44px;border-radius:12px;object-fit:cover;grid-row:span 2}
+.fp-nm{font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fp-nm:hover{color:var(--lime-2)}
+.fp-n{font-size:12px;color:var(--muted);white-space:nowrap}
+.fp-subs{grid-column:2 / span 2;display:flex;gap:2px 12px;flex-wrap:wrap;font-size:13px;line-height:1.35}
+.fp-subs a{color:var(--lime-2);font-weight:500;white-space:nowrap}
+.fp-subs a:hover{text-decoration:underline}
+.fp-subs small{color:var(--muted);font-size:11.5px}
+
+.fp-gh{display:flex;gap:16px;align-items:center;margin-bottom:16px}
+.fp-gh>img{width:72px;height:72px;border-radius:18px;object-fit:cover;flex:none}
+.fp-ghx{min-width:0}
+.fp-back{display:inline-flex;align-items:center;gap:4px;font-size:13px;color:var(--muted);font-weight:500;margin-bottom:2px}
+.fp-back .i{width:15px;height:15px}
+.fp-back:hover{color:var(--ink)}
+.fp-gh .lead{max-width:780px;margin-top:4px}
+.fp-stat{margin-left:auto;text-align:right;flex:none}
+.fp-stat b{display:block;font:700 22px var(--display);letter-spacing:-.02em}
+.fp-stat span{font-size:12.5px;color:var(--muted)}
+.fp-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.fp-tbl{border:1px solid var(--line);border-radius:18px;overflow:hidden}
+.fp-tr{display:grid;grid-template-columns:minmax(0,1fr) 180px 92px 104px 96px;align-items:center;gap:12px;padding:6px 8px 6px 16px;border-top:1px solid var(--line);cursor:pointer}
+.fp-tr:first-child{border-top:0}
+.fp-tr:not(.fp-th):hover{background:var(--chip)}
+.fp-th{background:var(--side);font-size:12.5px;font-weight:600;color:var(--muted);cursor:default;padding-top:9px;padding-bottom:9px}
+.fp-th button{font-size:12.5px;font-weight:600;color:var(--muted);text-align:left}
+.fp-th button:hover,.fp-th button.on{color:var(--ink)}
+.fp-d{min-width:0;display:flex;align-items:center;gap:8px}
+.fp-d b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.fp-d small{font-size:12.5px;color:var(--muted);white-space:nowrap}
+.fp-num{font-weight:600;font-variant-numeric:tabular-nums;color:var(--ink-2)}
+.fp-pr{font:700 15px var(--display);letter-spacing:-.01em;white-space:nowrap}
+.fp-tr .btn{width:100%}
+
+@media (max-width:1100px){
+  .fp-dir{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .fp-tr{grid-template-columns:minmax(0,1fr) 80px 96px 92px}
+  .fp-hd{display:none}
+}
+@media (max-width:860px){
+  .fp-head{flex-direction:column;align-items:flex-start;gap:6px}
+  .fp-abc{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  .fp-bar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-right:-14px;padding-right:14px}
+  .fp-bar .tog{margin-left:0}
+  .fp-dir{grid-template-columns:minmax(0,1fr)}
+  .fp-gh{flex-wrap:wrap}
+  .fp-gh>img{width:56px;height:56px}
+  .fp-stat{display:none}
+  .fp-tr{grid-template-columns:minmax(0,1fr) auto;padding-right:12px}
+  .fp-num,.fp-th button:first-of-type,.fp-tr>span:last-child,.fp-d small{display:none}
+  .fp-d{flex-wrap:wrap;row-gap:2px}
+}
+</style>
+</head>
+<body data-v="1">
+<div id="app" class="app"></div>
+<script src="shared.js?v=1"></script>
+<script src="v1.js?v=1"></script>
+</body>
+</html>
