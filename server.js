@@ -139,6 +139,7 @@ const manualGame = r => ({
   iconUrl: r.icon ? `game-icons/${r.icon}` : 'assets/icon.svg', manual: true,
   ...(r.popular ? { popular: true } : {}), ...(r.fresh ? { fresh: true } : {}),
   field: { label: r.field_label, placeholder: r.field_placeholder || '' }, packages: [],
+  ...(r.description ? { desc: r.description } : {}),
 });
 const manualGames = () => db.prepare('SELECT * FROM custom_games WHERE deleted_at IS NULL ORDER BY created_at').all().map(manualGame);
 const allBaseGames = () => [...catalog.games, ...manualGames()];
@@ -180,6 +181,13 @@ const cleanText = (v, min, max, label) => {
   if (t.length < min || t.length > max) throw httpError(400, `${label}: от ${min} до ${max} символов.`);
   return t;
 };
+// Описание для покупателя: до 400 символов, переносы строк сохраняем (не больше одной пустой строки подряд).
+const DESC_MAX = 400;
+const cleanDesc = (v, label) => {
+  const t = String(v ?? '').replace(/\r\n?/g, '\n').split('\n').map(s => s.replace(/[ \t ]+/g, ' ').trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  if (t.length > DESC_MAX) throw httpError(400, `${label}: описание — не длиннее ${DESC_MAX} символов.`);
+  return t;
+};
 // Поля ручной игры: при создании обязательны, при изменении берутся из прежней записи.
 function manualGameFields(body, prev) {
   const pick = (k, col) => body[k] !== undefined ? body[k] : prev?.[col];
@@ -191,6 +199,7 @@ function manualGameFields(body, prev) {
     fieldPlaceholder: String(pick('fieldPlaceholder', 'field_placeholder') ?? '').trim().replace(/\s+/g, ' ').slice(0, 60),
     popular: body.popular !== undefined ? !!body.popular : !!prev?.popular,
     fresh: body.fresh !== undefined ? !!body.fresh : !!prev?.fresh,
+    desc: cleanDesc(pick('desc', 'description'), 'Игра'),
   };
   if (!catalog.categories.some(c => c.id === f.cat)) throw httpError(400, 'Выберите категорию.');
   return f;
@@ -199,7 +208,47 @@ function manualPkgFields(conf, label) {
   const title = cleanText(conf.title, 2, 80, `${label}: название`);
   const price = Math.round(Number(conf.price));
   if (!(price > 0 && price <= 1_000_000)) throw httpError(400, `${label}: цена от 1 до 1 000 000 ₽.`);
-  return { title, price };
+  return { title, price, desc: cleanDesc(conf.desc, label) };
+}
+// Игры из catalog.json: название, подпись, категорию, поле получателя, метки, иконку и описание можно заменить в админке (meta_json).
+const META_KEYS = ['name', 'cur', 'cat', 'fieldLabel', 'fieldPlaceholder', 'popular', 'fresh'];
+const baseMetaOrig = b => ({ name: b.name, cur: b.cur, cat: b.cat, fieldLabel: b.field.label, fieldPlaceholder: b.field.placeholder || '', popular: !!b.popular, fresh: !!b.fresh });
+function applyGameMeta(g, meta) {
+  if (meta.name) g.name = meta.name;
+  if (meta.cur) g.cur = meta.cur;
+  if (meta.cat && catalog.categories.some(c => c.id === meta.cat)) g.cat = meta.cat;
+  if (meta.fieldLabel || meta.fieldPlaceholder != null) {
+    g.field = { ...g.field, ...(meta.fieldLabel ? { label: meta.fieldLabel } : {}), ...(meta.fieldPlaceholder != null ? { placeholder: meta.fieldPlaceholder } : {}) };
+  }
+  for (const k of ['popular', 'fresh']) if (meta[k] != null) { if (meta[k]) g[k] = true; else delete g[k]; }
+  if (meta.icon) g.iconUrl = `game-icons/${meta.icon}`;
+  if (meta.desc != null) { if (meta.desc) g.desc = meta.desc; else delete g.desc; } // '' — убрать описание из каталога
+}
+const parseJson = (s, def) => { try { return (s && JSON.parse(s)) || def; } catch { return def; } };
+// Пустые записи о товаре (виден, цена и тексты не заданы) не храним — иначе игра выглядит «изменённой».
+const pkgOvUsed = o => !!o && (o.price != null || !!o.hidden || !!o.title || o.desc !== undefined);
+// Карточка игры из catalog.json: храним только то, что отличается от каталога. resetMeta — вернуть всё как в каталоге.
+function saveBaseGameMeta(user, base, body) {
+  if (body.delete === true) throw httpError(400, 'Игру из основного каталога нельзя удалить — её можно скрыть.');
+  const prev = db.prepare('SELECT meta_json FROM catalog_overrides WHERE game_id = ?').get(base.id);
+  const meta = parseJson(prev?.meta_json, {});
+  const orig = baseMetaOrig(base);
+  let next = {};
+  if (body.resetMeta !== true) {
+    const cur = { ...orig, ...meta };
+    const f = manualGameFields(body, { name: cur.name, cur: cur.cur, cat: cur.cat, field_label: cur.fieldLabel, field_placeholder: cur.fieldPlaceholder, popular: cur.popular, fresh: cur.fresh, description: meta.desc ?? base.desc ?? '' });
+    for (const k of META_KEYS) if (f[k] !== orig[k]) next[k] = f[k];
+    if (f.desc !== (base.desc || '')) next.desc = f.desc;
+    if (body.icon === undefined && meta.icon) next.icon = meta.icon;
+    else if (body.icon) next.icon = saveGameIcon(base.id, body.icon);
+  }
+  const json = Object.keys(next).length ? JSON.stringify(next) : null;
+  db.prepare(`INSERT INTO catalog_overrides (game_id, hidden, packages_json, meta_json, updated_at, updated_by) VALUES (?, 0, '{}', ?, datetime('now'), ?)
+    ON CONFLICT(game_id) DO UPDATE SET meta_json = excluded.meta_json, updated_at = datetime('now'), updated_by = excluded.updated_by`)
+    .run(base.id, json, user.name || user.email);
+  if (meta.icon && meta.icon !== next.icon) removeGameIcon(meta.icon);
+  logAdmin(user, 'game.update', base.id, body.resetMeta === true ? `${base.name}: карточка как в каталоге` : `${next.name || base.name}: изменена карточка (${Object.keys(next).join(', ') || 'как в каталоге'})`);
+  return { ok: true };
 }
 const newPkgId = () => 'm' + crypto.randomBytes(4).toString('hex');
 
@@ -219,15 +268,17 @@ function getEffectiveCatalog({ includeHidden = false } = {}) {
     const ov = ovMap.get(base.id);
     const hidden = !!(ov && ov.hidden);
     if (!includeHidden && hidden) continue;
-    let pkgOv = {};
-    let customOv = null;
-    try { if (ov?.packages_json) pkgOv = JSON.parse(ov.packages_json); } catch {}
-    try { if (ov?.custom_json) customOv = JSON.parse(ov.custom_json); } catch {}
+    const pkgOv = parseJson(ov?.packages_json, {});
+    const customOv = parseJson(ov?.custom_json, null);
+    const meta = base.manual ? {} : parseJson(ov?.meta_json, {});
 
     const g = { ...base };
+    applyGameMeta(g, meta);
     if (includeHidden) {
       g.hidden = hidden;
-      g.hasOverride = !!ov;
+      // «Изменена»: цены, видимость, тексты товаров или лимиты (это сбрасывает «Сброс»); тексты карточки — отдельно.
+      g.hasOverride = hidden || Object.values(pkgOv).some(pkgOvUsed) || !!(customOv && Object.keys(customOv).length);
+      if (!base.manual) { g.metaOverride = Object.keys(meta).length > 0; g.orig = { ...baseMetaOrig(base), iconUrl: 'assets/games/' + base.icon }; }
       g.updatedAt = ov?.updated_at || null;
       g.updatedBy = ov?.updated_by || null;
     }
@@ -252,11 +303,15 @@ function getEffectiveCatalog({ includeHidden = false } = {}) {
       const manual = po.price != null && Number(po.price) > 0 ? Math.round(Number(po.price)) : null;
       const auto = pc.auto && supplierSpec(base.id, bp.id) ? markupPriceFor(pc, base.id, supCosts.get(`${base.id}/${bp.id}`)) : null;
       const price = manual ?? auto ?? bp.price;
-      pkgs.push(includeHidden ? { ...bp, basePrice: bp.price, price, hidden: pHidden, autoPrice: auto, pinned: manual != null } : { ...bp, price });
+      // Название и описание товара — свои из админки или из каталога ('' в админке — без описания).
+      const desc = po.desc !== undefined ? po.desc : bp.desc || '';
+      const texts = { title: po.title || bp.title, ...(desc ? { desc } : {}) };
+      pkgs.push(includeHidden ? { ...bp, ...texts, baseTitle: bp.title, basePrice: bp.price, price, hidden: pHidden, autoPrice: auto, pinned: manual != null } : { ...bp, ...texts, price });
     }
     for (const cp of extraPkgs.get(base.id) || []) {
       if (!includeHidden && cp.hidden) continue;
-      pkgs.push(includeHidden ? { id: cp.id, title: cp.title, price: cp.price, basePrice: cp.price, hidden: !!cp.hidden, manual: true } : { id: cp.id, title: cp.title, price: cp.price });
+      const desc = cp.description ? { desc: cp.description } : {};
+      pkgs.push(includeHidden ? { id: cp.id, title: cp.title, ...desc, price: cp.price, basePrice: cp.price, hidden: !!cp.hidden, manual: true } : { id: cp.id, title: cp.title, ...desc, price: cp.price });
     }
     if (!includeHidden && !base.custom && !base.partner && pkgs.length === 0) continue;
     g.packages = pkgs;
@@ -1554,27 +1609,31 @@ const routes = {
         const row = manualRows.get(pid);
         if (!row || !conf || typeof conf !== 'object') continue;
         if (conf.delete === true) { manualOps.push(['delete', row]); continue; }
-        const f = manualPkgFields({ title: conf.title ?? row.title, price: conf.price ?? row.price }, `Товар «${row.title}»`);
+        const f = manualPkgFields({ title: conf.title ?? row.title, price: conf.price ?? row.price, desc: conf.desc ?? row.description }, `Товар «${row.title}»`);
         manualOps.push(['update', row, { ...f, hidden: typeof conf.hidden === 'boolean' ? conf.hidden : !!row.hidden }]);
       }
     }
     const added = Array.isArray(body.added) ? body.added : [];
     if (manualRows.size + added.length > 100) throw httpError(400, 'Слишком много товаров у одной игры (максимум 100 ручных).');
     added.forEach((a, i) => manualOps.push(['add', null, { ...manualPkgFields(a || {}, `Новый товар ${i + 1}`), hidden: !!a?.hidden }]));
+    const prev = db.prepare('SELECT * FROM catalog_overrides WHERE game_id = ?').get(base.id);
     if (body.reset) {
-      db.prepare('DELETE FROM catalog_overrides WHERE game_id = ?').run(base.id);
-      logAdmin(user, 'catalog.reset', base.id, `${base.name}: сброс к базовым ценам`);
+      // Сброс цен, видимости и текстов товаров. Карточку игры (название, иконку…) и «запись экрана» он не трогает.
+      if (prev && (prev.meta_json || prev.record_warning != null)) {
+        db.prepare(`UPDATE catalog_overrides SET hidden = 0, packages_json = '{}', custom_json = NULL, updated_at = datetime('now'), updated_by = ? WHERE game_id = ?`)
+          .run(user.name || user.email, base.id);
+      } else db.prepare('DELETE FROM catalog_overrides WHERE game_id = ?').run(base.id);
+      logAdmin(user, 'catalog.reset', base.id, `${base.name}: сброс цен, видимости и текстов товаров`);
       return { ok: true };
     }
-    const prev = db.prepare('SELECT * FROM catalog_overrides WHERE game_id = ?').get(base.id);
-    let pkgOv = {};
-    let customOv = null;
-    try { if (prev?.packages_json) pkgOv = JSON.parse(prev.packages_json); } catch {}
-    try { if (prev?.custom_json) customOv = JSON.parse(prev.custom_json); } catch {}
+    const pkgOv = parseJson(prev?.packages_json, {});
+    let customOv = parseJson(prev?.custom_json, null);
     const hidden = typeof body.hidden === 'boolean' ? (body.hidden ? 1 : 0) : (prev ? prev.hidden : 0);
+    let renamed = 0;
     if (body.packages && typeof body.packages === 'object') {
       for (const [pid, conf] of Object.entries(body.packages)) {
-        if (!base.packages.some(p => p.id === pid)) continue;
+        const bp = base.packages.find(p => p.id === pid);
+        if (!bp || !conf || typeof conf !== 'object') continue;
         const next = { ...(pkgOv[pid] || {}) };
         if (conf.price === null || conf.price === '') {
           delete next.price;
@@ -1584,7 +1643,20 @@ const routes = {
           next.price = pr;
         }
         if (typeof conf.hidden === 'boolean') next.hidden = conf.hidden;
-        pkgOv[pid] = next;
+        // Своё название (пустое или как в каталоге — убрать) и описание товара.
+        if (conf.title !== undefined) {
+          const t = String(conf.title ?? '').trim().replace(/\s+/g, ' ');
+          const was = next.title || '';
+          if (!t || t === bp.title) delete next.title;
+          else next.title = cleanText(t, 2, 80, `Товар «${bp.title}»: название`);
+          if ((next.title || '') !== was) renamed++;
+        }
+        if (conf.desc !== undefined) {
+          const d = cleanDesc(conf.desc, `Товар «${bp.title}»`);
+          if (d === (bp.desc || '')) delete next.desc; else next.desc = d;
+        }
+        if (!next.hidden) delete next.hidden;
+        if (pkgOvUsed(next)) pkgOv[pid] = next; else delete pkgOv[pid];
       }
     }
     if (body.custom && base.custom && typeof body.custom === 'object') {
@@ -1612,8 +1684,8 @@ const routes = {
       for (const [op, row, f] of manualOps) {
         counts[op]++;
         if (op === 'delete') db.prepare(`UPDATE custom_packages SET deleted_at = datetime('now') WHERE game_id = ? AND id = ?`).run(base.id, row.id);
-        else if (op === 'update') db.prepare('UPDATE custom_packages SET title = ?, price = ?, hidden = ? WHERE game_id = ? AND id = ?').run(f.title, f.price, f.hidden ? 1 : 0, base.id, row.id);
-        else db.prepare('INSERT INTO custom_packages (game_id, id, title, price, hidden, sort) VALUES (?, ?, ?, ?, ?, ?)').run(base.id, newPkgId(), f.title, f.price, f.hidden ? 1 : 0, ++sort);
+        else if (op === 'update') db.prepare('UPDATE custom_packages SET title = ?, price = ?, hidden = ?, description = ? WHERE game_id = ? AND id = ?').run(f.title, f.price, f.hidden ? 1 : 0, f.desc || null, base.id, row.id);
+        else db.prepare('INSERT INTO custom_packages (game_id, id, title, price, hidden, sort, description) VALUES (?, ?, ?, ?, ?, ?, ?)').run(base.id, newPkgId(), f.title, f.price, f.hidden ? 1 : 0, ++sort, f.desc || null);
       }
       db.prepare(`INSERT INTO catalog_overrides (game_id, hidden, packages_json, custom_json, updated_at, updated_by)
         VALUES (?, ?, ?, ?, datetime('now'), ?)
@@ -1627,7 +1699,7 @@ const routes = {
       db.prepare('UPDATE catalog_overrides SET record_warning = ? WHERE game_id = ?').run(body.recordWarning ? 1 : 0, base.id);
       logAdmin(user, 'catalog.record_warning', base.id, `${base.name}: предупреждение о записи экрана ${body.recordWarning ? 'включено' : 'выключено'}`);
     }
-    logAdmin(user, 'catalog.update', base.id, `${base.name}: ${hidden ? 'скрыта' : 'видна'}${body.packages ? ', обновлены цены/пакеты' : ''}${body.custom ? ', обновлена комиссия/лимиты' : ''}`);
+    logAdmin(user, 'catalog.update', base.id, `${base.name}: ${hidden ? 'скрыта' : 'видна'}${body.packages ? ', обновлены цены/пакеты' : ''}${renamed ? `, переименовано товаров: ${renamed}` : ''}${body.custom ? ', обновлена комиссия/лимиты' : ''}`);
     return { ok: true };
   },
 
@@ -1640,9 +1712,9 @@ const routes = {
     const icon = body.icon ? saveGameIcon(id, body.icon) : null;
     db.exec('BEGIN');
     try {
-      db.prepare(`INSERT INTO custom_games (id, name, cur, cat, icon, field_label, field_placeholder, popular, fresh, updated_by)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(id, f.name, f.cur, f.cat, icon, f.fieldLabel, f.fieldPlaceholder, f.popular ? 1 : 0, f.fresh ? 1 : 0, user.name || user.email);
-      pkgs.forEach((p, i) => db.prepare('INSERT INTO custom_packages (game_id, id, title, price, sort) VALUES (?, ?, ?, ?, ?)').run(id, newPkgId(), p.title, p.price, i + 1));
+      db.prepare(`INSERT INTO custom_games (id, name, cur, cat, icon, field_label, field_placeholder, popular, fresh, description, updated_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(id, f.name, f.cur, f.cat, icon, f.fieldLabel, f.fieldPlaceholder, f.popular ? 1 : 0, f.fresh ? 1 : 0, f.desc || null, user.name || user.email);
+      pkgs.forEach((p, i) => db.prepare('INSERT INTO custom_packages (game_id, id, title, price, sort, description) VALUES (?, ?, ?, ?, ?, ?)').run(id, newPkgId(), p.title, p.price, i + 1, p.desc || null));
       if (body.hidden || body.recordWarning) {
         db.prepare(`INSERT INTO catalog_overrides (game_id, hidden, packages_json, record_warning, updated_by) VALUES (?, ?, '{}', ?, ?)`)
           .run(id, body.hidden ? 1 : 0, body.recordWarning ? 1 : null, user.name || user.email);
@@ -1655,6 +1727,7 @@ const routes = {
 
   'POST /api/admin/games/:id': ({ user, params, body }) => {
     requireAdmin(user);
+    if (gamesById.has(params.id)) return saveBaseGameMeta(user, gamesById.get(params.id), body);
     const row = db.prepare('SELECT * FROM custom_games WHERE id = ? AND deleted_at IS NULL').get(params.id);
     if (!row) throw httpError(404, 'Ручная игра не найдена.');
     if (body.delete === true) {
@@ -1668,8 +1741,8 @@ const routes = {
     if (body.icon === null) icon = null;
     else if (body.icon) icon = saveGameIcon(row.id, body.icon);
     db.prepare(`UPDATE custom_games SET name = ?, cur = ?, cat = ?, icon = ?, field_label = ?, field_placeholder = ?, popular = ?, fresh = ?,
-      updated_at = datetime('now'), updated_by = ? WHERE id = ?`)
-      .run(f.name, f.cur, f.cat, icon, f.fieldLabel, f.fieldPlaceholder, f.popular ? 1 : 0, f.fresh ? 1 : 0, user.name || user.email, row.id);
+      description = ?, updated_at = datetime('now'), updated_by = ? WHERE id = ?`)
+      .run(f.name, f.cur, f.cat, icon, f.fieldLabel, f.fieldPlaceholder, f.popular ? 1 : 0, f.fresh ? 1 : 0, f.desc || null, user.name || user.email, row.id);
     if (icon !== row.icon) removeGameIcon(row.icon);
     logAdmin(user, 'game.update', row.id, `${f.name}: изменена`);
     return { ok: true };
@@ -2714,6 +2787,15 @@ function migrate() {
         PRIMARY KEY (game_id, id)
       );
       PRAGMA user_version = 11;
+    `);
+  }
+  if (version < 12) {
+    // v12: свои тексты из админки — описания товаров и ручных игр, карточка игры из catalog.json (meta_json).
+    db.exec(`
+      ALTER TABLE catalog_overrides ADD COLUMN meta_json TEXT;
+      ALTER TABLE custom_packages ADD COLUMN description TEXT;
+      ALTER TABLE custom_games ADD COLUMN description TEXT;
+      PRAGMA user_version = 12;
     `);
   }
 }

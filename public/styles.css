@@ -355,6 +355,8 @@ body.collapsed .side-head{flex-direction:column;gap:8px;padding:4px 0 12px}
 .g-head img{width:112px;height:112px;border-radius:28px;box-shadow:0 0 0 1px var(--line);flex:none}
 .g-head h1{font:800 clamp(28px,4vw,48px)/1.02 var(--display);letter-spacing:-.04em}
 .g-head p{color:var(--muted);margin-top:8px}
+.g-head .g-desc{max-width:680px;font-size:14.5px;line-height:1.5;white-space:pre-line;overflow-wrap:anywhere}
+.card.dark .pack-desc{margin-top:12px;padding:10px 12px;border-radius:12px;background:var(--panel-2);border:1px solid var(--panel-line);color:var(--panel-ink);font-size:13px;line-height:1.5;white-space:pre-line;overflow-wrap:anywhere}
 .g-body{display:grid;grid-template-columns:1fr 380px;gap:28px;margin-top:32px;align-items:start}
 .step-title{font:700 18px var(--display);letter-spacing:-.02em;margin-bottom:14px;display:flex;gap:10px;align-items:center}
 .step-title i{font-style:normal;width:28px;height:28px;border-radius:9px;background:var(--lime);color:var(--lime-ink);display:grid;place-items:center;font-size:13px}

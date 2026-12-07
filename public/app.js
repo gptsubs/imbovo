@@ -555,7 +555,7 @@
     let region = custom ? (regions.find(r => r.cur === store.get('vaigame-steam-region', 'RUB')) || regions[0]) : null;
     $('#view-game').innerHTML = `
       <nav class="crumbs"><a href="#/">Главная</a><span>/</span><span>${esc(cat.name)}</span><span>/</span><span>${esc(g.name)}</span></nav>
-      <div class="g-head"><img src="${icon(g)}" alt="" width="112" height="112"><div><h1>${esc(g.name)}</h1><p>${esc(g.cur)} · выдача за 1–5 минут · без пароля от аккаунта</p></div></div>
+      <div class="g-head"><img src="${icon(g)}" alt="" width="112" height="112"><div><h1>${esc(g.name)}</h1><p>${esc(g.cur)} · выдача за 1–5 минут · без пароля от аккаунта</p>${g.desc ? `<p class="g-desc">${esc(g.desc)}</p>` : ''}</div></div>
       <div class="g-body">
         <div>
           <div class="g-block">
@@ -578,6 +578,7 @@
             <div class="row" id="sDiscRow" hidden><span>Скидка</span><b id="sDisc" style="color:var(--ok)">—</b></div>
             <div class="row"><span id="sFeeLbl">Комиссия</span><b id="sFee">0 ₽</b></div>
           </div>
+          ${custom ? '' : '<p class="pack-desc" id="gPackDesc" hidden></p>'}
           <div class="sum-acc">
             <label class="field"><span>${esc(g.field.label)}</span><input id="gAccount" placeholder="${esc(g.field.placeholder)}" autocomplete="off"${isEmailField ? ` type="email" inputmode="email" value="${esc(user?.email || '')}"` : ''}></label>
             ${(g.extra || []).map(f => f.options
@@ -631,6 +632,9 @@
         if (svcPct()) $('#sSvc').textContent = `${rub(svc)} (${svcPct()}%)`;
       } else {
         $('#sItem').textContent = pkg.title;
+        // Описание выбранного товара (задаётся в админке).
+        $('#gPackDesc').hidden = !pkg.desc;
+        $('#gPackDesc').textContent = pkg.desc || '';
       }
       let finalTotal = rawTotal;
       if (appliedPromo && rawTotal > 0) {

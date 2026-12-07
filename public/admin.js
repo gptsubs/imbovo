@@ -185,16 +185,16 @@
           <div class="cat-head">
             <img src="${esc(gIcon(g))}" alt="">
             <div class="cat-info">
-              <b>${esc(g.name)}</b> ${g.hidden ? '<span class="adm-pill bad">Скрыта</span>' : !(g.packages || []).some(p => !p.hidden) && !g.custom ? '<span class="adm-pill bad">Не видна: нет товаров</span>' : '<span class="adm-pill ok">На витрине</span>'} ${g.manual ? '<span class="adm-pill adm-p" title="Добавлена в админке, выдаётся вручную">ручная</span>' : g.hasOverride ? '<span class="adm-pill adm-p">изменена</span>' : ''} ${g.recordWarning ? '<span class="adm-pill adm-p" title="Перед открытием кода клиент видит требование записи экрана">🎥 запись экрана</span>' : ''}
+              <b>${esc(g.name)}</b> ${g.hidden ? '<span class="adm-pill bad">Скрыта</span>' : !(g.packages || []).some(p => !p.hidden) && !g.custom ? '<span class="adm-pill bad">Не видна: нет товаров</span>' : '<span class="adm-pill ok">На витрине</span>'} ${g.manual ? '<span class="adm-pill adm-p" title="Добавлена в админке, выдаётся вручную">ручная</span>' : g.hasOverride || g.metaOverride ? `<span class="adm-pill adm-p" title="${g.metaOverride ? 'Изменена карточка игры. ' : ''}${g.hasOverride ? 'Изменены цены, видимость или тексты товаров.' : ''}">изменена</span>` : ''} ${g.recordWarning ? '<span class="adm-pill adm-p" title="Перед открытием кода клиент видит требование записи экрана">🎥 запись экрана</span>' : ''}
               <small>${esc(g.cur)} · ${priceRange}${g.updatedBy ? ` · изм. ${esc(g.updatedBy)}` : ''}</small>
             </div>
             <div class="cat-actions">
               <button type="button" class="adm-btn adm-btn-sm" data-rec-game="${esc(g.id)}" title="Предупреждение о записи экрана и невозврате перед открытием кода">🎥 ${g.recordWarning ? 'Запись: вкл' : 'Запись: выкл'}</button>
               <button type="button" class="adm-btn adm-btn-sm" data-toggle-game="${esc(g.id)}">${g.hidden ? 'Показать' : 'Скрыть'}</button>
               <button type="button" class="adm-btn adm-btn-sm" data-expand-game="${esc(g.id)}">${isOpen ? 'Свернуть ▲' : g.custom ? 'Наценка и лимиты ▼' : 'Товары и цены ▼'}</button>
-              ${g.manual ? `<button type="button" class="adm-btn adm-btn-sm" data-edit-game="${esc(g.id)}">Изменить</button>
-                <button type="button" class="adm-btn adm-btn-sm adm-btn-danger" data-del-game="${esc(g.id)}">Удалить</button>`
-              : g.hasOverride ? `<button type="button" class="adm-btn adm-btn-sm adm-btn-danger" data-reset-game="${esc(g.id)}" title="Вернуть базовые цены и видимость (ручные товары останутся)">Сброс</button>` : ''}
+              <button type="button" class="adm-btn adm-btn-sm" data-edit-game="${esc(g.id)}" title="Название, подпись, категория, поле получателя, иконка и описание игры">Изменить</button>
+              ${g.manual ? `<button type="button" class="adm-btn adm-btn-sm adm-btn-danger" data-del-game="${esc(g.id)}">Удалить</button>`
+              : g.hasOverride ? `<button type="button" class="adm-btn adm-btn-sm adm-btn-danger" data-reset-game="${esc(g.id)}" title="Вернуть базовые цены, видимость, названия и описания товаров (ручные товары и карточка игры останутся)">Сброс</button>` : ''}
             </div>
           </div>
           ${isOpen ? `<div class="cat-body">
@@ -203,12 +203,8 @@
               <label><span>Россия: мин. сумма, ₽</span><input type="number" min="10" max="500000" data-cf="min" value="${g.custom.min}"></label>
               <label><span>Россия: макс. сумма, ₽</span><input type="number" min="100" max="1000000" data-cf="max" value="${g.custom.max}"></label>
             </div>
-            <p class="cat-hint">Наценка добавляется к сумме пополнения во всех регионах. Комиссия платёжной системы считается отдельно при оплате (вкладка «Поставщики» → «Цены и комиссия»).</p>` : `<div class="pkg-grid">${(g.packages || []).map(p => p.manual ? manualPkgRow(p) : `
-              <div class="pkg-row${p.hidden ? ' is-hidden' : ''}" data-pid="${esc(p.id)}">
-                <div class="pkg-t"><b>${esc(p.title)}</b><small>${p.pinned ? 'закреплена · ' : p.autoPrice ? 'по наценке · ' : ''}база ${rub(p.basePrice ?? p.price)}</small></div>
-                <input class="pkg-price" type="number" min="1" max="1000000" value="${p.pinned ? p.price : ''}" placeholder="${p.price}" aria-label="Цена" title="Пустое поле — цена не закреплена: по наценке (если включено) или базовая">
-                <button type="button" class="adm-btn adm-btn-sm" data-toggle-pkg>${p.hidden ? 'Скрыт' : 'Виден'}</button>
-              </div>`).join('')}</div>`}
+            <p class="cat-hint">Наценка добавляется к сумме пополнения во всех регионах. Комиссия платёжной системы считается отдельно при оплате (вкладка «Поставщики» → «Цены и комиссия»).</p>` : `<div class="pkg-grid">${(g.packages || []).map(p => pkgRow(p)).join('')}</div>
+            <p class="cat-hint">Название и описание видит покупатель: описание показывается в блоке «Ваш заказ», когда выбран товар. Пустое название — как в каталоге, пустая цена — не закреплена.</p>`}
             <div class="pkg-save-bar">
               ${g.custom ? '' : `<button type="button" class="adm-btn adm-btn-sm" data-add-pkg>+ Добавить товар</button><small class="mut">${g.manual ? 'Все товары этой игры выдаются вручную.' : 'Добавленные вами товары выдаются вручную.'}</small>`}
               <span class="adm-sp"></span>
@@ -242,8 +238,8 @@
       }));
       box.querySelectorAll('[data-reset-game]').forEach(b => (b.onclick = async () => {
         const gid = b.dataset.resetGame;
-        if (!confirm(`Сбросить цены и видимость «${gamesMap[gid]?.name}» к базовым?`)) return;
-        try { await API.admin.updateGame(gid, { reset: true }); toast('Сброшено к базовым ценам'); stats(); renderTab(); }
+        if (!confirm(`Сбросить «${gamesMap[gid]?.name}»: цены, видимость, названия и описания товаров станут как в каталоге?\n\nРучные товары и карточка игры (название, иконка, описание) останутся.`)) return;
+        try { await API.admin.updateGame(gid, { reset: true }); toast('Сброшено: цены и товары как в каталоге'); stats(); renderTab(); }
         catch (e) { toast(e.message); }
       }));
       // Видимость, удаление и новые ручные товары — до нажатия «Сохранить изменения» только в форме.
@@ -252,7 +248,7 @@
         if (!b) return;
         if (b.dataset.addPkg !== undefined) {
           const grid = b.closest('.cat-body').querySelector('.pkg-grid');
-          grid.insertAdjacentHTML('beforeend', manualPkgRow(null));
+          grid.insertAdjacentHTML('beforeend', pkgRow(null));
           grid.lastElementChild.querySelector('.pkg-title').focus();
           return;
         }
@@ -263,7 +259,7 @@
           row.classList.toggle('is-del', del);
           b.textContent = del ? 'Вернуть' : 'Удалить';
           b.title = del ? 'Не удалять' : 'Удалить товар';
-          row.querySelectorAll('input').forEach(i => (i.disabled = del));
+          row.querySelectorAll('input, textarea').forEach(i => (i.disabled = del));
           return;
         }
         const nextHidden = !row.classList.contains('is-hidden');
@@ -295,14 +291,15 @@
           for (const r of card.querySelectorAll('.pkg-row')) {
             const v = r.querySelector('.pkg-price').value.trim();
             const hidden = r.classList.contains('is-hidden');
-            if (r.dataset.pid) { body.packages[r.dataset.pid] = { price: v === '' ? null : Number(v), hidden }; continue; }
             const title = r.querySelector('.pkg-title').value.trim();
+            const desc = r.querySelector('.pkg-desc').value.trim();
+            if (r.dataset.pid) { body.packages[r.dataset.pid] = { price: v === '' ? null : Number(v), hidden, title, desc }; continue; }
             if (r.classList.contains('is-new')) {
-              if (!title && !v) continue;
+              if (!title && !v && !desc) continue;
               if (!title || !(Number(v) > 0)) { toast('У нового товара укажите название и цену'); r.querySelector(title ? '.pkg-price' : '.pkg-title').focus(); return; }
-              body.added.push({ title, price: Number(v), hidden });
+              body.added.push({ title, price: Number(v), hidden, desc });
             } else {
-              body.packages[r.dataset.mid] = r.classList.contains('is-del') ? { delete: true } : { title, price: Number(v), hidden };
+              body.packages[r.dataset.mid] = r.classList.contains('is-del') ? { delete: true } : { title, price: Number(v), hidden, desc };
             }
           }
           const dels = Object.values(body.packages).filter(x => x.delete).length;
@@ -733,13 +730,23 @@
     }
   }
 
-  // ───────── Ручные товары и игры ─────────
-  function manualPkgRow(p) {
-    return `<div class="pkg-row manual${p ? '' : ' is-new'}${p?.hidden ? ' is-hidden' : ''}"${p ? ` data-mid="${esc(p.id)}"` : ''}>
-      <input class="pkg-title" maxlength="80" value="${p ? esc(p.title) : ''}" placeholder="Название, например «500 кристаллов»" aria-label="Название товара">
-      <input class="pkg-price" type="number" min="1" max="1000000" value="${p ? p.price : ''}" placeholder="₽" aria-label="Цена, ₽">
-      <button type="button" class="adm-btn adm-btn-sm" data-toggle-pkg>${p?.hidden ? 'Скрыт' : 'Виден'}</button>
-      <button type="button" class="adm-btn adm-btn-sm adm-btn-ghost pkg-x" data-del-pkg title="Удалить товар">Удалить</button>
+  // ───────── Товары игры (из каталога и ручные) и ручные игры ─────────
+  // p — товар из каталога админки; null — новый ручной товар. У товара из каталога пустое название — как в каталоге.
+  function pkgRow(p) {
+    const manual = !p || p.manual;
+    const renamed = p && !manual && p.title !== p.baseTitle;
+    const info = !p ? 'Новый товар — выдаёте вы'
+      : manual ? 'Ручной товар — выдаёте вы'
+      : `${p.pinned ? 'Цена закреплена' : p.autoPrice ? 'Цена по наценке' : 'Базовая цена'} · база ${rub(p.basePrice ?? p.price)}${renamed ? ` · в каталоге: «${esc(p.baseTitle)}»` : ''}`;
+    return `<div class="pkg-row${manual ? ' manual' : ''}${p ? '' : ' is-new'}${p?.hidden ? ' is-hidden' : ''}"${!p ? '' : manual ? ` data-mid="${esc(p.id)}"` : ` data-pid="${esc(p.id)}"`}>
+      <div class="pkg-line">
+        <input class="pkg-title" maxlength="80" value="${p ? esc(p.title) : ''}" placeholder="${manual ? 'Название, например «500 кристаллов»' : esc(p.baseTitle)}" aria-label="Название товара">
+        <input class="pkg-price" type="number" min="1" max="1000000" value="${!p ? '' : manual || p.pinned ? p.price : ''}" placeholder="${manual ? '₽' : p.price}" aria-label="Цена, ₽"${manual ? '' : ' title="Пустое поле — цена не закреплена: по наценке (если включено) или базовая"'}>
+        <button type="button" class="adm-btn adm-btn-sm" data-toggle-pkg>${p?.hidden ? 'Скрыт' : 'Виден'}</button>
+        ${manual ? '<button type="button" class="adm-btn adm-btn-sm adm-btn-ghost pkg-x" data-del-pkg title="Удалить товар">Удалить</button>' : ''}
+      </div>
+      <textarea class="pkg-desc" rows="1" maxlength="400" placeholder="Описание для покупателя (необязательно)" title="Что входит, как активировать, для какого региона. Покупатель видит описание в блоке «Ваш заказ», когда выбирает этот товар." aria-label="Описание товара">${p?.desc ? esc(p.desc) : ''}</textarea>
+      <small class="pkg-meta">${info}</small>
     </div>`;
   }
 
@@ -747,12 +754,17 @@
   const npRow = () => `<div class="np-row"><input class="adm-input np-t" maxlength="80" placeholder="Название товара"><input class="adm-input np-p" type="number" min="1" max="1000000" placeholder="Цена, ₽"><button type="button" class="adm-btn adm-btn-ghost" data-np-del title="Убрать строку">Убрать</button></div>`;
   function openGameModal(g, presetName = '') {
     editGame = g; gameIcon = undefined;
+    const isBase = !!g && !g.manual;
     $('#gmTitle').textContent = g ? `Изменить: ${g.name}` : 'Новая игра или сервис';
+    $('#gmSub').textContent = isBase
+      ? 'Игра из основного каталога. Здесь меняется только то, что видит покупатель, — товары, цены и автозакуп остаются как были.'
+      : 'Товары этой игры выдаёте вы: после оплаты заказ появится во вкладке «Заказы» и будет ждать выдачи.';
     $('#gmName').value = g ? g.name : presetName;
     $('#gmCur').value = g ? g.cur : '';
     $('#gmCat').innerHTML = fullCatalog.categories.map(c => `<option value="${esc(c.id)}"${(g ? g.cat : 'cur') === c.id ? ' selected' : ''}>${esc(c.name)}</option>`).join('');
     $('#gmField').value = g ? g.field.label : 'ID игрока';
     $('#gmPh').value = g ? g.field.placeholder || '' : '';
+    $('#gmDesc').value = g?.desc || '';
     $('#gmPopular').checked = !!g?.popular;
     $('#gmFresh').checked = g ? !!g.fresh : true;
     $('#gmCode').checked = !!g?.recordWarning;
@@ -761,7 +773,10 @@
     $('#gmPkgs').hidden = !!g;
     $('#gmPkgList').innerHTML = g ? '' : npRow() + npRow();
     $('#gmIconImg').src = g ? gIcon(g) : 'assets/icon.svg';
-    $('#gmIconDel').hidden = !g?.iconUrl || g.iconUrl === 'assets/icon.svg';
+    // У игры из каталога своя иконка лежит в game-icons; «Исходная» возвращает иконку из каталога.
+    $('#gmIconDel').textContent = isBase ? 'Исходная' : 'Убрать';
+    $('#gmIconDel').hidden = isBase ? !String(g.iconUrl || '').startsWith('game-icons/') : !g?.iconUrl || g.iconUrl === 'assets/icon.svg';
+    $('#gmResetMeta').hidden = !(isBase && g.metaOverride);
     $('#gmErr').hidden = true;
     $('#gmSubmit').textContent = g ? 'Сохранить' : 'Создать';
     $('#gameModal').hidden = false;
@@ -770,7 +785,17 @@
   $('#gmAddPkg').onclick = () => { $('#gmPkgList').insertAdjacentHTML('beforeend', npRow()); $('#gmPkgList').lastElementChild.querySelector('.np-t').focus(); };
   $('#gmPkgList').addEventListener('click', e => { if (e.target.closest('[data-np-del]')) e.target.closest('.np-row').remove(); });
   $('#gmIconPick').onclick = () => $('#gmIconFile').click();
-  $('#gmIconDel').onclick = () => { gameIcon = null; $('#gmIconImg').src = 'assets/icon.svg'; $('#gmIconDel').hidden = true; };
+  $('#gmIconDel').onclick = () => { gameIcon = null; $('#gmIconImg').src = editGame?.orig?.iconUrl || 'assets/icon.svg'; $('#gmIconDel').hidden = true; };
+  $('#gmResetMeta').onclick = async () => {
+    const g = editGame;
+    if (!g || !confirm(`Вернуть карточку «${g.orig?.name || g.name}» как в каталоге?\n\nНазвание, подпись, категория, поле получателя, метки, иконка и описание станут исходными. Товары и цены не изменятся.`)) return;
+    try {
+      await API.admin.saveGame(g.id, { resetMeta: true });
+      $('#gameModal').hidden = true;
+      toast(`${g.orig?.name || g.name}: карточка как в каталоге`);
+      stats(); await renderTab();
+    } catch (ex) { $('#gmErr').textContent = ex.message; $('#gmErr').hidden = false; }
+  };
   // Иконка: обрезаем по центру в квадрат 256×256 прямо в браузере и отправляем WebP (или JPEG).
   $('#gmIconFile').onchange = async e => {
     const f = e.target.files[0]; e.target.value = '';
@@ -793,7 +818,7 @@
     const err = $('#gmErr'); err.hidden = true;
     const body = {
       name: $('#gmName').value, cur: $('#gmCur').value, cat: $('#gmCat').value,
-      fieldLabel: $('#gmField').value, fieldPlaceholder: $('#gmPh').value,
+      fieldLabel: $('#gmField').value, fieldPlaceholder: $('#gmPh').value, desc: $('#gmDesc').value,
       popular: $('#gmPopular').checked, fresh: $('#gmFresh').checked,
       ...(gameIcon !== undefined ? { icon: gameIcon } : {}),
     };

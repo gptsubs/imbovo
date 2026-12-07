@@ -9,9 +9,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Unbounded:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=1796670512">
-<link rel="stylesheet" href="admin.css?v=1796670512">
-<script src="theme.js?v=1796670512"></script>
+<link rel="stylesheet" href="styles.css?v=1796672535">
+<link rel="stylesheet" href="admin.css?v=1796672535">
+<script src="theme.js?v=1796672535"></script>
 </head>
 <body class="adm">
 <header class="adm-top">
@@ -137,7 +137,7 @@
   <form class="dialog adm-dialog-lg" id="gameForm" novalidate>
     <button type="button" class="icon-btn x" data-close aria-label="Закрыть">✕</button>
     <h2 id="gmTitle">Новая игра или сервис</h2>
-    <p class="sub-t">Товары этой игры выдаёте вы: после оплаты заказ появится во вкладке «Заказы» и будет ждать выдачи.</p>
+    <p class="sub-t" id="gmSub">Товары этой игры выдаёте вы: после оплаты заказ появится во вкладке «Заказы» и будет ждать выдачи.</p>
     <div class="gm-icon">
       <img id="gmIconImg" src="assets/icon.svg" alt="" width="88" height="88">
       <div>
@@ -153,6 +153,7 @@
       <label class="field"><span>Категория</span><select id="gmCat" class="adm-input"></select></label>
       <label class="field"><span>Что спросить у покупателя</span><input id="gmField" class="adm-input" maxlength="40" placeholder="ID игрока, Email, Логин…"></label>
       <label class="field gm-wide"><span>Подсказка в этом поле</span><input id="gmPh" class="adm-input" maxlength="60" placeholder="например, 123456789"></label>
+      <label class="field gm-wide"><span>Описание на странице игры <small class="mut">— необязательно</small></span><textarea id="gmDesc" class="adm-input gm-desc" maxlength="400" rows="3" placeholder="Например: где найти ID игрока, на какой регион аккаунта, сколько ждать выдачу"></textarea></label>
     </div>
     <div class="gm-checks">
       <label class="chk"><input type="checkbox" id="gmPopular"> В «Популярном» на главной</label>
@@ -166,12 +167,15 @@
       <button type="button" class="adm-btn adm-btn-sm" id="gmAddPkg">+ ещё товар</button>
     </div>
     <p class="err" id="gmErr" hidden></p>
-    <button class="cta" type="submit" id="gmSubmit">Создать</button>
+    <div class="gm-foot">
+      <button type="button" class="adm-btn adm-btn-ghost" id="gmResetMeta" hidden title="Название, подпись, категория, поле получателя, метки, иконка и описание — как в основном каталоге">Вернуть как в каталоге</button>
+      <button class="cta" type="submit" id="gmSubmit">Создать</button>
+    </div>
   </form>
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-<script src="api.js?v=1796670512"></script>
-<script src="admin.js?v=1796670512"></script>
+<script src="api.js?v=1796672535"></script>
+<script src="admin.js?v=1796672535"></script>
 </body>
 </html>
