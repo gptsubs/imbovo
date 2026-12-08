@@ -2973,6 +2973,24 @@ function parseJsonBuf(buf) {
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json', '.txt': 'text/plain; charset=utf-8' };
 
+// «styles.css?v=…» в HTML — версия по содержимому файла: после выкладки браузер сразу берёт новый файл, а не держит старый час в кэше.
+const assetVerCache = new Map();
+function assetVersion(rel) {
+  const file = path.join(PUBLIC, rel);
+  if (!file.startsWith(PUBLIC + path.sep)) return null;
+  try {
+    const st = fs.statSync(file), key = st.mtimeMs + ':' + st.size, hit = assetVerCache.get(file);
+    if (hit && hit.key === key) return hit.v;
+    const v = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex').slice(0, 10);
+    assetVerCache.set(file, { key, v });
+    return v;
+  } catch { return null; }
+}
+const withAssetVersions = html => html.replace(/(\b(?:src|href)=")([\w./-]+\.(?:js|css))\?v=[^"]*"/g, (m, a, rel) => {
+  const v = assetVersion(rel);
+  return v ? `${a}${rel}?v=${v}"` : m;
+});
+
 function serveStatic(pathname, res) {
   let rel;
   try { rel = pathname === '/' ? 'index.html' : decodeURIComponent(pathname); } catch { return send(res, 400, 'Bad Request'); }
@@ -2981,6 +2999,10 @@ function serveStatic(pathname, res) {
   fs.stat(file, (err, st) => {
     if (err || !st.isFile()) return send(res, 404, 'Не найдено');
     const ext = path.extname(file);
+    if (ext === '.html') {
+      res.writeHead(200, { 'Content-Type': TYPES[ext], 'Cache-Control': 'no-cache' });
+      return res.end(withAssetVersions(fs.readFileSync(file, 'utf8')));
+    }
     res.writeHead(200, {
       'Content-Type': TYPES[ext] || 'application/octet-stream',
       'Cache-Control': (ext === '.html' || ext === '.json') ? 'no-cache' : 'public, max-age=3600',
