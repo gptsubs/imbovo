@@ -444,7 +444,12 @@ function evaluatePromo(rawCode, baseAmount) {
   if (!code) return null;
   const p = db.prepare('SELECT * FROM promos WHERE code = ?').get(code);
   if (!p || !p.active) throw httpError(400, 'Промокод не найден или неактивен.');
-  if (p.max_uses != null && p.uses >= p.max_uses) throw httpError(400, 'Лимит использований промокода исчерпан.');
+  // Использованием считается оплаченный заказ и неоплаченный не старше 30 минут (пока жив счёт):
+  // брошенные заказы не съедают лимит, а одновременные оплаты не выходят за него.
+  if (p.max_uses != null) {
+    const taken = db.prepare(`SELECT COUNT(*) n FROM orders WHERE promo_code = ? AND (status IN ('paid', 'processing', 'done') OR (status = 'pending' AND created_at > datetime('now', '-30 minutes')))`).get(p.code).n;
+    if (taken >= p.max_uses) throw httpError(400, 'Лимит использований промокода исчерпан.');
+  }
   if (baseAmount < (p.min_amount || 0)) throw httpError(400, `Промокод действует от ${p.min_amount} ₽.`);
   const discount = p.type === 'percent'
     ? Math.min(baseAmount - 1, Math.round(baseAmount * p.value / 100))
@@ -537,6 +542,7 @@ function onOrderPaid(orderId, paymentId) {
     .run(paymentId ?? null, orderId);
   if (!r.changes) return;
   const o = db.prepare('SELECT o.*, u.name user_name, u.email user_email FROM orders o JOIN users u ON u.id = o.user_id WHERE o.id = ?').get(orderId);
+  if (o?.promo_code) db.prepare('UPDATE promos SET uses = uses + 1 WHERE code = ?').run(o.promo_code); // в админке — число оплат
   if (o) {
     notifyAdminOrder(o).catch(e => console.error('tg admin notify:', e.message));
     notifyCustomerOrderStatus(o, 'paid').catch(e => console.error('tg customer notify:', e.message));
@@ -2716,7 +2722,6 @@ const routes = {
     }
     const id = 'VG-' + crypto.randomBytes(4).toString('hex').toUpperCase();
     inTx(() => {
-      if (promoCode) db.prepare('UPDATE promos SET uses = uses + 1 WHERE code = ?').run(promoCode);
       db.prepare('INSERT INTO orders (id, user_id, game_id, package_id, title, account, amount, promo_code, discount, account_data, pay_method, pay_fee, req_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
         .run(id, user.id, game.id, packageId, title, account, amount, promoCode, discount, JSON.stringify(data), fromBalance ? 'BALANCE' : opt?.method || null, payFee, reqKey);
       // С баланса заказ оплачивается сразу и в той же транзакции: либо списали и создали, либо ничего.
@@ -3374,6 +3379,8 @@ function migrate() {
       -- Ссылка на открытый счёт и когда он выставлен: повторное «Оплатить» ведёт на тот же счёт.
       ALTER TABLE orders ADD COLUMN pay_url TEXT;
       ALTER TABLE orders ADD COLUMN pay_at INTEGER;  -- мс
+      -- Промокод «использован», когда заказ оплачен (раньше считался при создании заказа).
+      UPDATE promos SET uses = (SELECT COUNT(*) FROM orders WHERE promo_code = promos.code AND status IN ('paid', 'processing', 'done'));
       PRAGMA user_version = 14;
       COMMIT;
     `);
