@@ -243,7 +243,8 @@
       const subs = Object.keys(bySub).map(id => ({ id, name: bySub[id][0].subName, count: bySub[id].length, w: bySub[id].reduce((a, p) => a + p.w, 0) }))
         .sort((a, b) => b.w - a.w);
       D[g.id] = { g, group: groupOf(g), items, byId: Object.fromEntries(items.map(p => [p.id, p])), subs };
-      if (!g.partner) all.push(...items);
+      // Steam в «Популярном» — одна карточка без суммы: «Пополнение Steam» и регионы.
+      if (!g.partner) all.push(...(g.custom ? items.slice(0, 1) : items));
     });
     all.sort((a, b) => b.w - a.w);
   };
@@ -394,11 +395,20 @@
     b.innerHTML = allBtn();
   };
 
+  // «Россия, Казахстан, Украина и другие регионы» — из регионов, которые сейчас продаются.
+  const steamRegionsText = g => {
+    const ls = PO.steamRegions(g).map(r => r.label), i = ls.indexOf('Другие регионы');
+    if (i < 0) return ls.join(', ');
+    ls.splice(i, 1);
+    return ls.length ? ls.join(', ') + ' и другие регионы' : 'Любой регион';
+  };
   function renderFeed() {
     const box = $('#poFeed'); if (!box) return;
     const f = st.feed === 'all' ? null : p => D[p.g.id].group === st.feed;
-    box.innerHTML = topLots(CARDS, f, st.feed === 'all' ? 1 : 2).map(p =>
-      `<a class="po-c" href="#/game/${esc(p.g.id)}${p.steam ? '' : '?p=' + encodeURIComponent(p.id)}"${p.steam ? ` data-po-steam="${esc(p.steam.cur)}|${p.steam.amount}"` : ''}>
+    box.innerHTML = topLots(CARDS, f, st.feed === 'all' ? 1 : 2).map(p => p.steam
+      ? `<a class="po-c" href="#/game/${esc(p.g.id)}">
+        ${art({ ...p, big: '', title: 'Пополнение Steam', note: PO.steamRegions(p.g).map(r => r.sign).join(' · ') })}<span class="po-ci"><b>Баланс Steam</b><small>${esc(steamRegionsText(p.g))}</small></span><span class="po-pr">Любая сумма</span></a>`
+      : `<a class="po-c" href="#/game/${esc(p.g.id)}?p=${encodeURIComponent(p.id)}">
         ${art(p)}<span class="po-ci"><b>${esc(p.title)}</b><small>${esc(p.g.name)}</small></span><span class="po-pr">${rub(p.price)}</span></a>`).join('');
     $$('[data-po-feed]').forEach(b => b.classList.toggle('on', b.dataset.poFeed === st.feed));
   }
@@ -472,11 +482,6 @@
       return renderQuick();
     }
     if ((b = t.closest('[data-po-buy]'))) return quickBuy();
-    if ((b = t.closest('[data-po-steam]'))) {
-      const [cur, v] = b.dataset.poSteam.split('|');
-      saveRegion(cur);
-      store.set(FILL, { g: 'steam', v: +v });
-    }
   });
   document.addEventListener('input', e => {
     if (e.target.id === 'poAmt') { PO.groupDigits(e.target); st.amount = +e.target.value.replace(/\D/g, '') || 0; syncQuick(); }
