@@ -80,7 +80,7 @@ select.po-in option{background:var(--panel-2);color:var(--panel-ink)}
 .po-art small{position:relative;font-size:11.5px;opacity:.65;margin-top:3px;line-height:1.2}
 /* Название без номинала («Благословение полой луны») — узким шрифтом, чтобы длинное слово не вылезало за карточку */
 .po-art.txt .po-u{font:700 16px/1.15 var(--body);text-transform:none;letter-spacing:-.01em;overflow-wrap:anywhere}
-/* Баннер игры фоном: затемнение и размытие снизу уже в самой картинке (assets/cards), чтобы номинал не сливался с ней */
+/* Баннер игры фоном: затемнение и размытие снизу уже в самой картинке (assets/cards, собирает scripts/build-cards.sh), чтобы номинал не сливался с ней */
 .po-art.ban{background:#121216}
 .po-art .po-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .po-art .po-ic{position:absolute;right:10px;top:10px;width:22%;max-width:46px;aspect-ratio:1;object-fit:cover;z-index:2;border-radius:26%;box-shadow:0 0 0 1.5px rgba(255,255,255,.8),0 6px 16px -4px rgba(0,0,0,.6)}
