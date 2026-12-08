@@ -143,12 +143,20 @@ body.collapsed .side-head{flex-direction:column;gap:8px;padding:4px 0 12px}
 .search input{flex:1;min-width:0;border:0;background:none;outline:0;font-weight:500;font-size:16px}
 .search input::placeholder{color:var(--muted)}
 .kbd{font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:6px;padding:2px 7px;background:var(--surface)}
-.suggest{position:absolute;left:0;right:0;top:calc(100% + 8px);background:var(--surface);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);padding:8px;display:flex;flex-direction:column;max-height:380px;overflow:auto}
+.suggest{position:absolute;left:0;right:0;top:calc(100% + 8px);background:var(--surface);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);padding:8px;display:flex;flex-direction:column;max-height:min(72vh,560px);overflow:auto;overscroll-behavior:contain}
 .suggest a{display:flex;align-items:center;gap:12px;padding:8px 10px;border-radius:12px;font-weight:600}
 .suggest a:hover,.suggest a.hl{background:var(--chip)}
-.suggest img{width:36px;height:36px;border-radius:10px}
+.suggest img{width:36px;height:36px;border-radius:10px;flex:none;object-fit:cover}
+.suggest a>img{box-shadow:0 0 0 1px var(--line)}
 .suggest small{display:block;color:var(--muted);font-weight:500;font-size:12.5px}
 .suggest p{padding:12px;color:var(--muted)}
+.sug-h{font-size:12px;font-weight:600;color:var(--muted);padding:8px 10px 4px}
+.sug-t{flex:1;min-width:0}
+.sug-t b{display:block;font-weight:600;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.suggest a>em{margin-left:auto;padding-left:6px;font-style:normal;font-weight:700;font-size:14px;white-space:nowrap;color:var(--ink-2)}
+.suggest a>em svg.i{display:block;color:var(--muted);transition:color .15s,transform .15s}
+.suggest a:hover>em svg.i,.suggest a.hl>em svg.i{color:var(--ink);transform:translateX(2px)}
+.sug-foot{font-size:12px;color:var(--muted);padding:10px 10px 4px;margin-top:6px;border-top:1px solid var(--line)}
 .suggest a.sug-promo{background:radial-gradient(120% 100% at 100% 0,rgba(123,60,255,.22),transparent 65%),var(--panel);color:var(--panel-ink);border:1px solid rgba(169,139,255,.35);padding:11px 14px;margin-bottom:4px}
 .suggest a.sug-promo:hover,.suggest a.sug-promo.hl{background:radial-gradient(120% 100% at 100% 0,rgba(123,60,255,.34),transparent 65%),var(--panel-2);border-color:var(--lime-hi)}
 .suggest a.sug-promo b{display:block;font-size:14.5px;color:#fff}
@@ -161,6 +169,13 @@ body.collapsed .side-head{flex-direction:column;gap:8px;padding:4px 0 12px}
 .sq:hover{transform:translateY(-2px)}
 .sq svg.i{width:21px;height:21px;pointer-events:none}
 .sq .n{position:absolute;top:10px;right:10px;min-width:9px;height:9px;border-radius:50%;background:var(--lime);box-shadow:0 0 0 2px var(--ink)}
+/* Баланс в шапке (на месте кнопки «Мои покупки», которая дублировала аккаунт) */
+.bal{height:56px;border-radius:18px;background:var(--ink);color:var(--bg);display:flex;align-items:center;gap:10px;padding:0 8px 0 18px;flex:none;white-space:nowrap;user-select:none;-webkit-user-select:none;transition:transform .15s}
+.bal:hover{transform:translateY(-2px)}
+.bal>svg.i{width:20px;height:20px;pointer-events:none}
+.bal b{font-weight:700;font-size:15px;font-variant-numeric:tabular-nums}
+.bal-plus{width:40px;height:40px;border-radius:13px;background:var(--lime);color:var(--lime-ink);display:grid;place-items:center;flex:none;margin-left:2px}
+.bal-plus svg.i{width:18px;height:18px;stroke-width:2.2}
 .theme-dark-ico{display:none}
 :root[data-theme="dark"] .theme-dark-ico{display:block}
 :root[data-theme="dark"] .theme-light-ico{display:none}
@@ -454,6 +469,32 @@ body.collapsed .side-head{flex-direction:column;gap:8px;padding:4px 0 12px}
 .pay-sum{font:800 40px var(--display);letter-spacing:-.04em;margin-top:16px;font-variant-numeric:tabular-nums}
 .pay-box{border:1px dashed var(--line);border-radius:18px;padding:16px;margin-top:16px;font-size:14px;color:var(--ink-2);line-height:1.5}
 .pay-via{margin-top:12px;font-size:13px;line-height:1.45;color:var(--muted)}
+/* Окно баланса */
+.bal-now{display:flex;align-items:baseline;gap:10px;margin-top:12px}
+.bal-now b{font:800 40px var(--display);letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.bal-now span{color:var(--muted);font-size:14px}
+.bal-quick,.bal-pay{display:flex;gap:6px;margin-top:16px}
+.bal-quick button,.bal-pay button{flex:1;min-width:0;height:42px;padding:0 8px;border-radius:12px;border:1px solid var(--line);background:var(--surface);font-weight:600;font-size:14px;white-space:nowrap;font-variant-numeric:tabular-nums;transition:border-color .15s}
+.bal-pay button{font-size:13.5px}
+.bal-pay button small{color:var(--muted);font-weight:500;font-size:12px}
+.bal-quick button:hover,.bal-pay button:hover{border-color:var(--ink)}
+.bal-quick button.on,.bal-pay button.on{border-color:var(--lime-2);box-shadow:inset 0 0 0 1px var(--lime-2)}
+.bal-sum{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 12px;margin-top:18px;padding-top:14px;border-top:1px dashed var(--line)}
+.bal-sum span{color:var(--muted);font-size:14px}
+.bal-sum b{font:800 24px var(--display);letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.bal-sum small{flex-basis:100%;color:var(--muted);font-size:13px;line-height:1.4}
+.dialog .bal-h{font:700 16px var(--body);letter-spacing:0;margin-top:26px}
+.bal-hist{list-style:none;margin-top:6px}
+.bal-hist li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.bal-hist li:last-child{border-bottom:0}
+.bal-hist li>div{min-width:0}
+.bal-hist b{display:block;font-weight:600;font-size:14.5px}
+.bal-hist b span{color:var(--muted);font-weight:500;font-size:12.5px}
+.bal-hist small{display:block;color:var(--muted);font-size:12.5px;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bal-hist em{font-style:normal;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+.bal-hist em.in{color:var(--ok)}
+.dialog .bal-acc{display:block;text-align:center;margin-top:14px}
+.summary .bal-note{margin-top:10px}
 .big-ok{width:64px;height:64px;border-radius:50%;background:var(--lime);color:var(--lime-ink);display:grid;place-items:center;margin-bottom:16px}
 .big-ok svg.i{width:30px;height:30px;stroke-width:2.6}
 .spinner{width:22px;height:22px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--lime-2);animation:spin .8s linear infinite;display:inline-block;vertical-align:middle;margin-right:8px}
@@ -527,6 +568,20 @@ footer{margin-top:72px;background:var(--panel);color:var(--panel-ink);border-rad
 .login-row.on small{color:var(--ok)}
 .login-row .cta,.login-row .btn-line{padding:9px 14px;font-size:13.5px;margin:0}
 .login-row .btn-line:disabled{opacity:.45;cursor:not-allowed}
+/* Баланс в «Моих покупках» */
+.acc-bal{margin-top:28px;border-radius:var(--radius);background:var(--panel);color:var(--panel-ink);border:1px solid var(--panel-line);padding:24px 26px}
+.acc-bal-top{display:flex;justify-content:space-between;align-items:center;gap:14px 16px;flex-wrap:wrap}
+.acc-bal-top span{display:block;color:var(--panel-muted);font-size:14px}
+.acc-bal-top b{display:block;font:800 36px var(--display);letter-spacing:-.04em;color:var(--lime-hi);font-variant-numeric:tabular-nums;margin-top:2px}
+.acc-bal-act{display:flex;gap:8px;flex-wrap:wrap}
+.acc-bal-act .cta{padding:12px 20px}
+.acc-bal-act .btn-line{border-color:var(--panel-line);color:var(--panel-ink)}
+.acc-bal-act .btn-line:hover{background:var(--panel-2)}
+.acc-bal>p{color:var(--panel-muted);font-size:14px;margin-top:12px;line-height:1.5}
+.acc-bal .bal-hist{margin-top:14px;border-top:1px solid var(--panel-line)}
+.acc-bal .bal-hist li{border-color:var(--panel-line)}
+.acc-bal .bal-hist small,.acc-bal .bal-hist b span{color:var(--panel-muted)}
+.acc-bal .bal-hist em.in{color:#4cc777}
 .lg-ic{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;background:var(--chip)}
 .lg-ic svg{width:22px;height:22px}
 .lg-telegram{color:#27A7E7}.lg-google{color:#4285F4}.lg-discord{color:#5865F2}.lg-steam{color:var(--ink)}.lg-mail{color:var(--lime-2)}
@@ -607,7 +662,14 @@ footer{margin-top:72px;background:var(--panel);color:var(--panel-ink);border-rad
   .wrap{padding:16px max(16px,env(safe-area-inset-right,0px)) 0 max(16px,env(safe-area-inset-left,0px))}
   .top-actions .sq.opt{display:none}
   .sq{width:52px;height:52px;border-radius:16px}
-  .search{height:52px}
+  /* В телефоне: вошёл — в шапке баланс (аккаунт в меню), гость — кнопка входа */
+  .bal{height:52px;border-radius:16px;padding:0 14px;gap:8px}
+  .bal-plus{display:none}
+  body.authed #userBtn{display:none}
+  body:not(.authed) .bal{display:none}
+  .search{height:52px;position:static}
+  /* Подсказки — на всю ширину шапки, а не только узкого поля поиска */
+  .suggest{top:calc(100% - 6px)}
   .catalog-btn .lbl,.kbd{display:none}
   .catalog-btn{padding:0 13px;height:40px}
   .slide{grid-template-columns:minmax(0,1fr);padding:32px 24px 56px;align-content:start}

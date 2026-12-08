@@ -21,7 +21,8 @@ window.API = (function () {
       body: body ? JSON.stringify(body) : undefined,
     });
     const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(data.error || 'Что-то пошло не так. Попробуйте ещё раз.');
+    // code — машинная причина отказа (например, ADMIN_2FA: нужен код из приложения для входа в админку).
+    if (!r.ok) throw Object.assign(new Error(data.error || 'Что-то пошло не так. Попробуйте ещё раз.'), { code: data.code || null, status: r.status });
     return data;
   }
 
@@ -32,7 +33,12 @@ window.API = (function () {
   const fail = m => { throw new Error(m); };
   const hash = async t => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('vaigame:' + t)))).map(b => b.toString(16).padStart(2, '0')).join('');
   // В демо каждый вошедший — администратор, чтобы можно было посмотреть админку.
-  const pub = u => u && { id: u.id, email: u.email || null, name: u.name, isAdmin: true };
+  const pub = u => u && { id: u.id, email: u.email || null, name: u.name, isAdmin: true, balance: u.balance || 0 };
+  // Движение по демо-балансу: + пополнение/возврат, − оплата заказа.
+  const move = (s, u, amount, kind, ref, title) => {
+    u.balance = (u.balance || 0) + amount;
+    (s.btx || (s.btx = [])).push({ userId: u.id, amount, balanceAfter: u.balance, kind, ref, title: title || null, note: null, at: new Date().toISOString() });
+  };
   let catalog = null;
   const getCatalog = async () => catalog || (catalog = await (await fetch('catalog.json?v=1796403932')).json());
 
@@ -44,11 +50,30 @@ window.API = (function () {
       .replace(/^orders\/[^/]+\/sync$/, 'orders/:id/sync')
       .replace(/^orders\/[^/]+\/review$/, 'orders/:id/review')
       .replace(/^admin\/orders\/[^/]+\/status$/, 'admin/orders/:id/status')
+      .replace(/^me\/sessions\/[^/]+\/end$/, 'me/sessions/:id/end')
+      .replace(/^admin\/users\/[^/]+\/sessions\/end$/, 'admin/users/:id/sessions/end')
       .replace(/^admin\/reviews\/[^/]+$/, 'admin/reviews/:id')
+      .replace(/^balance\/topups\/[^/]+\/sync$/, 'balance/topups/:id/sync')
       .replace(/^auth\/(google|discord|steam|telegram)\/demo$/, 'auth/:provider/demo');
     const qs = new URLSearchParams(path.split('?')[1] || '');
     switch (key) {
-      case 'GET config': return { paymentMode: 'demo', fulfillmentMode: 'auto_demo', supportBot: 'vaigame_bot' };
+      case 'GET config': return { paymentMode: 'demo', fulfillmentMode: 'auto_demo', supportBot: 'vaigame_bot', topup: { min: 100, max: 50000 } };
+      case 'GET balance': {
+        if (!me) fail('Войдите в аккаунт.');
+        return { balance: me.balance || 0, history: (s.btx || []).filter(t => t.userId === me.id).reverse().slice(0, 30) };
+      }
+      case 'POST balance/topup': {
+        if (!me) fail('Войдите в аккаунт.');
+        const amount = Math.round(Number(body.amount));
+        if (!(amount >= 100 && amount <= 50000)) fail('Пополнить можно на сумму от 100 до 50 000 ₽.');
+        const t = { id: 'TU-' + Math.random().toString(16).slice(2, 10).toUpperCase(), amount, fee: 0, total: amount, status: 'paid', createdAt: new Date().toISOString() };
+        (s.topups || (s.topups = [])).push({ ...t, userId: me.id });
+        move(s, me, amount, 'topup', t.id); save(s); return { topup: t, balance: me.balance };
+      }
+      case 'POST balance/topups/:id/sync': {
+        const t = (s.topups || []).find(x => x.id === path.split('/')[2] && me && x.userId === me.id) || fail('Пополнение не найдено.');
+        return { topup: t, balance: me.balance || 0 };
+      }
       case 'GET auth/providers': return { google: true, discord: true, steam: true, telegram: true };
       case 'POST auth/:provider/demo': {
         // Имитация быстрого входа: настоящий вход заработает на сервере с ключами провайдеров.
@@ -78,7 +103,12 @@ window.API = (function () {
       }
       case 'POST admin/orders/:id/status': {
         const o = s.orders.find(x => x.id === path.split('/')[2]) || fail('Заказ не найден.');
-        o.status = body.status; o.paidAt = 0; save(s); return { ok: true };
+        o.status = body.status; o.paidAt = 0;
+        // Отмена заказа, оплаченного с баланса, возвращает деньги на баланс (один раз).
+        const owner = s.users.find(u => u.id === o.userId);
+        let refunded = 0;
+        if (o.payMethod === 'BALANCE' && ['canceled', 'refunded'].includes(o.status) && owner && !(s.btx || []).some(t => t.kind === 'refund' && t.ref === o.id)) { move(s, owner, o.amount, 'refund', o.id, o.title); refunded = o.amount; }
+        save(s); return { ok: true, refunded };
       }
       case 'GET admin/users': {
         const q = (qs.get('q') || '').toLowerCase();
@@ -89,6 +119,17 @@ window.API = (function () {
         }).reverse() };
       }
       case 'GET me': return { user: pub(me) };
+      // Демо: один сеанс — этот браузер; админка открыта без кода из приложения.
+      case 'GET me/sessions': {
+        if (!me) fail('Войдите в аккаунт.');
+        const now = new Date().toISOString();
+        return { sessions: [{ id: 'demo', current: true, device: 'Этот браузер', ip: null, via: null, createdAt: now, seenAt: now }] };
+      }
+      case 'POST me/sessions/end-others': return { ok: true, ended: 0 };
+      case 'POST me/sessions/:id/end': fail('Это текущий сеанс — чтобы завершить его, нажмите «Выйти».');
+      case 'GET admin/2fa': return { enabled: true, active: true, backupLeft: 8, hours: 12 };
+      case 'POST admin/2fa/lock': return { ok: true };
+      case 'POST admin/users/:id/sessions/end': return { ok: true, ended: 0 };
       case 'POST auth/register': {
         const email = String(body.email || '').trim().toLowerCase();
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail('Проверьте email.');
@@ -137,8 +178,13 @@ window.API = (function () {
           const p = g.packages.find(x => x.id === body.packageId) || fail('Выберите пакет.');
           title = `${g.name}: ${p.title}`; amount = p.price;
         }
-        const o = { id: 'VG-' + Math.random().toString(16).slice(2, 10).toUpperCase(), userId: me.id, gameId: g.id, title, account, amount, status: 'pending', createdAt: new Date().toISOString() };
-        s.orders.push(o); save(s); return { order: o };
+        const dup = body.reqKey && s.orders.find(x => x.userId === me.id && x.reqKey === body.reqKey);
+        if (dup) return { order: dup, balance: me.balance || 0 };
+        const fromBalance = body.payMethod === 'BALANCE';
+        if (fromBalance && (me.balance || 0) < amount) fail(`На балансе ${(me.balance || 0).toLocaleString('ru-RU')} ₽, а заказ стоит ${amount.toLocaleString('ru-RU')} ₽. Пополните баланс или выберите другой способ оплаты.`);
+        const o = { id: 'VG-' + Math.random().toString(16).slice(2, 10).toUpperCase(), userId: me.id, gameId: g.id, title, account, amount, status: 'pending', createdAt: new Date().toISOString(), reqKey: body.reqKey || null, payMethod: fromBalance ? 'BALANCE' : null };
+        if (fromBalance) { move(s, me, -amount, 'order', o.id, title); o.status = 'processing'; o.paidAt = Date.now(); }
+        s.orders.push(o); save(s); return { order: o, balance: me.balance || 0 };
       }
       case 'POST orders/:id/pay': {
         const id = path.split('/')[1];
@@ -258,7 +304,15 @@ window.API = (function () {
     logout: () => call('POST', 'auth/logout', {}),
     orders: () => call('GET', 'orders'),
     createOrder: b => call('POST', 'orders', b),
+    // Баланс: остаток с историей, пополнение через платёжку, проверка пополнения после возврата с оплаты.
+    balance: () => call('GET', 'balance'),
+    topup: b => call('POST', 'balance/topup', b),
+    syncTopup: id => call('POST', `balance/topups/${encodeURIComponent(id)}/sync`, {}),
     requestGame: query => call('POST', 'game-requests', { query }),
+    // Устройства, где выполнен вход: список, завершить один сеанс или все, кроме текущего.
+    sessions: () => call('GET', 'me/sessions'),
+    endSession: id => call('POST', `me/sessions/${encodeURIComponent(id)}/end`, {}),
+    endOtherSessions: () => call('POST', 'me/sessions/end-others', {}),
     pay: id => call('POST', `orders/${encodeURIComponent(id)}/pay`, {}),
     syncOrder: id => call('POST', `orders/${encodeURIComponent(id)}/sync`, {}),
     revealCode: id => call('POST', `orders/${encodeURIComponent(id)}/reveal`, { confirm: true }),
@@ -294,6 +348,15 @@ window.API = (function () {
       users: (q, filter) => call('GET', `admin/users?${new URLSearchParams({ q: q || '', filter: filter || '' })}`),
       userDetail: id => call('GET', `admin/users/${encodeURIComponent(id)}`),
       updateUser: (id, b) => call('POST', `admin/users/${encodeURIComponent(id)}`, b),
+      userBalance: (id, b) => call('POST', `admin/users/${encodeURIComponent(id)}/balance`, b),
+      endUserSessions: id => call('POST', `admin/users/${encodeURIComponent(id)}/sessions/end`, {}),
+      // Вход в админку по коду из приложения-аутентификатора.
+      tfa: () => call('GET', 'admin/2fa'),
+      tfaSetup: () => call('POST', 'admin/2fa/setup', {}),
+      tfaEnable: code => call('POST', 'admin/2fa/enable', { code }),
+      tfaVerify: code => call('POST', 'admin/2fa/verify', { code }),
+      tfaBackup: code => call('POST', 'admin/2fa/backup', { code }),
+      tfaLock: () => call('POST', 'admin/2fa/lock', {}),
       catalog: () => call('GET', 'admin/catalog'),
       updateGame: (gameId, b) => call('POST', `admin/catalog/${encodeURIComponent(gameId)}`, b),
       createGame: b => call('POST', 'admin/games', b),

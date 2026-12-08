@@ -62,8 +62,13 @@
   // Комиссия платёжной системы по способам оплаты: [{ method, label, fee }] — её платит покупатель, добавляется при оформлении.
   let payFees = [];
   let onPayFees = null;
+  let onBalance = null; // страница игры перерисовывает способ оплаты, когда меняется баланс
+  let gameCtx = null; // открытая страница игры: back() — адрес с выбранным товаром, save() — запомнить введённые данные
   const FEE_NAME = { SBP: 'СБП', CARD: 'оплаты картой', CRYPTO: 'оплаты в USDT' };
+  // Пределы пополнения баланса (null — пополнение недоступно).
+  let topupLimits = { min: 100, max: 50000 };
   API.config().then(c => {
+    if (c && 'topup' in c) topupLimits = c.topup;
     if (c && Array.isArray(c.payFees)) { payFees = c.payFees.filter(p => PAY_TEXT[p.method]); onPayFees?.(); }
     if (c && c.supportBot) {
       supportBot = c.supportBot;
@@ -108,24 +113,78 @@
   renderRecent();
 
   // ───────── Поиск ─────────
+  // «Чаще всего покупают»: сводный рейтинг продаж по витринам конкурентов (Plati.market, Kupikod, Playerok, RuStore Киоск,
+  // LootBar, DTF Маркет; декабрь 2026) — тот же, что в макетах каталога. Игры, которых в нём нет, — после, в порядке каталога.
+  const TOP_ORDER = ['steam', 'playstation', 'app-store', 'roblox', 'pubg', 'xbox-game-pass', 'genshin', 'free-fire', 'mlbb',
+    'xbox', 'battle-net', 'delta-force', 'telegram-premium', 'nintendo', 'hsr', 'zzz', 'arena-breakout', 'fortnite', 'blood-strike',
+    'valorant', 'minecraft', 'wuthering-waves', 'arena-breakout-infinite', 'apex-legends', 'discord-nitro', 'arknights-endfield',
+    'league-of-legends', 'marvel-rivals', 'ea-fc', 'super-sus', 'where-winds-meet', 'pubg-new-state', 'state-of-survival',
+    'honor-of-kings', 'google-play'];
+  const rankOf = g => { const i = TOP_ORDER.indexOf(g.id); return i < 0 ? TOP_ORDER.length + games.indexOf(g) : i; };
+  const ranked = [...games].sort((a, b) => rankOf(a) - rankOf(b));
+  // Подпись в подсказках: кошельки и подписки — отдельно от игровой валюты.
+  const WALLETS = ['steam', 'playstation', 'app-store', 'google-play', 'xbox', 'battle-net', 'nintendo'];
+  const SUBS = ['telegram-premium', 'xbox-game-pass', 'discord-nitro', 'exitlag'];
+  const groupOf = g => WALLETS.includes(g.id) ? 'Кошельки и карты' : SUBS.includes(g.id) ? 'Подписки'
+    : catalog.categories.find(c => c.id === g.cat)?.name || g.cur;
   const SEARCH_ALIASES = {
-    steam: 'стим баланс кошелек',
-    roblox: 'роблокс робуксы rbx robux код',
-    pubg: 'пабг пубг мобайл юс юси',
-    genshin: 'геншин импакт примогемы кристаллы',
-    hsr: 'хонкай стар рейл хср',
-    mlbb: 'мобайл леджендс мобла млбб алмазы',
-    'free-fire': 'фри фаер фрифаер фф ff',
-    valorant: 'валорант валик вп код riot',
-    minecraft: 'майнкрафт майн майнкоины ключ java bedrock',
-    'telegram-stars': 'телеграм тг звезды звёзды старс tg',
-    'arknights-endfield': 'аркнайтс эндфилд',
+    steam: 'стим стиме баланс кошелек',
+    playstation: 'пс псн psn ps плейстейшен сони ps plus',
+    'app-store': 'эпл апл айтюнс itunes apple айфон',
+    roblox: 'роблокс робуксы робукс rbx robux код',
+    pubg: 'пабг пубг мобайл юс юси uc прайм',
+    'xbox-game-pass': 'иксбокс хбокс гейм пасс',
+    genshin: 'геншин гиншин импакт примогемы кристаллы',
+    'free-fire': 'фри фаер фрифаер фф ff алмазы',
+    mlbb: 'мобайл леджендс легендс мобла млбб алмазы',
+    xbox: 'иксбокс хбокс майкрософт microsoft',
+    'battle-net': 'батлнет баттлнет близзард blizzard варкрафт вов wow',
     'delta-force': 'дельта форс',
-    zzz: 'зенлесс ззз зенлес',
-    'wuthering-waves': 'вува вузеринг вейвс wuwa',
-    'where-winds-meet': 'ветер виндс',
-    'blood-strike': 'блад страйк бладстрайк',
-    'telegram-premium': 'телеграм премиум тг прем tg',
+    'telegram-premium': 'телеграм телеграмм тг премиум прем tg',
+    'telegram-stars': 'телеграм телеграмм тг звезды старс tg',
+    nintendo: 'нинтендо свитч switch ешоп',
+    hsr: 'хонкай стар рейл хср осколки',
+    zzz: 'зенлесс зенлес зензлесс ззз',
+    'arena-breakout': 'арена брейкаут',
+    fortnite: 'фортнайт вбаксы в баксы vbucks',
+    'blood-strike': 'блад блуд страйк бладстрайк',
+    valorant: 'валорант валик вп vp код riot',
+    minecraft: 'майнкрафт майн майнкоины минекоины ключ java bedrock',
+    'wuthering-waves': 'вува вузеринг вутеринг вейвс wuwa',
+    'arena-breakout-infinite': 'арена брейкаут инфинит',
+    'apex-legends': 'апекс',
+    'discord-nitro': 'дискорд нитро',
+    'arknights-endfield': 'аркнайтс арнайтс эндфилд',
+    'league-of-legends': 'лол лига легенд рп lol',
+    'marvel-rivals': 'марвел ривалс',
+    'ea-fc': 'фифа fifa фс fc поинтс',
+    'super-sus': 'супер сас',
+    'where-winds-meet': 'ветер вэа виндс мит',
+    'pubg-new-state': 'пубг нью стейт',
+    'state-of-survival': 'стейт оф сурвайвал',
+    'honor-of-kings': 'хонор оф кингс',
+    'google-play': 'гугл плей андроид',
+    'whiteout-survival': 'вайтаут',
+    'stumble-guys': 'стамбл гайс',
+    'pubg-battlegrounds': 'пубг пабг пк батлграунд джи коин',
+    'wild-rift': 'вайлд рифт лол',
+    exitlag: 'экзитлаг пинг',
+    'modern-warships': 'модерн варшипс',
+    'bullet-echo': 'буллет эхо',
+    'pixel-gun-3d': 'пиксель ган',
+    'lords-mobile': 'лордс мобайл',
+    'identity-v': 'айдентити',
+    '8-ball-pool': 'бильярд 8 бол пул',
+    'farlight-84': 'фарлайт',
+    'love-and-deepspace': 'лав энд дипспейс',
+    nikke: 'никке',
+    'afk-journey': 'афк джорни',
+    'eggy-party': 'эгги пати',
+    'crossout-mobile': 'кроссаут',
+    'modern-strike': 'модерн страйк',
+    'magic-chess-go-go': 'мэджик чесс шахматы',
+    'r6-mobile': 'радуга р6 rainbow six',
+    kingshot: 'кингшот',
   };
   const AI_QUERY_RE = /(gpt|гпт|чатгпт|chatgpt|openai|опенэй|claude|клод|клауд|anthropic|gemini|гемини|джемини|нейросет|нейронк|\bии\b|\bai\b|midjourney|миджорни|sora|perplexity|cursor|курсор|elevenlabs|gptsubs)/i;
   const AI_SUGGEST_HTML = `<a class="sug-promo" href="https://gptsubs.com" target="_blank" rel="noopener">
@@ -136,30 +195,68 @@
     </span>
     <span><b>Подписки на нейросети — в GPT Subs ↗</b><small>ChatGPT, Claude, Gemini · наш первый магазин (gptsubs.com)</small></span>
   </a>`;
+  // «1 000» и «1000», «ё» и «е» ищутся одинаково, знаки препинания не мешают.
+  const norm = s => String(s).toLowerCase().replace(/ё/g, 'е').replace(/(\d)[\s  ]+(?=\d{3}(?!\d))/g, '$1')
+    .replace(/[^a-zа-я0-9$+ ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const toks = s => s.split(' ').map(x => x.replace(/^\$/, ''));
+  const isNum = t => /^\d+$/.test(t);
+  // Слово без окончания: «1000 робуксов» найдёт «робуксы», «алмазов» — «алмазы».
+  const stem = t => /[а-я]/.test(t) ? t.replace(/(ами|ями|ов|ев|ей|ам|ям|ах|ях|ом|ем|ой|ый|ий|ая|ое|ые|ых|их|а|я|ы|и|у|ю|е|о)$/, '') : t;
+  // Слова ищутся как подстрока, числа — с начала числа: «500» найдёт «500» и «5 000», но не «2 500».
+  const hasTerm = (s, tk, t) => isNum(t) ? tk.some(x => x.startsWith(t)) : s.includes(t) || (stem(t).length >= 3 && s.includes(stem(t)));
+  const hay = new Map(ranked.map(g => [g.id, norm([g.name, g.cur, groupOf(g), SEARCH_ALIASES[g.id] || ''].join(' '))]));
+  const lots = ranked.filter(g => !g.partner).flatMap(g => g.packages.map(p => ({ g, p, s: norm(p.title) + ' ' + hay.get(g.id) })));
+  function find(query) {
+    const terms = toks(norm(query)).filter(Boolean);
+    if (!terms.length) return { gs: [], ps: [] };
+    const hit = s => { const tk = toks(s); return terms.every(t => hasTerm(s, tk, t)); };
+    // Товары с точным числом («1 000», а не «10 000») — выше остальных.
+    const nums = terms.filter(isNum);
+    const exact = s => nums.every(t => toks(s).includes(t)) ? 1 : 0;
+    const ps = lots.filter(x => hit(x.s));
+    if (nums.length) ps.sort((a, b) => exact(b.s) - exact(a.s));
+    return { gs: ranked.filter(g => hit(hay.get(g.id))).slice(0, 6), ps: ps.slice(0, 6) };
+  }
+  const gameRow = g => `<a ${link(g)}><img src="${icon(g)}" alt="" width="36" height="36"><span class="sug-t"><b>${esc(g.name)}</b><small>${esc(groupOf(g))} · ${priceOf(g)}</small></span><em><svg class="i"><use href="#i-arrow"/></svg></em></a>`;
+  // Товар открывает страницу игры, где он уже выбран.
+  const lotRow = ({ g, p }) => `<a href="#/game/${g.id}?p=${encodeURIComponent(p.id)}"><img src="${icon(g)}" alt="" width="36" height="36"><span class="sug-t"><b>${esc(p.title)}</b><small>${esc(g.name)}</small></span><em>${rub(p.price)}</em></a>`;
   const q = $('#q'), sug = $('#suggest');
   let hl = -1;
   function search() {
-    const v = q.value.trim().toLowerCase();
-    if (!v) { sug.hidden = true; return; }
-    const found = games.filter(g => (g.name + ' ' + g.cur + ' ' + (SEARCH_ALIASES[g.id] || '')).toLowerCase().includes(v)).slice(0, 8);
-    const showAi = AI_QUERY_RE.test(v);
+    const v = q.value.trim();
     hl = -1;
-    const gameItems = found.map(g => `<a ${link(g)}><img src="${icon(g)}" alt="" width="36" height="36"><span>${esc(g.name)}<small>${esc(g.cur)} · ${priceOf(g)}</small></span></a>`).join('');
-    sug.innerHTML = (showAi ? AI_SUGGEST_HTML : '') + gameItems || '<p>Ничего не нашли. Попробуйте «Roblox», «Стим» или «Геншин».</p>';
+    if (!v) {
+      sug.innerHTML = `<div class="sug-h">Чаще всего покупают</div>${ranked.slice(0, 6).map(gameRow).join('')}
+        <div class="sug-foot">Всего ${ranked.length} ${plural(ranked.length, 'игра', 'игры', 'игр')} и сервисов, ${lots.length} ${plural(lots.length, 'товар', 'товара', 'товаров')} — начните вводить название</div>`;
+    } else {
+      const { gs, ps } = find(v);
+      sug.innerHTML = (AI_QUERY_RE.test(v) ? AI_SUGGEST_HTML : '')
+        + (gs.length ? `<div class="sug-h">Игры и сервисы</div>${gs.map(gameRow).join('')}` : '')
+        + (ps.length ? `<div class="sug-h">Товары</div>${ps.map(lotRow).join('')}` : '')
+        || `<p>Ничего не нашли по «${esc(v)}». Попробуйте «роблокс», «стим» или «1000 робуксов».</p>`;
+    }
+    sug.scrollTop = 0;
     sug.hidden = false;
   }
   q.addEventListener('input', search);
   q.addEventListener('focus', search);
   q.addEventListener('keydown', e => {
-    const items = [...sug.querySelectorAll('a')];
+    const items = sug.hidden ? [] : [...sug.querySelectorAll('a')];
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault(); if (!items.length) return;
-      hl = (hl + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      e.preventDefault();
+      if (sug.hidden) { search(); return; }
+      if (!items.length) return;
+      hl = e.key === 'ArrowDown' ? (hl + 1) % items.length : (hl <= 0 ? items.length : hl) - 1;
       items.forEach((a, i) => a.classList.toggle('hl', i === hl));
+      items[hl].scrollIntoView({ block: 'nearest' });
     } else if (e.key === 'Enter') {
-      const a = items[hl] || items[0]; if (a) a.click();
+      // В пустом поиске Enter без выбора стрелками ничего не открывает.
+      const a = items[hl] || (q.value.trim() ? items[0] : null);
+      if (a) { e.preventDefault(); a.click(); }
     } else if (e.key === 'Escape') { q.blur(); sug.hidden = true; }
   });
+  // Выбор в списке закрывает его, даже если это открытая сейчас страница.
+  sug.addEventListener('click', e => { if (e.target.closest('a')) { sug.hidden = true; q.blur(); } });
   document.addEventListener('click', e => { if (!e.target.closest('.search')) sug.hidden = true; });
   document.addEventListener('keydown', e => {
     if (e.key === '/' && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); q.focus(); }
@@ -276,11 +373,16 @@
     $('#meName').textContent = user ? user.name : 'Гость';
     $('#meSub').textContent = user ? (user.email || 'Аккаунт Vaigame') : 'Войти или создать аккаунт';
     $('#adminLink').hidden = !(user && user.isAdmin);
+    $('#balAmt').textContent = user ? rub(user.balance || 0) : 'Баланс';
+    $('#balBtn').setAttribute('aria-label', user ? `Баланс: ${rub(user.balance || 0)}. Пополнить` : 'Баланс');
+    document.body.classList.toggle('authed', !!user);
     syncGrHint();
+    onBalance?.();
   }
   const openAccount = () => (user ? (location.hash = '#/account') : openAuth());
   $('#meBtn').onclick = openAccount;
   $('#userBtn').onclick = openAccount;
+  $('#balBtn').onclick = () => showBalance();
 
   let authMode = 'login', afterAuth = null;
   function openAuth(reason, then) {
@@ -396,16 +498,131 @@
     btn.disabled = false;
   });
 
+  // ───────── Баланс ─────────
+  // Пополняется через платёжку (комиссия способа оплаты — только при пополнении), тратится на заказы без комиссии.
+  function setBalance(n) {
+    if (!user || typeof n !== 'number') return;
+    user.balance = n;
+    renderUser();
+  }
+  const TX_NAME = { topup: 'Пополнение', order: 'Оплата заказа', refund: 'Возврат за заказ' };
+  const txHtml = t => {
+    const name = t.kind === 'admin' ? (t.amount > 0 ? 'Начисление' : 'Списание') : TX_NAME[t.kind] || 'Операция';
+    const sub = [t.kind === 'admin' ? t.note : t.title, fmtDate(t.at)].filter(Boolean).join(' · ');
+    return `<li><div><b>${esc(name)}${t.ref && (t.kind === 'order' || t.kind === 'refund') ? ` <span>${esc(t.ref)}</span>` : ''}</b><small>${esc(sub)}</small></div>
+      <em class="${t.amount > 0 ? 'in' : 'out'}">${t.amount > 0 ? '+' : '−'}${rub(Math.abs(t.amount))}</em></li>`;
+  };
+  const histHtml = list => list.length ? `<ul class="bal-hist">${list.map(txHtml).join('')}</ul>` : '<p class="note">Операций пока не было.</p>';
+
+  // Окно баланса: остаток, пополнение, история. opts.amount — сразу подставить сумму (не хватает на заказ),
+  // opts.returnTo — куда вернуться после оплаты (по умолчанию — на текущую страницу).
+  async function showBalance(opts = {}) {
+    if (!user) return openAuth('Войдите, чтобы пополнить баланс и платить с него.', () => showBalance(opts));
+    const lim = topupLimits;
+    let method = payFees[0]?.method || '';
+    $('#payBody').innerHTML = `
+      <button type="button" class="icon-btn x" data-close aria-label="Закрыть"><svg class="i"><use href="#i-x"/></svg></button>
+      <h2>Баланс</h2>
+      <div class="bal-now"><b id="tuNow">${rub(user.balance || 0)}</b><span>на балансе</span></div>
+      ${lim ? `<p class="sub-t">С баланса заказ оплачивается сразу и без комиссии — она берётся только при пополнении.</p>
+      <div class="bal-quick" id="tuQuick">${[500, 1000, 2000, 5000].filter(v => v >= lim.min && v <= lim.max).map(v => `<button type="button" data-v="${v}">${rub(v)}</button>`).join('')}</div>
+      <label class="field"><span>Сумма пополнения, от ${rub(lim.min)} до ${rub(lim.max)}</span><input id="tuAmount" inputmode="numeric" autocomplete="off" value="${Math.min(lim.max, Math.max(lim.min, Math.ceil(opts.amount || 1000)))}"></label>
+      ${payFees.length > 1 ? `<div class="bal-pay" id="tuPay">${payFees.map(p => `<button type="button" data-pm="${esc(p.method)}"${p.method === method ? ' class="on"' : ''}>${esc(p.label)}${p.fee ? ` <small>+${p.fee}%</small>` : ''}</button>`).join('')}</div>` : ''}
+      <div class="bal-sum" id="tuSum"></div>
+      <p class="err" id="tuErr" hidden></p>
+      <button class="cta" id="tuGo" type="button"></button>
+      <p class="pay-via" id="tuVia"></p>` : '<p class="sub-t">Пополнение баланса сейчас недоступно — с баланса по-прежнему можно оплачивать заказы.</p>'}
+      <h3 class="bal-h">История</h3>
+      <div id="tuHist"><p class="note">Загружаем…</p></div>
+      <a class="btn-line bal-acc" href="#/account" data-close>Мои покупки</a>`;
+    $('#payModal').hidden = false;
+    API.balance().then(r => {
+      setBalance(r.balance);
+      if ($('#tuNow')) $('#tuNow').textContent = rub(r.balance);
+      if ($('#tuHist')) $('#tuHist').innerHTML = histHtml(r.history);
+    }).catch(e => { if ($('#tuHist')) $('#tuHist').innerHTML = `<p class="err">${esc(e.message)}</p>`; });
+    if (!lim) return;
+    const amountVal = () => parseInt($('#tuAmount').value.replace(/\D/g, ''), 10) || 0;
+    const recalc = () => {
+      const a = amountVal(), pm = payFees.find(p => p.method === method) || null;
+      const fee = pm && pm.fee > 0 ? Math.ceil(a * pm.fee / 100) : 0;
+      $('#tuSum').innerHTML = `<span>К оплате</span><b>${rub(a + fee)}</b>${fee ? `<small>${rub(a)} на баланс + комиссия ${esc(FEE_NAME[pm.method] || pm.label)} ${String(pm.fee).replace('.', ',')}% — ${rub(fee)}</small>` : ''}`;
+      $('#tuGo').innerHTML = `Пополнить на ${rub(a)} <svg class="i"><use href="#i-bolt"/></svg>`;
+      $('#tuGo').disabled = !(a >= lim.min && a <= lim.max);
+      $('#tuVia').textContent = payMethods ? payViaText(method || (payMethods.length === 1 ? payMethods[0] : null)) : '';
+      $$('#tuQuick button').forEach(b => b.classList.toggle('on', +b.dataset.v === a));
+    };
+    $('#tuAmount').addEventListener('input', recalc);
+    $('#tuAmount').addEventListener('keydown', e => { if (e.key === 'Enter') $('#tuGo').click(); });
+    $('#tuQuick').onclick = e => { const b = e.target.closest('[data-v]'); if (b) { $('#tuAmount').value = b.dataset.v; recalc(); } };
+    if ($('#tuPay')) $('#tuPay').onclick = e => {
+      const b = e.target.closest('[data-pm]'); if (!b) return;
+      method = b.dataset.pm;
+      $$('#tuPay button').forEach(x => x.classList.toggle('on', x === b));
+      recalc();
+    };
+    $('#tuGo').onclick = async () => {
+      const a = amountVal(), btn = $('#tuGo');
+      btn.disabled = true; $('#tuErr').hidden = true;
+      try {
+        // После оплаты вернёмся туда, откуда пополняли; со страницы игры — к тому же товару и с введёнными данными.
+        const onGame = gameCtx && !$('#view-game').hidden;
+        const back = opts.returnTo || (onGame ? gameCtx.back() : location.hash || '#/');
+        const r = await API.topup({ amount: a, payMethod: method || undefined, returnTo: back });
+        if (r.confirmationUrl) { if (onGame && back.startsWith('#/game/')) gameCtx.save(); location.href = r.confirmationUrl; return; }
+        // Тестовый режим: деньги зачислены сразу.
+        setBalance(r.balance);
+        toast(`Баланс пополнен на ${rub(r.topup.amount)}`);
+        if (!$('#view-account').hidden) renderAccount();
+        if (opts.amount) $('#payModal').hidden = true; else showBalance(opts);
+      } catch (ex) { $('#tuErr').textContent = ex.message; $('#tuErr').hidden = false; btn.disabled = false; }
+    };
+    recalc();
+  }
+
+  // Возврат со страницы оплаты пополнения: …?topup=TU-… (оплачено) или …?topup_failed=TU-…
+  function takeTopupReturn() {
+    const [path, query] = (location.hash || '#/').split('?');
+    if (!query || !/(^|&)topup(_failed)?=/.test(query)) return;
+    const qs = new URLSearchParams(query);
+    const id = qs.get('topup'), failed = qs.get('topup_failed');
+    qs.delete('topup'); qs.delete('topup_failed');
+    const rest = qs.toString();
+    history.replaceState(null, '', location.pathname + location.search + path + (rest ? '?' + rest : ''));
+    if (failed) return toast('Пополнение не завершено. Можно попробовать ещё раз.');
+    if (!id || !user) return;
+    // Банк может подтверждать платёж до пары минут — проверяем раз в 5 секунд.
+    let tries = 0;
+    const check = async () => {
+      try {
+        const r = await API.syncTopup(id);
+        setBalance(r.balance);
+        if (r.topup.status === 'paid') {
+          if (!$('#view-account').hidden) renderAccount();
+          return toast(`Баланс пополнен на ${rub(r.topup.amount)}`);
+        }
+      } catch (e) {}
+      if (!tries) toast('Платёж обрабатывается — баланс обновится сам');
+      if (++tries < 24) setTimeout(check, 5000);
+    };
+    check();
+  }
+
   // ───────── Оформление и оплата ─────────
   // payload может быть функцией: тогда данные формы читаются уже после входа (подставится email аккаунта).
-  async function checkout(payload, errEl) {
+  // onCreated(order) — заказ создан (для ключа повтора на странице игры).
+  async function checkout(payload, errEl, onCreated) {
     errEl.hidden = true;
-    if (!user) return openAuth('Войдите, чтобы оформить заказ. Это займёт полминуты.', () => checkout(payload, errEl));
+    if (!user) return openAuth('Войдите, чтобы оформить заказ. Это займёт полминуты.', () => checkout(payload, errEl, onCreated));
     if (typeof payload === 'function') { payload = payload(); if (!payload) return; }
     try {
-      const { order } = await API.createOrder(payload);
+      const { order, balance } = await API.createOrder(payload);
+      onCreated?.(order);
+      setBalance(balance);
       refreshOrdersDot();
-      showPay(order);
+      // С баланса заказ оплачен сразу — окно оплаты не нужно.
+      if (order.status === 'pending') showPay(order);
+      else { paid(order, byId[order.gameId]); $('#payModal').hidden = false; }
     } catch (ex) { errEl.textContent = ex.message; errEl.hidden = false; }
   }
 
@@ -498,6 +715,7 @@
       <div class="big-ok"><svg class="i"><use href="#i-check"/></svg></div>
       <h2>Оплачено!</h2>
       <p class="sub-t">${esc(order.title)} для <b>${esc(order.account)}</b>.</p>
+      ${order.payMethod === 'BALANCE' ? `<p class="pay-fee">Списано с баланса ${rub(order.amount)}, осталось ${rub(user?.balance || 0)}</p>` : ''}
       <div class="pay-box" id="payStatus"><span class="spinner"></span>Заказ <b>${esc(order.id)}</b> принят в выдачу, обычно это занимает пару минут.</div>
       <a class="cta" href="#/account" data-close>Мои покупки</a>
       <a class="btn-line" href="${supportUrl('order_' + order.id)}" target="_blank" rel="noopener" style="display:block;text-align:center;margin-top:10px">Поддержка по заказу</a>`;
@@ -529,6 +747,10 @@
     const regions = !custom ? [] : (g.custom.regions || []).filter(r => r.cur === 'RUB' || r.rate > 0);
     if (custom && !regions.some(r => r.cur === 'RUB')) regions.unshift({ cur: 'RUB', label: 'Россия', sign: '₽', rate: 1, quick: [500, 1000, 2500, 5000, 10000] });
     let region = custom ? (regions.find(r => r.cur === store.get('vaigame-steam-region', 'RUB')) || regions[0]) : null;
+    // Товар из поиска (#/game/<id>?p=<товар>) сразу выбран; из адреса его убираем.
+    const wantPkg = new URLSearchParams(location.hash.split('?')[1] || '').get('p');
+    if (wantPkg) history.replaceState(null, '', location.pathname + location.search + '#/game/' + g.id);
+    let pkg = g.packages.find(p => p.id === wantPkg) || g.packages[0];
     // Поля «куда зачислить»: у пакетов — в панели «Ваш заказ», у пополнения на свою сумму — в форме слева, рядом с суммой.
     const accHtml = `
           <div class="sum-acc">
@@ -546,7 +768,7 @@
         <div>
           ${custom ? PO.topupForm(g, regions, region, accHtml) : `<div class="g-block">
             <div class="step-title"><i>1</i>Выберите пакет</div>
-            ${PO.lots(g)}
+            ${PO.lots(g, pkg && pkg.id)}
           </div>`}
         </div>
         <aside class="card dark summary">
@@ -565,6 +787,7 @@
           <div class="promo-row"><input id="gPromo" placeholder="Промокод (если есть)" autocomplete="off" maxlength="24"><button type="button" id="gPromoBtn">Применить</button></div>
           <p class="note" id="gPromoMsg" hidden style="margin-top:6px"></p>
           <div class="sum"><span>К оплате</span><b id="sTotal">—</b></div>
+          <p class="note bal-note" id="gBalNote" hidden></p>
           <p class="err" id="gErr" hidden></p>
           <button class="cta" id="gBuy" type="button" style="width:100%;margin-top:18px">Перейти к оплате <svg class="i"><use href="#i-arrow"/></svg></button>
           ${g.recordWarning ? `<p class="rec-note"><svg class="i"><use href="#i-rec"/></svg><span>Код выдаётся в «Моих покупках». Перед открытием кода обязательно включите запись экрана — без видеозаписи претензии «код уже активирован» не принимаются. После открытия кода возврат невозможен.</span></p>` : ''}
@@ -574,9 +797,19 @@
       <section class="sec" id="gReviews"></section>`;
     loadGameReviews(g);
 
-    let pkg = g.packages[0];
     let appliedPromo = null;
-    let payPick = null;
+    // Способ оплаты: 'BALANCE' — с баланса, '' — онлайн без выбора способа. Пока покупатель сам не выбрал (payChosen),
+    // подставляем баланс, если его хватает, иначе первый онлайн-способ.
+    let payPick = null, payChosen = false, pickHtml = '', lastShort = 0, busy = false;
+    // Ключ повтора: двойной клик или повтор после обрыва связи не создадут второй заказ.
+    const newReqKey = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    let reqKey = newReqKey();
+    const DRAFT = 'vaigame-draft';
+    const balNow = () => (user && user.balance) || 0;
+    const payOpts = () => {
+      const online = payFees.length ? payFees : [{ method: '', label: 'Онлайн', fee: 0 }];
+      return balNow() > 0 ? [{ method: 'BALANCE', label: 'Баланс', fee: 0 }, ...online] : online;
+    };
     const money = (n, r) => `${Number(n).toLocaleString('ru-RU')} ${r.sign}`;
     const amountVal = () => parseInt($('#gAmount').value.replace(/\D/g, ''), 10) || 0;
     const svcPct = () => Number(g.custom?.fee || 0);
@@ -604,12 +837,18 @@
       const bad = amountVal() && amtCheck();
       if (bad) amtFail(bad, true);
     };
-    // Способ оплаты: выбор показываем, только если включено несколько (у каждого своя комиссия).
-    const renderPayPick = () => {
-      if (!payFees.some(p => p.method === payPick)) payPick = payFees[0]?.method || null;
+    // Способ оплаты: выбор показываем, только если вариантов несколько (у каждого своя комиссия, с баланса — без неё).
+    const renderPayPick = due => {
+      const opts = payOpts();
+      if (!payChosen || !opts.some(p => p.method === payPick)) {
+        payChosen = false;
+        payPick = balNow() > 0 && balNow() >= due ? 'BALANCE' : opts.find(p => p.method !== 'BALANCE').method;
+      }
       const box = $('#gPay');
-      box.hidden = payFees.length < 2;
-      box.innerHTML = payFees.length < 2 ? '' : `<span>Способ оплаты</span><div class="seg">${payFees.map(p => `<button type="button" data-pm="${esc(p.method)}"${p.method === payPick ? ' class="on"' : ''}>${esc(p.label)}${p.fee ? ` <small>+${p.fee}%</small>` : ''}</button>`).join('')}</div>`;
+      box.hidden = opts.length < 2;
+      const html = opts.length < 2 ? '' : `<span>Способ оплаты</span><div class="seg">${opts.map(p => `<button type="button" data-pm="${esc(p.method)}">${esc(p.label)}${p.method === 'BALANCE' ? ` <small>${rub(balNow())}</small>` : p.fee ? ` <small>+${p.fee}%</small>` : ''}</button>`).join('')}</div>`;
+      if (html !== pickHtml) box.innerHTML = pickHtml = html;
+      $$('#gPay [data-pm]').forEach(b => b.classList.toggle('on', b.dataset.pm === payPick));
     };
     const update = () => {
       const rawTotal = baseTotal();
@@ -638,12 +877,26 @@
       } else {
         $('#sDiscRow').hidden = true;
       }
-      // Комиссия платёжной системы — сверху, после скидки (так же считает сервер).
+      // Комиссия платёжной системы — сверху, после скидки (так же считает сервер). С баланса — без комиссии.
+      renderPayPick(finalTotal);
       const pm = payFees.find(p => p.method === payPick) || null;
       const fee = pm && pm.fee > 0 ? Math.ceil(finalTotal * pm.fee / 100) : 0;
       $('#sFeeLbl').textContent = pm ? `Комиссия ${FEE_NAME[pm.method] || pm.label}${pm.fee ? ` ${String(pm.fee).replace('.', ',')}%` : ''}` : 'Комиссия';
       $('#sFee').textContent = rub(fee);
       $('#sTotal').textContent = rub(finalTotal + fee);
+      // С баланса: сколько останется или сколько не хватает (тогда кнопка ведёт к пополнению на недостающую сумму).
+      const fromBal = payPick === 'BALANCE', note = $('#gBalNote');
+      lastShort = fromBal ? Math.max(0, finalTotal - balNow()) : 0;
+      note.hidden = !fromBal;
+      if (fromBal) note.textContent = !lastShort
+        ? `Спишем с баланса сразу, без перехода к банку. Останется ${rub(balNow() - finalTotal)}.`
+        : topupLimits ? `На балансе ${rub(balNow())}, не хватает ${rub(lastShort)}. Пополните баланс, и заказ оплатится с него.`
+        : `На балансе ${rub(balNow())}, не хватает ${rub(lastShort)}. Выберите другой способ оплаты.`;
+      const buyBtn = $('#gBuy');
+      buyBtn.disabled = busy || (fromBal && lastShort > 0 && !topupLimits);
+      buyBtn.innerHTML = !fromBal ? 'Перейти к оплате <svg class="i"><use href="#i-arrow"/></svg>'
+        : lastShort ? `Пополнить баланс на ${rub(Math.max(lastShort, topupLimits?.min || 0))} <svg class="i"><use href="#i-plus"/></svg>`
+        : 'Оплатить с баланса <svg class="i"><use href="#i-bolt"/></svg>';
     };
     $('#gPromoBtn').onclick = async () => {
       const code = $('#gPromo').value.trim();
@@ -707,14 +960,30 @@
         account,
         extra: g.extra?.length ? extra : undefined,
         promoCode: appliedPromo ? appliedPromo.code : undefined,
+        reqKey,
       };
-    }, $('#gErr'));
+    }, $('#gErr'), () => { reqKey = newReqKey(); });
+    const buy = async () => {
+      if (busy) return;
+      if (payPick === 'BALANCE' && lastShort > 0) {
+        // Не хватает на балансе: пополняем на недостающую сумму (вернёмся к этому товару — см. gameCtx).
+        return showBalance({ amount: Math.max(lastShort, topupLimits?.min || 0) });
+      }
+      // Гость нажал «Перейти к оплате»: после входа не переключаем молча на баланс — оплата пойдёт так, как он выбрал.
+      if (!user) payChosen = true;
+      busy = true; $('#gBuy').disabled = true;
+      try { await submitGame(); } finally { busy = false; if (document.body.contains(accInput)) update(); }
+    };
     $('#gPay').addEventListener('click', e => {
       const b = e.target.closest('[data-pm]'); if (!b) return;
-      payPick = b.dataset.pm; renderPayPick(); update();
+      payPick = b.dataset.pm; payChosen = true; update();
     });
-    onPayFees = () => { if (document.body.contains(accInput)) { renderPayPick(); update(); } };
-    renderPayPick();
+    gameCtx = {
+      back: () => '#/game/' + g.id + (!custom && pkg ? '?p=' + pkg.id : ''),
+      save: () => { try { sessionStorage.setItem(DRAFT, JSON.stringify({ g: g.id, a: accInput.value, x: Object.fromEntries(extraEls.map(el => [el.dataset.extra, el.value])), v: custom ? $('#gAmount').value : null, promo: appliedPromo?.code || null })); } catch (e) {} },
+    };
+    onPayFees = () => { if (document.body.contains(accInput)) update(); };
+    onBalance = onPayFees;
     if (custom) {
       renderRegion();
       $('#gRegion')?.addEventListener('click', e => {
@@ -726,7 +995,7 @@
       });
       $('#gAmount').addEventListener('input', () => { PO.groupDigits($('#gAmount')); amtHint(); update(); });
       $('#gAmount').addEventListener('blur', () => { const bad = amountVal() && amtCheck(); if (bad) amtFail(bad, true); });
-      $('#gAmount').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submitGame(); } });
+      $('#gAmount').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); buy(); } });
     } else {
       $('#view-game .packs').addEventListener('click', e => {
         const b = e.target.closest('[data-id]'); if (!b) return;
@@ -736,12 +1005,50 @@
       });
     }
     for (const el of [accInput, ...extraEls.filter(x => x.tagName === 'INPUT')]) {
-      el.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submitGame(); } });
+      el.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); buy(); } });
     }
+    // Вернулись после пополнения баланса — подставляем то, что покупатель уже ввёл.
+    try {
+      const d = JSON.parse(sessionStorage.getItem(DRAFT) || 'null');
+      if (d && d.g === g.id) {
+        sessionStorage.removeItem(DRAFT);
+        if (d.a) accInput.value = d.a;
+        for (const el of extraEls) if (d.x && d.x[el.dataset.extra] != null) el.value = d.x[el.dataset.extra];
+        if (custom && d.v) $('#gAmount').value = d.v;
+        if (d.promo) { $('#gPromo').value = d.promo; $('#gPromoBtn').click(); }
+      }
+    } catch (e) {}
     update();
-    $('#gBuy').onclick = submitGame;
-    // Товар из ссылки (#/game/<id>?p=<товар>) и данные, введённые в виджете на главной.
+    $('#gBuy').onclick = buy;
+    // Данные, введённые в виджете на главной.
     PO.fill(g);
+  }
+
+  // ───────── Устройства: где выполнен вход ─────────
+  const VIA = { password: 'по паролю', google: 'через Google', discord: 'через Discord', steam: 'через Steam', telegram: 'через Telegram' };
+  async function renderDevices() {
+    const box = $('#accDevices'), all = $('#accEndOthers');
+    if (!box) return;
+    let list;
+    try { ({ sessions: list } = await API.sessions()); } catch (e) { box.innerHTML = `<p class="note">${esc(e.message)}</p>`; return; }
+    if (!document.body.contains(box)) return;
+    box.innerHTML = list.map(d => `<div class="login-row${d.current ? ' on' : ''}">
+        <span class="lg-ic"><svg class="i"><use href="#i-user"/></svg></span>
+        <div><b>${esc(d.device)}</b><small>${d.current ? 'Это устройство' : [d.seenAt ? 'был ' + fmtDate(d.seenAt) : '', d.ip ? 'IP ' + d.ip : ''].filter(Boolean).map(esc).join(' · ')}${d.via ? ` · вход ${esc(VIA[d.via] || d.via)}` : ''}</small></div>
+        ${d.current ? '' : `<button type="button" class="btn-line" data-end-sess="${esc(d.id)}">Завершить</button>`}
+      </div>`).join('');
+    all.hidden = !list.some(d => !d.current);
+    box.onclick = async e => {
+      const b = e.target.closest('[data-end-sess]'); if (!b) return;
+      b.disabled = true;
+      try { await API.endSession(b.dataset.endSess); toast('Сеанс завершён'); } catch (ex) { toast(ex.message); }
+      renderDevices();
+    };
+    all.onclick = async () => {
+      if (!confirm('Выйти из профиля на всех других устройствах? Здесь вход останется.')) return;
+      try { const r = await API.endOtherSessions(); toast(r.ended ? `Готово: завершено сеансов — ${r.ended}` : 'Других сеансов не было'); } catch (ex) { toast(ex.message); }
+      renderDevices();
+    };
   }
 
   // ───────── Мои покупки ─────────
@@ -835,11 +1142,12 @@
         toast(`Оплата по заказу ${failedId} не завершена. Можно попробовать снова.`);
       }
     }
-    let orders = [], profile = null, provs = {};
-    const [ro, rp, rv] = await Promise.allSettled([API.orders(), API.profile(), API.providers()]);
+    let orders = [], profile = null, provs = {}, bal = null;
+    const [ro, rp, rv, rb] = await Promise.allSettled([API.orders(), API.profile(), API.providers(), API.balance()]);
     if (ro.status === 'fulfilled') orders = ro.value.orders; else toast(ro.reason.message);
     if (rp.status === 'fulfilled') profile = rp.value;
     if (rv.status === 'fulfilled') provs = rv.value;
+    if (rb.status === 'fulfilled') { bal = rb.value; setBalance(bal.balance); }
     refreshOrdersDot(orders);
     const linkedMap = Object.fromEntries((profile?.identities || []).map(i => [i.provider, i]));
     const methodsCount = (profile?.identities || []).length + (profile?.hasPassword ? 1 : 0);
@@ -855,6 +1163,13 @@
         </div>
         <button class="btn-line" id="logout" type="button"><svg class="i" style="vertical-align:-4px;margin-right:6px"><use href="#i-logout"/></svg>Выйти</button>
       </div>
+      ${bal ? `<section class="acc-bal">
+        <div class="acc-bal-top">
+          <div><span>Баланс</span><b>${rub(bal.balance)}</b></div>
+          <div class="acc-bal-act">${topupLimits ? '<button class="cta" id="accTopup" type="button"><svg class="i"><use href="#i-plus"/></svg>Пополнить</button>' : ''}<button class="btn-line" id="accBalAll" type="button">История</button></div>
+        </div>
+        ${bal.history.length ? `<ul class="bal-hist">${bal.history.slice(0, 3).map(txHtml).join('')}</ul>` : '<p>Пополните баланс и оплачивайте заказы с него: сразу, без перехода к банку и без комиссии.</p>'}
+      </section>` : ''}
       ${profile ? `<section class="sec" style="margin-top:36px">
         <h2 class="h2">Способы входа</h2>
         <p class="sec-sub">Привяжите несколько — тогда войдёте в этот же профиль любым из них.</p>
@@ -878,6 +1193,12 @@
       <section class="sec" style="margin-top:36px">
         <h2 class="h2">Мои покупки</h2>
         <div class="orders" id="accOrders">${ordersHtml(orders)}</div>
+      </section>
+      <section class="sec" style="margin-top:36px">
+        <h2 class="h2">Устройства</h2>
+        <p class="sec-sub">Где сейчас выполнен вход в профиль. Не узнаёте устройство — завершите сеанс.</p>
+        <div class="logins" id="accDevices"><p class="note">Загружаем…</p></div>
+        <button class="btn-line" id="accEndOthers" type="button" hidden style="margin-top:14px">Выйти на всех других устройствах</button>
       </section>`;
     // Фото: обрезаем по центру в квадрат 256×256 прямо в браузере и отправляем WebP (или JPEG).
     const pickAva = () => $('#avaFile').click();
@@ -913,7 +1234,10 @@
       if (!confirm(`Отвязать ${PROVIDER_NAMES[p]}? Входить через него в этот профиль больше не получится.`)) return;
       try { await API.unlink(p); toast(`${PROVIDER_NAMES[p]} отвязан`); renderAccount(); } catch (ex) { toast(ex.message); }
     }));
+    if ($('#accTopup')) $('#accTopup').onclick = () => showBalance({ returnTo: '#/account' });
+    if ($('#accBalAll')) $('#accBalAll').onclick = () => showBalance({ returnTo: '#/account' });
     $('#logout').onclick = async () => { await API.logout().catch(() => {}); user = null; renderUser(); refreshOrdersDot(); loadHomeReviews(); toast('Вы вышли из аккаунта'); location.hash = '#/'; };
+    renderDevices();
     const list = $('#accOrders');
     list.addEventListener('click', e => {
       const b = e.target.closest('[data-pay],[data-reveal],[data-review],[data-copy]');
@@ -1143,7 +1467,12 @@
 
   // ───────── Роутинг ─────────
   function route() {
+    takeTopupReturn();
     const h = location.hash || '#/';
+    if (h.startsWith('#/login-admin')) {
+      if (user) { location.replace('admin.html'); return; }
+      openAuth('Войдите заново, и сразу откроется админка.', () => location.replace('admin.html'));
+    }
     const m = h.match(/^#\/game\/([\w-]+)/);
     const view = m && byId[m[1]] && !byId[m[1]].partner ? 'game' : h.startsWith('#/account') ? 'account' : h.startsWith('#/reviews') ? 'reviews' : 'home';
     $('#view-home').hidden = view !== 'home';

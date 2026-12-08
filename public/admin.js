@@ -14,7 +14,17 @@
   const SUP_ST = { creating: 'создаём заказ', pending: 'в очереди', processing: 'выполняет', completed: 'выдал', failed: 'ошибка', cancelled: 'отменил', refunded: 'вернул деньги', error: 'не закуплен' };
   const SUP_CLS = { completed: 'ok', failed: 'bad', cancelled: 'bad', refunded: 'bad', error: 'bad' };
   const usd = n => n == null ? '—' : '$' + Number(n).toFixed(Number(n) < 1 ? 4 : 2);
-  const PAY_L = { SBP: 'СБП', CARD: 'карта', CRYPTO: 'USDT' };
+  const PAY_L = { SBP: 'СБП', CARD: 'карта', CRYPTO: 'USDT', BALANCE: 'баланс' };
+  // События безопасности в журнале
+  const SEC_EV = {
+    'security.admin.login': '🔐 вход на сайт', 'security.admin.2fa': '🔐 вход в админку по коду', 'security.2fa.on': '🔐 подключено приложение',
+    'security.2fa.fail': '⚠️ неверный код админки', 'security.2fa.backup': '🔐 новые резервные коды', 'security.admin.pw_locked': '⚠️ подбор пароля: вход закрыт',
+    'security.admin.session_end': '🔐 завершён сеанс', 'security.admin.sessions_end_all': '🔐 выход на других устройствах', 'security.2fa.reset_cli': '🔐 сброс кода (сервер)',
+  };
+  // Операции по балансу покупателя
+  const TXL = { topup: 'Пополнение', order: 'Оплата заказа', refund: 'Возврат за заказ', admin: 'Изменение админом' };
+  // Смена статуса: при отмене заказа, оплаченного с баланса, сервер возвращает деньги на баланс.
+  const statusToast = (id, st, r) => toast(`${id}: ${STATUS[st]}${r && r.refunded ? ` · ${rub(r.refunded)} вернули на баланс` : ''}`);
   const gIcon = g => g?.iconUrl || (g?.icon ? 'assets/games/' + g.icon : 'assets/icon.svg');
   const pct = n => String(Math.round(Number(n) * 100) / 100).replace('.', ',') + '%';
   const plural = (n, one, few, many) => { const a = n % 10, b = n % 100; return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many; };
@@ -31,6 +41,107 @@
     if (me) $('#denyText').textContent = `Аккаунт «${me.name}» (${me.email || 'id ' + me.id}) не имеет прав администратора.`;
     return;
   }
+
+  // ───────── Вход в админку: код из приложения-аутентификатора ─────────
+  // Без кода админ на сервере — обычный покупатель. Код подтверждает этот браузер в этой сети на 12 часов.
+  // Если права закончились посреди работы (сменилась сеть, прошло 12 часов), окно кода появится снова,
+  // а действие, на котором это случилось, повторится само после ввода кода.
+  const gate = $('#gate'), gateBody = $('#gateBody');
+  const fmtKey = k => k.replace(/(.{4})/g, '$1 ').trim();
+  async function adminGate() {
+    let st;
+    try { st = await API.admin.tfa(); } catch (e) { gateBody.innerHTML = `<h1>Нет доступа</h1><p>${esc(e.message)}</p>`; gate.hidden = false; return false; }
+    if (st.active) return true;
+    const appWas = !$('#app').hidden;
+    $('#app').hidden = true;
+    gate.hidden = false;
+    const ok = await new Promise(resolve => (st.enabled ? gateVerify : st.canSetup ? gateSetup : gateReauth)(resolve, st));
+    gate.hidden = true;
+    $('#app').hidden = !appWas;
+    return ok;
+  }
+  function codeForm(btnText, onCode) {
+    return {
+      html: `<form id="gateForm" novalidate><input class="adm-input gate-code" id="gateCode" inputmode="numeric" autocomplete="one-time-code" maxlength="9" placeholder="000000" aria-label="Код из приложения"><button class="adm-btn adm-btn-accent" type="submit">${btnText}</button></form><p class="err" id="gateErr" hidden></p>`,
+      bind() {
+        const input = $('#gateCode'), err = $('#gateErr');
+        input.focus();
+        $('#gateForm').onsubmit = async e => {
+          e.preventDefault();
+          const code = input.value.trim();
+          if (!code) return input.focus();
+          const btn = $('#gateForm button'); btn.disabled = true; err.hidden = true;
+          try { await onCode(code); }
+          catch (ex) { err.textContent = ex.message; err.hidden = false; input.select(); }
+          finally { btn.disabled = false; }
+        };
+      },
+    };
+  }
+  function gateVerify(resolve, st) {
+    const f = codeForm('Войти', async code => { await API.admin.tfaVerify(code); resolve(true); });
+    gateBody.innerHTML = `<h1>Вход в админку</h1>
+      <p>Введите 6 цифр из приложения-аутентификатора на телефоне.</p>
+      ${f.html}
+      <button type="button" class="gate-alt" id="gateAlt">Телефона нет под рукой — ввести резервный код</button>
+      <p class="mut">Вход действует ${st.hours || 12} часов в этом браузере и этой сети. Резервных кодов осталось: ${st.backupLeft}.</p>`;
+    f.bind();
+    $('#gateAlt').onclick = () => {
+      const i = $('#gateCode');
+      i.setAttribute('inputmode', 'text'); i.placeholder = 'XXXX-XXXX'; i.value = ''; i.focus();
+      $('#gateAlt').hidden = true;
+    };
+  }
+  async function gateSetup(resolve) {
+    gateBody.innerHTML = '<p class="mut">Готовим ключ…</p>';
+    let k;
+    try { k = await API.admin.tfaSetup(); } catch (e) { return gateReauth(resolve, { why: e.message }); }
+    let qr = '';
+    try { const q = qrcode(0, 'M'); q.addData(k.uri); q.make(); qr = q.createSvgTag({ cellSize: 4, margin: 8, scalable: true }); } catch (e) {}
+    const f = codeForm('Подключить', async code => {
+      const r = await API.admin.tfaEnable(code);
+      gateBackup(resolve, r.backupCodes);
+    });
+    gateBody.innerHTML = `<h1>Защита админки</h1>
+      <p>Теперь в админку входят с кодом из приложения на телефоне. Без телефона не помогут ни украденный пароль, ни cookie.</p>
+      <ol>
+        <li>Установите приложение-аутентификатор: Google Authenticator, Яндекс Ключ, Microsoft Authenticator или 1Password.</li>
+        <li>Отсканируйте QR-код. С телефона — <a href="${esc(k.uri)}">откройте ссылку</a> или введите ключ вручную.</li>
+        <li>Введите 6 цифр, которые покажет приложение.</li>
+      </ol>
+      ${qr ? `<div class="gate-qr">${qr}</div>` : ''}
+      <div class="gate-key"><span>${esc(fmtKey(k.secret))}</span><button type="button" class="adm-btn adm-btn-sm" id="gateCopyKey">Скопировать</button></div>
+      ${f.html}`;
+    f.bind();
+    $('#gateCopyKey').onclick = () => navigator.clipboard?.writeText(k.secret).then(() => toast('Ключ скопирован'), () => toast('Не удалось скопировать'));
+  }
+  function gateBackup(resolve, codes) {
+    gateBody.innerHTML = `<h1>Приложение подключено</h1>
+      <p>Сохраните резервные коды: по ним можно войти, если телефона нет под рукой. Каждый код действует один раз. Больше мы их не покажем.</p>
+      <ul class="gate-backup">${codes.map(c => `<li>${esc(c)}</li>`).join('')}</ul>
+      <div class="gate-row"><button type="button" class="adm-btn" id="gateCopyCodes">Скопировать коды</button><button type="button" class="adm-btn adm-btn-accent" id="gateDone">Коды сохранил — в админку</button></div>`;
+    $('#gateCopyCodes').onclick = () => navigator.clipboard?.writeText(codes.join('\n')).then(() => toast('Коды скопированы'), () => toast('Не удалось скопировать'));
+    $('#gateDone').onclick = () => resolve(true);
+  }
+  function gateReauth(resolve, st) {
+    gateBody.innerHTML = `<h1>Войдите заново</h1>
+      <p>${st && st.why ? esc(st.why) : 'Чтобы подключить защиту админки, нужен свежий вход: выйдите и войдите снова. Потом сразу откроется админка, и на подключение будет час.'}</p>
+      <div class="gate-row"><button type="button" class="adm-btn adm-btn-accent" id="gateRelogin">Выйти и войти заново</button><a class="adm-btn" href="./">На сайт</a></div>`;
+    $('#gateRelogin').onclick = async () => { await API.logout().catch(() => {}); location.href = './#/login-admin'; };
+  }
+  if (!(await adminGate())) return;
+  let gateP = null;
+  const regate = () => gateP || (gateP = adminGate().finally(() => { gateP = null; }));
+  for (const k of Object.keys(API.admin)) {
+    if (k.startsWith('tfa')) continue;
+    const call = API.admin[k];
+    API.admin[k] = async (...a) => {
+      try { return await call(...a); }
+      catch (e) { if (e.code !== 'ADMIN_2FA' || !(await regate())) throw e; return call(...a); }
+    };
+  }
+  $('#admLock').hidden = false;
+  $('#admLock').onclick = async () => { await API.admin.tfaLock().catch(() => {}); location.href = './'; };
 
   $('#me').textContent = `${me.name}${me.email ? ' · ' + me.email : ''}`;
   $('#app').hidden = false;
@@ -65,7 +176,7 @@
     if (rvEl) { rvEl.textContent = s.unrepliedReviews || 0; rvEl.hidden = !(s.unrepliedReviews > 0); }
     const top = (s.topGames || []).map(g => `<li><span>${esc(gamesMap[g.gameId]?.name || g.gameId)}</span><b>${rub(g.s)}</b></li>`).join('') || '<li class="mut">Пока нет оплат</li>';
     $('#stats').innerHTML = `
-      <div class="kpi"><small>Выручка</small><b>${rub(s.revenue)}</b><span>сегодня ${rub(s.revenueToday)}</span></div>
+      <div class="kpi"><small>Выручка</small><b>${rub(s.revenue)}</b><span>сегодня ${rub(s.revenueToday)}${s.balances || s.topupsToday ? `<br>на балансах ${rub(s.balances)} у ${s.balanceUsers} · пополнено сегодня ${rub(s.topupsToday)}` : ''}</span></div>
       <div class="kpi"><small>Заказы</small><b>${s.orders}</b><span>сегодня ${s.ordersToday} · <button type="button" class="kpi-link" id="goQueue">ждут выдачи: ${queue}</button></span></div>
       <div class="kpi"><small>Пользователи</small><b>${s.users}</b><span>новых сегодня ${s.usersToday}${s.bannedUsers ? ` · в ЧС: ${s.bannedUsers}` : ''}${s.hiddenGames ? ` · скрыто игр: ${s.hiddenGames}` : ''}</span></div>
       <div class="kpi kpi-top"><small>Топ игр по выручке</small><ul>${top}</ul></div>`;
@@ -124,7 +235,7 @@
           <td><div class="gm">${gamesMap[o.gameId] ? `<img src="${esc(gIcon(gamesMap[o.gameId]))}" alt="">` : ''}<span>${esc(o.title)}</span></div></td>
           <td class="acc"><span class="mono">${esc(o.account)}</span></td>
           <td class="who"><button type="button" class="user-link" data-uid="${o.userId}">${esc(o.userName || '—')}</button><small>${esc(o.userEmail || 'id ' + o.userId)}</small></td>
-          <td class="num">${rub(o.amount)}${o.fee ? `<small title="Включая комиссию платёжной системы — её оплатил покупатель">комиссия ${esc(PAY_L[o.payMethod] || '')} ${rub(o.fee)}</small>` : ''}</td>
+          <td class="num">${rub(o.amount)}${o.fee ? `<small title="Включая комиссию платёжной системы — её оплатил покупатель">комиссия ${esc(PAY_L[o.payMethod] || '')} ${rub(o.fee)}</small>` : ''}${o.payMethod === 'BALANCE' ? '<small title="Оплачен с баланса покупателя. При отмене деньги вернутся на баланс">с баланса</small>' : ''}</td>
           <td>${when(o.createdAt)}</td>
           <td class="code-cell">${o.code
             ? `<span class="mono code-mask" title="${esc(o.code)}">${esc(o.code.slice(0, 4))}•••</span>${o.codeRevealedAt
@@ -137,8 +248,8 @@
           <td><select class="stsel s-${esc(o.status)}" data-id="${esc(o.id)}">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}"${k === o.status ? ' selected' : ''}>${v}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table>`
         : '<p class="empty">Заказов не найдено.</p>'}</div>`;
       box.querySelectorAll('.stsel').forEach(sel => (sel.onchange = async () => {
-        try { await API.admin.setStatus(sel.dataset.id, sel.value); sel.className = 'stsel s-' + sel.value; toast(`${sel.dataset.id}: ${STATUS[sel.value]}`); stats(); }
-        catch (e) { toast(e.message); }
+        try { const r = await API.admin.setStatus(sel.dataset.id, sel.value); sel.className = 'stsel s-' + sel.value; statusToast(sel.dataset.id, sel.value, r); stats(); }
+        catch (e) { toast(e.message); renderTab(); }
       }));
       box.querySelectorAll('[data-uid]').forEach(b => (b.onclick = () => openUserModal(b.dataset.uid)));
       box.querySelectorAll('[data-copy-id]').forEach(b => (b.onclick = () => navigator.clipboard?.writeText(b.dataset.copyId).then(() => toast('Номер у поставщика скопирован'), () => toast('Не удалось скопировать'))));
@@ -456,7 +567,7 @@
 
     if (tab === 'users') {
       const { users } = await API.admin.users(q, $('#userFilter').value);
-      box.innerHTML = `<div class="adm-table">${users.length ? `<table><thead><tr><th>ID</th><th>Имя</th><th>Email</th><th>Вход</th><th>Заказов</th><th>Потратил</th><th>Регистрация</th><th></th></tr></thead><tbody>${users.map(u => `
+      box.innerHTML = `<div class="adm-table">${users.length ? `<table><thead><tr><th>ID</th><th>Имя</th><th>Email</th><th>Вход</th><th>Заказов</th><th>Потратил</th><th>Баланс</th><th>Регистрация</th><th></th></tr></thead><tbody>${users.map(u => `
         <tr class="clickable" data-open-user="${u.id}">
           <td class="mono">#${u.id}</td>
           <td><b>${esc(u.name)}</b> ${u.isAdmin ? '<span class="adm-pill adm-p">админ</span>' : ''} ${u.isBanned ? '<span class="adm-pill bad">ЧС</span>' : ''}${u.adminNote ? `<small>📝 ${esc(u.adminNote.slice(0, 50))}</small>` : ''}</td>
@@ -464,6 +575,7 @@
           <td>${(u.providers.length ? u.providers.map(p => PROV[p] || p) : ['Email']).map(p => `<span class="adm-pill">${esc(p)}</span>`).join(' ')}</td>
           <td class="num">${u.orders}</td>
           <td class="num">${rub(u.spent)}</td>
+          <td class="num">${u.balance ? rub(u.balance) : '—'}</td>
           <td>${when(u.createdAt)}</td>
           <td><button type="button" class="adm-btn adm-btn-sm">Карточка</button></td>
         </tr>`).join('')}</tbody></table>`
@@ -637,7 +749,7 @@
     if (tab === 'logs') {
       const { logs } = await API.admin.logs();
       box.innerHTML = `<div class="adm-table">${logs.length ? `<table><thead><tr><th>Время</th><th>Админ</th><th>Действие</th><th>Объект</th><th>Детали</th></tr></thead><tbody>${logs.map(l => `
-        <tr><td class="mono">${when(l.created_at)}</td><td><b>${esc(l.admin_name)}</b></td><td class="mono">${esc(l.action)}</td><td class="mono">${esc(l.target || '—')}</td><td>${esc(l.details || '—')}</td></tr>`).join('')}</tbody></table>`
+        <tr${l.action.startsWith('security.') ? ' class="sec-row"' : ''}><td class="mono">${when(l.created_at)}</td><td><b>${esc(l.admin_name)}</b></td><td class="mono">${esc(SEC_EV[l.action] || l.action)}</td><td class="mono">${esc(l.target || '—')}</td><td>${esc(l.details || '—')}</td></tr>`).join('')}</tbody></table>`
         : '<p class="empty">Действий пока не записано.</p>'}</div>`;
     }
   }
@@ -671,7 +783,7 @@
             <h4>Данные и привязки</h4>
             <p>Регистрация: <b>${when(u.createdAt)}</b></p>
             <p style="margin-top:4px">Активность: <b>${when(u.lastSeenAt)}</b></p>
-            <p style="margin-top:4px">Пароль: <b>${u.hasPassword ? 'задан' : 'только соцсети'}</b> · Сессий: <b>${u.activeSessions}</b></p>
+            <p style="margin-top:4px">Пароль: <b>${u.hasPassword ? 'задан' : 'только соцсети'}</b> · Сеансов: <b>${u.activeSessions}</b>${u.activeSessions ? ' <button type="button" class="adm-btn adm-btn-sm" id="uEndSess" title="Выйти из профиля на всех устройствах (украли пароль, потерял телефон)">Завершить все</button>' : ''}</p>
             <div style="margin-top:8px;display:flex;flex-direction:column;gap:4px">
               ${u.identities.length ? u.identities.map(i => `<div><span class="adm-pill">${esc(PROV[i.provider] || i.provider)}</span> <span class="mono">${esc(i.subject)}</span></div>`).join('') : '<span class="mut">Соцсети не привязаны</span>'}
             </div>
@@ -693,6 +805,20 @@
             <button type="button" class="adm-btn adm-btn-sm ${u.isBanned ? '' : 'adm-btn-danger'}" id="uToggleBan">${u.isBanned ? 'Разблокировать' : 'Заблокировать'}</button>
           </div>
         </div>` : ''}
+        <div class="u-box" style="margin-bottom:12px">
+          <h4>Баланс: <span style="color:var(--ink);font-size:14px;text-transform:none;letter-spacing:0">${rub(u.balance)}</span></h4>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <input type="text" id="uBalAmt" inputmode="decimal" placeholder="+500 или −200" style="width:140px;flex:none">
+            <input type="text" id="uBalNote" placeholder="Причина — её увидит покупатель" maxlength="200" style="flex:1;min-width:180px">
+            <button type="button" class="adm-btn adm-btn-accent adm-btn-sm" id="uBalGo">Изменить баланс</button>
+          </div>
+          ${u.balanceHistory.length ? `<div class="u-orders" style="max-height:200px;margin-top:10px"><table><thead><tr><th>Дата</th><th>Операция</th><th>Сумма</th><th>Остаток</th></tr></thead><tbody>${u.balanceHistory.map(t => `
+            <tr><td>${when(t.at)}</td>
+              <td>${esc(TXL[t.kind] || t.kind)}${t.ref && t.kind !== 'admin' ? ` <span class="mono">${esc(t.ref)}</span>` : ''}${t.note ? `<br><span class="mut">${esc(t.note)}</span>` : ''}</td>
+              <td class="mono"><b${t.amount > 0 ? ' style="color:var(--ok)"' : ''}>${t.amount > 0 ? '+' : '−'}${rub(Math.abs(t.amount))}</b></td>
+              <td class="mono">${rub(t.balanceAfter)}</td></tr>`).join('')}</tbody></table></div>`
+            : '<p class="mut" style="margin-top:8px">Операций по балансу не было.</p>'}
+        </div>
         <h3 style="font-size:15px;margin-top:12px">История заказов (${u.orders.length})</h3>
         <div class="u-orders">${u.orders.length ? `<table><thead><tr><th>Заказ</th><th>Товар</th><th>Аккаунт</th><th>Сумма</th><th>Дата</th><th>Статус</th></tr></thead><tbody>${u.orders.map(o => `
           <tr>
@@ -709,6 +835,23 @@
         catch (e) { toast(e.message); }
       };
       $('#uAddOrd').onclick = () => { modal.hidden = true; openAddOrderModal(u.id); };
+      if ($('#uEndSess')) $('#uEndSess').onclick = async () => {
+        if (!confirm(`Завершить все сеансы ${u.name}? Ему придётся войти заново на всех устройствах.`)) return;
+        try { const r = await API.admin.endUserSessions(u.id); toast(`Завершено сеансов: ${r.ended}`); openUserModal(u.id); }
+        catch (e) { toast(e.message); }
+      };
+      $('#uBalGo').onclick = async () => {
+        const raw = $('#uBalAmt').value.trim(), note = $('#uBalNote').value.trim();
+        const n = Math.round(Number(raw.replace(/[\s\u00a0]/g, '').replace(/[−–—]/g, '-').replace(',', '.')));
+        if (!n) return toast('Укажите сумму: например 500 или −200');
+        if (note.length < 3) return toast('Напишите причину — её увидит покупатель');
+        if (!confirm(`${n > 0 ? 'Начислить' : 'Списать'} ${rub(Math.abs(n))} ${n > 0 ? 'на баланс' : 'с баланса'} ${u.name}?`)) return;
+        try {
+          const r = await API.admin.userBalance(u.id, { amount: n, note });
+          toast(`Баланс ${u.name}: ${rub(r.balance)}`);
+          openUserModal(u.id); stats(); renderTab();
+        } catch (e) { toast(e.message); }
+      };
       if ($('#uToggleAdm')) $('#uToggleAdm').onclick = async () => {
         if (!confirm(`${u.isAdmin ? 'Снять права админа с' : 'Сделать админом'} ${u.name}?`)) return;
         try { await API.admin.updateUser(u.id, { isAdmin: !u.isAdmin }); toast('Обновлено'); openUserModal(u.id); renderTab(); }
@@ -722,8 +865,8 @@
         } catch (e) { toast(e.message); }
       };
       body.querySelectorAll('[data-ust]').forEach(sel => (sel.onchange = async () => {
-        try { await API.admin.setStatus(sel.dataset.ust, sel.value); sel.className = 'stsel s-' + sel.value; toast(`${sel.dataset.ust}: ${STATUS[sel.value]}`); stats(); renderTab(); }
-        catch (e) { toast(e.message); }
+        try { const r = await API.admin.setStatus(sel.dataset.ust, sel.value); sel.className = 'stsel s-' + sel.value; statusToast(sel.dataset.ust, sel.value, r); stats(); renderTab(); if (r && r.refunded) openUserModal(u.id); }
+        catch (e) { toast(e.message); openUserModal(u.id); }
       }));
     } catch (e) {
       body.innerHTML = `<button type="button" class="icon-btn x" data-close>✕</button><p class="empty">${esc(e.message)}</p>`;

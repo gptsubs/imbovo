@@ -343,15 +343,9 @@
     try { el.setSelectionRange(i, i); } catch (e) {}
   };
 
-  // После отрисовки страницы игры: товар из ссылки (#/game/<id>?p=<товар>) и данные из виджета на главной.
+  // После отрисовки страницы игры: данные, введённые в виджете на главной (товар из ссылки ?p= выбирает app.js).
   const FILL = 'vaigame-po-fill';
   PO.fill = g => {
-    const want = new URLSearchParams(location.hash.split('?')[1] || '').get('p');
-    if (want) {
-      history.replaceState(null, '', location.pathname + location.search + '#/game/' + g.id);
-      const c = $$('#view-game .po-card[data-id]').find(x => x.dataset.id === want);
-      if (c) { if (c.hidden) applyTab(c.closest('.po-lots'), '', true); c.click(); }
-    }
     const f = store.get(FILL, null);
     if (!f || f.g !== g.id) return;
     store.set(FILL, null);

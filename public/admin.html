@@ -9,9 +9,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Unbounded:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=1796672535">
-<link rel="stylesheet" href="admin.css?v=1796672535">
-<script src="theme.js?v=1796672535"></script>
+<link rel="stylesheet" href="styles.css?v=1796716766">
+<link rel="stylesheet" href="admin.css?v=1796716766">
+<script src="theme.js?v=1796716766"></script>
 </head>
 <body class="adm">
 <header class="adm-top">
@@ -23,6 +23,7 @@
   <button type="button" class="adm-btn adm-btn-accent" id="admAddOrder" hidden>+ Заказ</button>
   <button type="button" class="adm-btn" id="admRefresh" title="Обновить данные">Обновить</button>
   <button type="button" class="adm-btn" id="admTheme" title="Сменить тему">Тема</button>
+  <button type="button" class="adm-btn" id="admLock" title="Права админа на этом устройстве закончатся сразу. Вход на сайт останется" hidden>Закрыть админку</button>
   <a class="adm-btn" href="./">На сайт</a>
 </header>
 
@@ -51,6 +52,7 @@
         <option value="">Все пользователи</option>
         <option value="banned">🚫 Чёрный список</option>
         <option value="admins">👑 Админы</option>
+        <option value="balance">💰 С балансом</option>
       </select>
       <select id="reviewFilter" aria-label="Фильтр отзывов" hidden>
         <option value="">Все отзывы</option>
@@ -72,6 +74,9 @@
 
   <div class="adm-content" id="table"></div>
 </main>
+
+<!-- ───────── Вход в админку: код из приложения ───────── -->
+<div class="adm-gate" id="gate" hidden><div class="adm-gate-card" id="gateBody"></div></div>
 
 <div class="adm-deny" id="deny" hidden>
   <h1>Нет доступа</h1>
@@ -175,7 +180,8 @@
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-<script src="api.js?v=1796672535"></script>
-<script src="admin.js?v=1796672535"></script>
+<script src="api.js?v=1796716766"></script>
+<script src="vendor/qrcode-1.4.4.js?v=1"></script>
+<script src="admin.js?v=1796716766"></script>
 </body>
 </html>

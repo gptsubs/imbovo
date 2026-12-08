@@ -105,26 +105,142 @@ function checkPassword(pw, stored) {
 }
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
 
-function createSession(res, userId) {
+// Сеанс — случайный токен в cookie (HttpOnly, Secure, SameSite=Lax), в базе только его хеш.
+// По каждому сеансу хранится, когда, откуда и с какого браузера вошли: покупатель видит свои устройства и может завершить любое.
+// На https имя cookie с префиксом __Host-: её нельзя подложить с поддомена или по http.
+const SID = COOKIE_SECURE ? '__Host-sid' : 'sid';
+const clientIp = req => String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket?.remoteAddress || '';
+const uaOf = req => String(req.headers['user-agent'] || '').slice(0, 300);
+// Сеть клиента: IPv4 — первые три числа (/24), IPv6 — первые четыре группы (/64).
+const netOf = ip => {
+  ip = String(ip).replace(/^::ffff:/, '');
+  return ip.includes(':') ? ip.split(':').slice(0, 4).join(':') : ip.split('.').slice(0, 3).join('.');
+};
+// Права админа действуют 12 часов после ввода кода (без действий в админке — 2 часа) и только в той сети и том браузере,
+// где код ввели. Украденная cookie админа с другого компьютера даёт максимум обычный вход покупателя.
+const ADM_TTL = 12 * 3600e3, ADM_IDLE = 2 * 3600e3;
+// Подключить приложение-аутентификатор можно только в свежем сеансе (вход не раньше часа назад) — с той же сети и браузера.
+const FRESH_MS = 3600e3;
+
+function createSession(req, res, userId, via) {
   const token = crypto.randomBytes(32).toString('base64url');
-  db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
-    .run(sha(token), userId, Date.now() + SESSION_DAYS * 864e5);
-  setCookie(res, 'sid', token, SESSION_DAYS * 86400);
+  const now = Date.now();
+  db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at, id, created_at, seen_at, ip, ua, via) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(sha(token), userId, now + SESSION_DAYS * 864e5, crypto.randomBytes(8).toString('hex'), now, now, clientIp(req), uaOf(req), via || null);
+  setCookie(res, SID, token, SESSION_DAYS * 86400);
+  if (SID !== 'sid' && parseCookies(req).sid) setCookie(res, 'sid', '', 0);
+  const u = db.prepare('SELECT is_admin FROM users WHERE id = ?').get(userId);
+  secLog(userId, u?.is_admin ? 'admin.login' : 'login', req, via);
 }
-function currentUser(req) {
-  const token = parseCookies(req).sid;
+function currentUser(req, res) {
+  const c = parseCookies(req);
+  const token = c[SID] || c.sid;
   if (!token) return null;
-  const u = db.prepare(`SELECT u.id, u.email, u.name, u.is_admin, u.is_banned, u.ban_reason, u.avatar FROM sessions s JOIN users u ON u.id = s.user_id
-                     WHERE s.token_hash = ? AND s.expires_at > ?`).get(sha(token), Date.now());
-  if (!u || u.is_banned) return null;
-  db.prepare(`UPDATE users SET last_seen_at = datetime('now') WHERE id = ?`).run(u.id);
-  return publicUser(u);
+  const now = Date.now();
+  const s = db.prepare(`SELECT s.token_hash, s.id sess_id, s.expires_at, s.created_at s_created, s.seen_at s_seen, s.ip s_ip, s.ua s_ua,
+      s.adm_until, s.adm_seen, s.adm_net, s.adm_ua,
+      u.id, u.email, u.name, u.is_admin, u.is_banned, u.avatar, u.balance, u.totp_on_at
+    FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?`).get(sha(token), now);
+  if (!s || s.is_banned) return null;
+  // Старая cookie «sid» (до __Host-) — переносим под новое имя.
+  if (res && SID !== 'sid' && !c[SID]) {
+    setCookie(res, SID, token, Math.max(60, Math.floor((s.expires_at - now) / 1000)));
+    setCookie(res, 'sid', '', 0);
+  }
+  const ip = clientIp(req), ua = uaOf(req);
+  const adm = !!s.is_admin && s.adm_until > now && now - (s.adm_seen || 0) < ADM_IDLE
+    && s.adm_net === netOf(ip) && s.adm_ua === sha(ua);
+  // Отметки «был в сети» — не чаще раза в минуту, чтобы не писать в базу на каждый запрос.
+  if (!(now - (s.s_seen || 0) < 60e3) || (adm && !(now - s.adm_seen < 60e3))) {
+    db.prepare('UPDATE sessions SET seen_at = ?, seen_ip = ?, adm_seen = CASE WHEN ? THEN ? ELSE adm_seen END WHERE token_hash = ?')
+      .run(now, ip, adm ? 1 : 0, now, s.token_hash);
+    db.prepare(`UPDATE users SET last_seen_at = datetime('now') WHERE id = ?`).run(s.id);
+  }
+  // Служебные данные сеанса — неперечисляемое свойство: в ответы API (JSON) не попадает.
+  return Object.defineProperty(publicUser(s), 'sess', {
+    value: { hash: s.token_hash, id: s.sess_id, createdAt: s.s_created || 0, loginIp: s.s_ip, loginUa: s.s_ua, ip, ua, adm, totp: !!s.totp_on_at },
+  });
 }
-const ADMIN_EMAILS = (process.env.ADMIN_EMAILS || '').toLowerCase().split(',').map(s => s.trim()).filter(Boolean);
 const publicUser = u => ({
   id: u.id, email: u.email || null, name: u.name, avatar: u.avatar ? `avatars/${u.avatar}` : null,
-  isAdmin: !!u.is_admin || (!!u.email && ADMIN_EMAILS.includes(u.email.toLowerCase())),
+  isAdmin: !!u.is_admin,
+  balance: Number(u.balance) || 0,
 });
+// Журнал безопасности: входы, коды админки, завершённые сеансы. События админов видны и во вкладке «Журнал» админки.
+function secLog(userId, event, req, details) {
+  try {
+    db.prepare('INSERT INTO security_log (user_id, event, ip, ua, details) VALUES (?, ?, ?, ?, ?)')
+      .run(userId ?? null, event, req ? clientIp(req) : null, req ? uaOf(req) : null, details != null ? String(details).slice(0, 300) : null);
+    if (event.startsWith('admin.') || event.startsWith('2fa.')) {
+      const u = userId && db.prepare('SELECT name, email FROM users WHERE id = ?').get(userId);
+      db.prepare('INSERT INTO admin_log (admin_name, action, target, details) VALUES (?, ?, ?, ?)')
+        .run(u?.name || 'admin', 'security.' + event, req ? `${clientIp(req)} · ${deviceOf(uaOf(req))}` : null, details != null ? String(details).slice(0, 300) : null);
+    }
+  } catch (e) { console.error('secLog:', e.message); }
+}
+// Свежий сеанс: вход не раньше часа назад, с той же сети и того же браузера.
+const isFresh = user => Date.now() - (user.sess.createdAt || 0) < FRESH_MS
+  && netOf(user.sess.loginIp || '') === netOf(user.sess.ip) && user.sess.loginUa === user.sess.ua;
+function elevate(user, req) {
+  const now = Date.now();
+  db.prepare('UPDATE sessions SET adm_until = ?, adm_seen = ?, adm_net = ?, adm_ua = ? WHERE token_hash = ?')
+    .run(now + ADM_TTL, now, netOf(clientIp(req)), sha(uaOf(req)), user.sess.hash);
+}
+// Код из приложения: TOTP (RFC 6238) — SHA-1, 6 цифр, шаг 30 секунд, как в Google Authenticator и Яндекс Ключе.
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+function b32encode(buf) {
+  let bits = 0, val = 0, out = '';
+  for (const b of buf) {
+    val = ((val << 8) | b) & 0xffff; bits += 8;
+    while (bits >= 5) { out += B32[(val >>> (bits - 5)) & 31]; bits -= 5; }
+  }
+  return bits > 0 ? out + B32[(val << (5 - bits)) & 31] : out;
+}
+function b32decode(str) {
+  let bits = 0, val = 0; const out = [];
+  for (const ch of String(str).toUpperCase().replace(/[^A-Z2-7]/g, '')) {
+    val = ((val << 5) | B32.indexOf(ch)) & 0xffff; bits += 5;
+    if (bits >= 8) { out.push((val >>> (bits - 8)) & 255); bits -= 8; }
+  }
+  return Buffer.from(out);
+}
+function totpAt(secret, step) {
+  const msg = Buffer.alloc(8);
+  msg.writeBigUInt64BE(BigInt(step));
+  const h = crypto.createHmac('sha1', b32decode(secret)).update(msg).digest();
+  const o = h[h.length - 1] & 15;
+  return String((h.readUInt32BE(o) & 0x7fffffff) % 1e6).padStart(6, '0');
+}
+// Допускаем расхождение часов телефона ±30 секунд. Код, который уже вводили, повторно не принимается (lastStep).
+function checkTotp(secret, code, lastStep) {
+  code = String(code || '').replace(/\D/g, '');
+  if (!secret || code.length !== 6) return 0;
+  const now = Math.floor(Date.now() / 30e3);
+  for (const step of [now, now - 1, now + 1]) {
+    if (step > (lastStep || 0) && crypto.timingSafeEqual(Buffer.from(totpAt(secret, step)), Buffer.from(code))) return step;
+  }
+  return 0;
+}
+// Резервные коды на случай, если телефона нет под рукой: 8 штук, каждый — один раз. В базе только хеши.
+const newBackupCodes = () => Array.from({ length: 8 }, () => b32encode(crypto.randomBytes(5)).replace(/(.{4})(.{4})/, '$1-$2'));
+const backupHash = code => sha('vaigame-backup:' + String(code || '').toUpperCase().replace(/[^A-Z2-7]/g, ''));
+// Тревоги безопасности: в чат поддержки и лично админам, у которых привязан Telegram.
+function notifyAdmins(text) {
+  console.error('[SECURITY]', text);
+  if (!TG_TOKEN) return;
+  const chats = new Set(db.prepare(`SELECT i.subject FROM identities i JOIN users u ON u.id = i.user_id WHERE i.provider = 'telegram' AND u.is_admin = 1`).all().map(r => r.subject));
+  if (TG_SUPPORT_CHAT) chats.add(TG_SUPPORT_CHAT);
+  for (const chat_id of chats) tgCall('sendMessage', { chat_id, text: `🔐 ${text}` }).catch(e => console.error('tg security alert:', e.message));
+}
+// «Chrome · Windows» из User-Agent — для списка устройств.
+function deviceOf(ua) {
+  ua = String(ua || '');
+  const b = /YaBrowser/.test(ua) ? 'Яндекс Браузер' : /Edg\//.test(ua) ? 'Edge' : /OPR\/|Opera/.test(ua) ? 'Opera' : /Firefox\//.test(ua) ? 'Firefox'
+    : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : /Telegram/i.test(ua) ? 'Telegram' : 'Браузер';
+  const os = /iPhone|iPad|iPod/.test(ua) ? 'iOS' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows'
+    : /Mac OS X|Macintosh/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : '';
+  return os ? `${b} · ${os}` : b;
+}
 function logAdmin(admin, action, target, details) {
   try {
     db.prepare('INSERT INTO admin_log (admin_name, action, target, details) VALUES (?, ?, ?, ?)')
@@ -346,15 +462,42 @@ function parseCookies(req) {
   return Object.fromEntries((req.headers.cookie || '').split(';').map(c => c.trim().split('=')).filter(p => p[0]).map(([k, ...v]) => [k, v.join('=')]));
 }
 
-// Простое ограничение попыток входа/регистрации: 10 в минуту с одного IP.
+// Ограничение частоты запросов с одного IP: у каждого действия свой счётчик (вход, промокоды, заказы, пополнения…).
+// IP берётся из X-Forwarded-For, который nginx перезаписывает адресом клиента (подделать его нельзя).
 const hits = new Map();
-function rateLimited(req) {
-  const ip = req.headers['x-forwarded-for']?.split(',')[0].trim() || req.socket.remoteAddress;
+function rateLimited(req, bucket = 'auth', max = 10) {
+  const key = bucket + ':' + clientIp(req);
   const now = Date.now();
-  const list = (hits.get(ip) || []).filter(t => now - t < 60_000);
+  const list = (hits.get(key) || []).filter(t => now - t < 60_000);
   list.push(now);
-  hits.set(ip, list);
-  return list.length > 10;
+  hits.set(key, list);
+  return list.length > max;
+}
+const tooMany = () => httpError(429, 'Слишком много попыток. Подождите минуту.');
+// Неверный пароль: после 8 ошибок вход в аккаунт закрыт на 15 минут с любого IP.
+// Неверный код админки: 5 ошибок из одной сети закрывают вход из этой сети, 20 из любых — весь вход в админку (тоже на 15 минут).
+// Так украденная cookie в чужой сети не может заблокировать настоящего админа.
+const fails = new Map();
+function failGuard(...keys) {
+  for (const key of keys) {
+    const f = fails.get(key);
+    if (f && f.until > Date.now()) throw httpError(429, `Слишком много неверных попыток. Попробуйте через ${Math.ceil((f.until - Date.now()) / 60e3)} мин.`);
+  }
+}
+const tfaKeys = (user, req) => ['2fa:' + user.id + ':' + netOf(clientIp(req)), '2fa:' + user.id];
+function tfaFail(user, req) {
+  const [net, all] = tfaKeys(user, req);
+  return failNote(net, 5) | failNote(all, 20);
+}
+const tfaOk = (user, req) => tfaKeys(user, req).forEach(k => fails.delete(k));
+function failNote(key, max) {
+  const now = Date.now();
+  let f = fails.get(key);
+  if (!f || now - f.first > 15 * 60e3) f = { n: 0, first: now, until: 0 };
+  f.n++;
+  if (f.n >= max) f.until = now + 15 * 60e3;
+  fails.set(key, f);
+  return f.n >= max;
 }
 setInterval(() => {
   const now = Date.now();
@@ -362,6 +505,8 @@ setInterval(() => {
     const fresh = list.filter(t => now - t < 60_000);
     if (fresh.length) hits.set(ip, fresh); else hits.delete(ip);
   }
+  for (const [k, f] of fails) if (now - f.first > 15 * 60e3 && !(f.until > now)) fails.delete(k);
+  for (const [h, t] of tgSeen) if (t < now) tgSeen.delete(h);
   try { db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(now); } catch {}
 }, 10 * 60_000).unref();
 
@@ -403,6 +548,61 @@ function onOrderPaid(orderId, paymentId) {
     // Боевой режим: если товар привязан к поставщику и автозакуп включён — закупаем сразу.
     supplierFulfill(orderId).catch(e => console.error('supplier fulfill:', orderId, e.message));
   }
+}
+
+// ───────── Баланс ─────────
+// Деньги на балансе — в целых рублях. Каждое движение — одной транзакцией: users.balance + строка в balance_tx.
+// Уникальный индекс balance_tx(kind, ref) не даёт дважды зачислить пополнение, дважды списать или дважды вернуть оплату заказа.
+const TOPUP_MIN = 100, TOPUP_MAX = 50_000;
+function inTx(fn) {
+  db.exec('BEGIN IMMEDIATE');
+  try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; }
+}
+// Только внутри inTx. delta > 0 — зачисление, < 0 — списание (в минус баланс не уходит). Возвращает новый остаток.
+function balanceMove(userId, delta, kind, ref, note = null, adminId = null) {
+  const r = delta < 0
+    ? db.prepare('UPDATE users SET balance = balance + ? WHERE id = ? AND balance + ? >= 0').run(delta, userId, delta)
+    : db.prepare('UPDATE users SET balance = balance + ? WHERE id = ?').run(delta, userId);
+  if (!r.changes) throw httpError(400, delta < 0 ? 'На балансе не хватает денег.' : 'Пользователь не найден.');
+  const after = db.prepare('SELECT balance FROM users WHERE id = ?').get(userId).balance;
+  db.prepare('INSERT INTO balance_tx (user_id, amount, balance_after, kind, ref, note, admin_id) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(userId, delta, after, kind, ref ?? null, note ?? null, adminId ?? null);
+  return after;
+}
+const balanceOf = userId => db.prepare('SELECT balance FROM users WHERE id = ?').get(userId)?.balance ?? 0;
+const balanceHistory = (userId, limit = 30) => db.prepare(`SELECT t.*, o.title order_title FROM balance_tx t
+    LEFT JOIN orders o ON o.id = t.ref AND t.kind IN ('order', 'refund') WHERE t.user_id = ? ORDER BY t.id DESC LIMIT ?`).all(userId, limit)
+  .map(t => ({ amount: t.amount, balanceAfter: t.balance_after, kind: t.kind, ref: t.ref, title: t.order_title || null, note: t.note || null, at: t.created_at }));
+const publicTopup = t => t && ({ id: t.id, amount: t.amount, fee: t.pay_fee, total: t.total, payMethod: t.pay_method, status: t.status, createdAt: t.created_at, paidAt: t.paid_at || null });
+
+// Пополнение оплачено: отмечаем и зачисляем ровно один раз (вебхук и фоновая сверка могут прийти одновременно).
+function onTopupPaid(topupId, paymentId) {
+  return inTx(() => {
+    const r = db.prepare(`UPDATE topups SET status = 'paid', payment_id = COALESCE(?, payment_id), paid_at = datetime('now'), updated_at = datetime('now')
+      WHERE id = ? AND status = 'pending'`).run(paymentId ?? null, topupId);
+    if (!r.changes) return false;
+    const t = db.prepare('SELECT * FROM topups WHERE id = ?').get(topupId);
+    balanceMove(t.user_id, t.amount, 'topup', t.id);
+    return true;
+  });
+}
+
+// Заказ, оплаченный с баланса: при отмене или возврате деньги сами возвращаются на баланс — один раз.
+// Вернуть такой заказ обратно в работу после возврата нельзя: товар оказался бы бесплатным.
+const balanceRefunded = orderId => !!db.prepare(`SELECT 1 FROM balance_tx WHERE kind = 'refund' AND ref = ?`).get(orderId);
+function changeOrderStatus(o, next) {
+  const back = o.pay_method === 'BALANCE' && balanceRefunded(o.id);
+  if (back && next !== o.status && !['canceled', 'refunded'].includes(next)) {
+    throw httpError(400, `Деньги за заказ ${o.id} уже вернулись на баланс покупателя — вернуть заказ в работу нельзя. Оформите новый.`);
+  }
+  return inTx(() => {
+    setStatus(o.id, next);
+    const charged = o.pay_method === 'BALANCE' && !back && ['canceled', 'refunded'].includes(next)
+      && db.prepare(`SELECT amount FROM balance_tx WHERE kind = 'order' AND ref = ?`).get(o.id);
+    if (!charged) return 0;
+    balanceMove(o.user_id, -charged.amount, 'refund', o.id);
+    return -charged.amount;
+  });
 }
 
 async function yookassa(method, urlPath, body) {
@@ -478,6 +678,13 @@ async function syncOrderWithGateway(o) {
     else if (p.status === 'canceled') setStatus(o.id, 'canceled');
   }
   return db.prepare('SELECT * FROM orders WHERE id = ?').get(o.id);
+}
+
+async function syncTopupWithGateway(t) {
+  if (!t || t.status !== 'pending' || !t.payment_id || PAYMENT_MODE !== 'cispay') return t;
+  const p = await cispay('GET', `/payments/status?id=${encodeURIComponent(t.payment_id)}`);
+  if (p.status === 'PAID' && Number(p.amount) === Math.round(t.total * 100) && (CISPAY_ALLOW_SANDBOX || !p.is_sandbox)) onTopupPaid(t.id, p.id);
+  return db.prepare('SELECT * FROM topups WHERE id = ?').get(t.id);
 }
 
 // ───────── Поставщики: автозакуп ─────────
@@ -725,7 +932,8 @@ function payOptions() {
   return PAY_ORDER.map(m => payCaps.find(c => c.method === m && c.active)).filter(Boolean)
     .map(c => ({ method: c.method, label: PAY_LABEL[c.method], fee: custFeePct(c.method) }));
 }
-const shopFeeFor = method => method ? shopFeePct(method) : payOptions()[0] ? shopFeePct(payOptions()[0].method) : PAY_FEE_PCT;
+// С баланса — без комиссии: её покупатель уже заплатил при пополнении.
+const shopFeeFor = method => method === 'BALANCE' ? 0 : method ? shopFeePct(method) : payOptions()[0] ? shopFeePct(payOptions()[0].method) : PAY_FEE_PCT;
 const payFeeRub = (amount, pct) => pct > 0 ? Math.ceil(amount * pct / 100) : 0;
 
 // Цены по наценке: себестоимость у поставщика × курс × (1 + наценка), округление вверх до …9 ₽.
@@ -1041,14 +1249,15 @@ async function notifyCustomerOrderStatus(o, status) {
   if (!TG_TOKEN || !o) return;
   const tgIdent = db.prepare(`SELECT subject FROM identities WHERE user_id = ? AND provider = 'telegram'`).get(o.user_id);
   if (!tgIdent) return;
+  const toBalance = o.pay_method === 'BALANCE' ? `${Number(o.amount).toLocaleString('ru-RU')} ₽` : '';
   const msgs = {
     paid: `${tgEmoji('done')} <b>Оплата по заказу ${escHtml(o.id)} получена</b>\n<blockquote>${escHtml(o.title)} → <code>${escHtml(o.account)}</code>\nЗаказ передан в выдачу.</blockquote>`,
     processing: `${tgEmoji('work')} <b>Заказ ${escHtml(o.id)} взят в работу</b>\n<blockquote>${escHtml(o.title)} скоро будет зачислен на <code>${escHtml(o.account)}</code>.</blockquote>`,
     done: o.code
       ? `${tgEmoji('vaigame')} <b>Код по заказу ${escHtml(o.id)} готов!</b>\n<blockquote>${escHtml(o.title)}\nОткройте код на сайте в разделе «Мои покупки»: ${escHtml(PUBLIC_URL)}/#/account${recordWarningFor(o.game_id) ? "\n⚠️ Перед открытием кода включите запись экрана." : ""}</blockquote>`
       : `${tgEmoji('vaigame')} <b>Заказ ${escHtml(o.id)} выполнен!</b>\n<blockquote>${escHtml(o.title)} зачислен на <code>${escHtml(o.account)}</code>.\nСпасибо за покупку в Vaigame!</blockquote>`,
-    canceled: `${tgEmoji('cancel')} <b>Заказ ${escHtml(o.id)} отменён</b>\n<blockquote>Если есть вопросы — напишите прямо в этот чат.</blockquote>`,
-    refunded: `${tgEmoji('refund')} <b>Возврат по заказу ${escHtml(o.id)}</b>\n<blockquote>Средства возвращены тем же способом оплаты.</blockquote>`,
+    canceled: `${tgEmoji('cancel')} <b>Заказ ${escHtml(o.id)} отменён</b>\n<blockquote>${toBalance ? `${toBalance} вернулись на ваш баланс Vaigame.\n` : ''}Если есть вопросы — напишите прямо в этот чат.</blockquote>`,
+    refunded: `${tgEmoji('refund')} <b>Возврат по заказу ${escHtml(o.id)}</b>\n<blockquote>${toBalance ? `${toBalance} вернулись на ваш баланс Vaigame.` : 'Средства возвращены тем же способом оплаты.'}</blockquote>`,
   };
   if (!msgs[status]) return;
   await tgCall('sendMessage', { chat_id: tgIdent.subject, text: msgs[status], parse_mode: 'HTML' });
@@ -1089,9 +1298,13 @@ async function handleTelegramUpdate(u) {
       if (ORDER_STATUSES.includes(nextStatus) && orderId) {
         const o = db.prepare('SELECT o.*, u.name user_name, u.email user_email FROM orders o JOIN users u ON u.id = o.user_id WHERE o.id = ?').get(orderId);
         if (o) {
-          setStatus(orderId, nextStatus);
+          let back = 0;
+          try { back = changeOrderStatus(o, nextStatus); } catch (e) {
+            await tgCall('answerCallbackQuery', { callback_query_id: cq.id, text: e.message.slice(0, 190), show_alert: true }).catch(() => {});
+            return;
+          }
           o.status = nextStatus;
-          await tgCall('answerCallbackQuery', { callback_query_id: cq.id, text: `${orderId}: ${ORDER_STATUS_RU[nextStatus]}` }).catch(() => {});
+          await tgCall('answerCallbackQuery', { callback_query_id: cq.id, text: `${orderId}: ${ORDER_STATUS_RU[nextStatus]}${back ? ` · ${back} ₽ вернулись на баланс` : ''}` }).catch(() => {});
           await tgCall('editMessageText', {
             chat_id: chatId, message_id: cq.message.message_id,
             text: formatAdminOrderCard(o), parse_mode: 'HTML', disable_web_page_preview: true,
@@ -1238,7 +1451,7 @@ const PROVIDER_RU = { google: 'Google', discord: 'Discord', steam: 'Steam', tele
 function takeLinkIntent(req, res) {
   const on = parseCookies(req).oauth_link === '1';
   if (on) setCookie(res, 'oauth_link', '', 0, '/api/auth');
-  return on ? currentUser(req) : null;
+  return on ? currentUser(req, res) : null;
 }
 const linkDone = (provider, error) => ({ redirect: `${PUBLIC_URL}/#/account?${error ? 'link_error=' + encodeURIComponent(error) : 'linked=' + provider}` });
 function linkIdentity(user, provider, { subject, email }) {
@@ -1253,11 +1466,11 @@ function linkIdentity(user, provider, { subject, email }) {
   // У профиля нет почты, а провайдер её подтвердил — сохраняем, если она не занята другим профилем.
   email = email ? String(email).trim().toLowerCase() : null;
   if (email && !user.email && !db.prepare('SELECT 1 FROM users WHERE email = ?').get(email))
-    db.prepare('UPDATE users SET email = ? WHERE id = ?').run(email, user.id);
+    db.prepare('UPDATE users SET email = ?, email_verified = 1 WHERE id = ?').run(email, user.id);
 }
 function finishProvider(req, res, provider, info) {
   const linkUser = takeLinkIntent(req, res);
-  if (!linkUser) { signInWith(res, provider, info); return authDone(true); }
+  if (!linkUser) { signInWith(req, res, provider, info); return authDone(true); }
   try { linkIdentity(linkUser, provider, info); return linkDone(provider); }
   catch (e) { return linkDone(provider, e.status ? e.message : 'Не удалось привязать'); }
 }
@@ -1265,22 +1478,32 @@ function finishProvider(req, res, provider, info) {
 // Находит пользователя по привязанному входу; если его нет — привязывает к аккаунту с тем же
 // подтверждённым email или создаёт новый. Нажимая кнопку входа, человек соглашается с офертой и политикой
 // (об этом сказано прямо под кнопками), поэтому согласие фиксируется временем создания.
-function signInWith(res, provider, { subject, email, name }) {
+function signInWith(req, res, provider, { subject, email, name }) {
   subject = String(subject);
   let userId = db.prepare('SELECT user_id FROM identities WHERE provider = ? AND subject = ?').get(provider, subject)?.user_id;
   if (!userId) {
     email = email ? String(email).trim().toLowerCase() : null;
-    userId = email && db.prepare('SELECT id FROM users WHERE email = ?').get(email)?.id;
-    if (!userId) {
+    const byEmail = email && db.prepare('SELECT id, email_verified FROM users WHERE email = ?').get(email);
+    if (byEmail) {
+      userId = byEmail.id;
+      // Профиль с этой почтой зарегистрирован по паролю, а почту никто не подтверждал (писем мы не шлём).
+      // Её мог заранее занять кто угодно, чтобы потом попасть в профиль настоящего владельца. Google или Discord
+      // почту подтвердили — значит, профиль его: пароль, заданный при регистрации, отключаем, все старые сеансы завершаем.
+      if (!byEmail.email_verified) {
+        db.prepare('UPDATE users SET email_verified = 1, pass_hash = NULL WHERE id = ?').run(userId);
+        db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
+        secLog(userId, 'email.claimed', req, provider);
+      }
+    } else {
       const fallback = { google: 'Игрок', discord: 'Игрок', steam: 'Steam-игрок', telegram: 'Игрок' }[provider];
-      userId = Number(db.prepare(`INSERT INTO users (email, name, consent_at) VALUES (?, ?, datetime('now'))`)
-        .run(email, String(name || fallback).trim().slice(0, 40) || fallback).lastInsertRowid);
+      userId = Number(db.prepare(`INSERT INTO users (email, name, consent_at, email_verified) VALUES (?, ?, datetime('now'), ?)`)
+        .run(email, String(name || fallback).trim().slice(0, 40) || fallback, email ? 1 : 0).lastInsertRowid);
     }
     db.prepare('INSERT INTO identities (provider, subject, user_id) VALUES (?, ?, ?)').run(provider, subject, userId);
   }
   const existingUser = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
   if (existingUser?.is_banned) throw httpError(403, `Аккаунт заблокирован${existingUser.ban_reason ? ': ' + existingUser.ban_reason : '.'}`);
-  createSession(res, userId);
+  createSession(req, res, userId, provider);
   return publicUser(existingUser);
 }
 
@@ -1332,9 +1555,13 @@ function verifyTelegram(data) {
   const secret = crypto.createHash('sha256').update(TG_TOKEN).digest();
   const hmac = crypto.createHmac('sha256', secret).update(check).digest('hex');
   if (hmac.length !== String(data.hash).length || !crypto.timingSafeEqual(Buffer.from(hmac), Buffer.from(String(data.hash)))) return null;
-  if (Date.now() / 1000 - Number(data.auth_date) > 86400) return null;
+  // Подпись Telegram действует час и только один раз: перехваченную ссылку входа нельзя повторить.
+  if (!(Date.now() / 1000 - Number(data.auth_date) < 3600)) return null;
+  if (tgSeen.has(data.hash)) return null;
+  tgSeen.set(data.hash, Date.now() + 3600e3);
   return data;
 }
+const tgSeen = new Map();
 
 // ───────── Отзывы ─────────
 const publicReview = r => ({
@@ -1360,9 +1587,12 @@ function reviewFilter(url) {
 const ORDER_STATUSES = ['pending', 'paid', 'processing', 'done', 'canceled', 'refunded'];
 const routes = {
   'GET /api/health': () => ({ ok: true, paymentMode: PAYMENT_MODE }),
-  'GET /api/config': () => ({ paymentMode: PAYMENT_MODE, fulfillmentMode: FULFILLMENT_MODE, supportBot: TG_TOKEN ? TG_BOT_USERNAME : null, payMethods, payFees: payOptions() }),
+  'GET /api/config': () => ({ paymentMode: PAYMENT_MODE, fulfillmentMode: FULFILLMENT_MODE, supportBot: TG_TOKEN ? TG_BOT_USERNAME : null, payMethods, payFees: payOptions(),
+    topup: PAYMENT_MODE === 'yookassa' ? null : { min: TOPUP_MIN, max: TOPUP_MAX } }),
   'GET /api/catalog': () => getEffectiveCatalog({ includeHidden: false }),
-  'POST /api/promo/check': ({ body }) => {
+  'POST /api/promo/check': ({ req, body }) => {
+    // Промокоды не перебрать: не больше 20 проверок в минуту с одного IP.
+    if (rateLimited(req, 'promo', 20)) throw tooMany();
     const amount = Math.round(Number(body.amount || 0));
     if (amount <= 0) throw httpError(400, 'Некорректная сумма.');
     return { valid: true, ...evaluatePromo(body.code, amount) };
@@ -1407,11 +1637,93 @@ const routes = {
   },
 
   'POST /api/auth/telegram': ({ req, res, body }) => {
-    if (rateLimited(req)) throw httpError(429, 'Слишком много попыток. Подождите минуту.');
+    if (rateLimited(req)) throw tooMany();
     const d = verifyTelegram(body);
     if (!d) throw httpError(401, 'Telegram не подтвердил вход. Попробуйте ещё раз.');
     const name = [d.first_name, d.last_name].filter(Boolean).join(' ') || d.username;
-    return { user: signInWith(res, 'telegram', { subject: d.id, email: null, name }) };
+    return { user: signInWith(req, res, 'telegram', { subject: d.id, email: null, name }) };
+  },
+
+  // ───── Вход в админку: код из приложения-аутентификатора ─────
+  // Без кода админ — обычный покупатель. Код подтверждает конкретный сеанс на 12 часов (см. ADM_TTL).
+  'GET /api/admin/2fa': ({ user }) => {
+    requireUser(user);
+    if (!user.isAdmin) throw httpError(403, 'Нет доступа.');
+    const u = db.prepare('SELECT totp_on_at, totp_backup FROM users WHERE id = ?').get(user.id);
+    return { enabled: !!u.totp_on_at, active: user.sess.adm, canSetup: !u.totp_on_at && isFresh(user), backupLeft: u.totp_on_at ? JSON.parse(u.totp_backup || '[]').length : 0, hours: ADM_TTL / 3600e3 };
+  },
+  'POST /api/admin/2fa/setup': ({ user }) => {
+    requireUser(user);
+    if (!user.isAdmin) throw httpError(403, 'Нет доступа.');
+    if (db.prepare('SELECT totp_on_at FROM users WHERE id = ?').get(user.id).totp_on_at) throw httpError(400, 'Приложение уже подключено.');
+    if (!isFresh(user)) throw httpError(403, 'Войдите на сайт заново: подключить приложение можно в течение часа после входа.', 'REAUTH');
+    const secret = b32encode(crypto.randomBytes(20));
+    db.prepare('UPDATE users SET totp_secret = ?, totp_step = 0 WHERE id = ?').run(secret, user.id);
+    const label = encodeURIComponent('Vaigame:' + (user.email || user.name));
+    return { secret, uri: `otpauth://totp/${label}?secret=${secret}&issuer=Vaigame&algorithm=SHA1&digits=6&period=30` };
+  },
+  'POST /api/admin/2fa/enable': ({ req, user, body }) => {
+    requireUser(user);
+    if (!user.isAdmin) throw httpError(403, 'Нет доступа.');
+    const u = db.prepare('SELECT totp_secret, totp_on_at FROM users WHERE id = ?').get(user.id);
+    if (u.totp_on_at) throw httpError(400, 'Приложение уже подключено.');
+    if (!u.totp_secret) throw httpError(400, 'Сначала получите ключ.');
+    if (!isFresh(user)) throw httpError(403, 'Войдите на сайт заново: подключить приложение можно в течение часа после входа.', 'REAUTH');
+    failGuard(...tfaKeys(user, req));
+    const step = checkTotp(u.totp_secret, body.code, 0);
+    if (!step) { tfaFail(user, req); throw httpError(400, 'Код не подходит. Проверьте время на телефоне и введите новый код.'); }
+    tfaOk(user, req);
+    const codes = newBackupCodes();
+    db.prepare(`UPDATE users SET totp_on_at = datetime('now'), totp_step = ?, totp_backup = ? WHERE id = ?`).run(step, JSON.stringify(codes.map(backupHash)), user.id);
+    elevate(user, req);
+    secLog(user.id, '2fa.on', req);
+    return { ok: true, backupCodes: codes };
+  },
+  'POST /api/admin/2fa/verify': ({ req, user, body }) => {
+    requireUser(user);
+    if (!user.isAdmin) throw httpError(403, 'Нет доступа.');
+    const u = db.prepare('SELECT totp_secret, totp_on_at, totp_step, totp_backup FROM users WHERE id = ?').get(user.id);
+    if (!u.totp_on_at) throw httpError(400, 'Сначала подключите приложение.');
+    failGuard(...tfaKeys(user, req));
+    const step = checkTotp(u.totp_secret, body.code, u.totp_step);
+    let via = 'totp';
+    if (step) db.prepare('UPDATE users SET totp_step = ? WHERE id = ?').run(step, user.id);
+    else {
+      // Резервный код (если телефона нет под рукой) — одноразовый.
+      const left = JSON.parse(u.totp_backup || '[]'), h = backupHash(body.code);
+      if (!left.includes(h)) {
+        const locked = tfaFail(user, req);
+        secLog(user.id, '2fa.fail', req, locked ? 'вход в админку из этой сети закрыт на 15 минут' : null);
+        if (locked) notifyAdmins(`Подбирают код входа в админку: ${user.name}, IP ${clientIp(req)}, ${deviceOf(uaOf(req))}. Вход из этой сети закрыт на 15 минут. Если это не вы — завершите все сеансы и смените пароль.`);
+        throw httpError(400, 'Код не подходит.');
+      }
+      db.prepare('UPDATE users SET totp_backup = ? WHERE id = ?').run(JSON.stringify(left.filter(x => x !== h)), user.id);
+      via = `резервный код, осталось ${left.length - 1}`;
+    }
+    tfaOk(user, req);
+    const seenNet = db.prepare(`SELECT 1 FROM security_log WHERE user_id = ? AND event = 'admin.2fa' AND ip LIKE ? LIMIT 1`).get(user.id, netOf(clientIp(req)) + '%');
+    elevate(user, req);
+    secLog(user.id, 'admin.2fa', req, via);
+    if (!seenNet) notifyAdmins(`Вход в админку из новой сети: ${user.name}, IP ${clientIp(req)}, ${deviceOf(uaOf(req))}. Если это не вы — завершите сеансы в «Мои покупки» → «Устройства» и смените пароль.`);
+    return { ok: true };
+  },
+  // Новые резервные коды (старые перестают действовать). Нужен действующий вход в админку и свежий код из приложения.
+  'POST /api/admin/2fa/backup': ({ req, user, body }) => {
+    requireAdmin(user);
+    const u = db.prepare('SELECT totp_secret, totp_step FROM users WHERE id = ?').get(user.id);
+    failGuard(...tfaKeys(user, req));
+    const step = checkTotp(u.totp_secret, body.code, u.totp_step);
+    if (!step) { tfaFail(user, req); throw httpError(400, 'Код не подходит.'); }
+    const codes = newBackupCodes();
+    db.prepare('UPDATE users SET totp_step = ?, totp_backup = ? WHERE id = ?').run(step, JSON.stringify(codes.map(backupHash)), user.id);
+    secLog(user.id, '2fa.backup', req);
+    return { backupCodes: codes };
+  },
+  // Выйти из админки на этом устройстве (вход на сайт остаётся).
+  'POST /api/admin/2fa/lock': ({ user }) => {
+    requireUser(user);
+    db.prepare('UPDATE sessions SET adm_until = 0 WHERE token_hash = ?').run(user.sess.hash);
+    return { ok: true };
   },
 
   // ───── Админка ─────
@@ -1432,6 +1744,10 @@ const routes = {
       unrepliedReviews: one(`SELECT COUNT(*) n FROM reviews WHERE hidden = 0 AND (reply_text IS NULL OR reply_text = '')`).n,
       revenue: one(`SELECT COALESCE(SUM(amount),0) s FROM orders WHERE status IN ('paid','processing','done')`).s,
       revenueToday: one(`SELECT COALESCE(SUM(amount),0) s FROM orders WHERE status IN ('paid','processing','done') AND created_at >= date('now')`).s,
+      // Деньги покупателей на балансах — ещё не выручка, а долг магазина перед ними.
+      balances: one('SELECT COALESCE(SUM(balance),0) s FROM users').s,
+      balanceUsers: one('SELECT COUNT(*) n FROM users WHERE balance > 0').n,
+      topupsToday: one(`SELECT COALESCE(SUM(amount),0) s FROM topups WHERE status = 'paid' AND paid_at >= date('now')`).s,
       byStatus: Object.fromEntries(db.prepare('SELECT status, COUNT(*) n FROM orders GROUP BY status').all().map(r => [r.status, r.n])),
       topGames: db.prepare(`SELECT game_id gameId, COUNT(*) n, SUM(amount) s FROM orders WHERE status IN ('paid','processing','done') GROUP BY game_id ORDER BY s DESC LIMIT 5`).all(),
     };
@@ -1488,12 +1804,12 @@ const routes = {
     if (!ORDER_STATUSES.includes(body.status)) throw httpError(400, 'Неизвестный статус.');
     const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(params.id);
     if (!o) throw httpError(404, 'Заказ не найден.');
-    setStatus(params.id, body.status);
+    const refunded = changeOrderStatus(o, body.status);
     if (o.status !== body.status) {
-      logAdmin(user, 'order.status', params.id, `${o.status} → ${body.status}`);
+      logAdmin(user, 'order.status', params.id, `${o.status} → ${body.status}${refunded ? ` · ${refunded} ₽ вернулись на баланс` : ''}`);
       notifyCustomerOrderStatus(o, body.status).catch(e => console.error('tg status notify:', e.message));
     }
-    return { ok: true };
+    return { ok: true, refunded };
   },
 
   'POST /api/admin/orders/:id/code': ({ user, params, body }) => {
@@ -1518,7 +1834,7 @@ const routes = {
     requireAdmin(user);
     const q = (url.searchParams.get('q') || '').trim().toLowerCase();
     const filter = url.searchParams.get('filter') || '';
-    const rows = db.prepare(`SELECT u.id, u.email, u.name, u.is_admin, u.is_banned, u.ban_reason, u.admin_note, u.last_seen_at, u.created_at,
+    const rows = db.prepare(`SELECT u.id, u.email, u.name, u.is_admin, u.is_banned, u.ban_reason, u.admin_note, u.last_seen_at, u.created_at, u.balance,
         (SELECT GROUP_CONCAT(provider) FROM identities i WHERE i.user_id = u.id) providers,
         (SELECT COUNT(*) FROM orders o WHERE o.user_id = u.id) orders,
         (SELECT COALESCE(SUM(amount),0) FROM orders o WHERE o.user_id = u.id AND o.status IN ('paid','processing','done')) spent
@@ -1532,6 +1848,7 @@ const routes = {
       .filter(u => {
         if (filter === 'banned' && !u.isBanned) return false;
         if (filter === 'admins' && !u.isAdmin) return false;
+        if (filter === 'balance' && !(u.balance > 0)) return false;
         return !q || [String(u.id), u.email || '', u.name || '', u.adminNote || ''].join(' ').toLowerCase().includes(q);
       })
       .slice(0, 200);
@@ -1560,6 +1877,7 @@ const routes = {
         activeSessions,
         identities,
         stats: { totalOrders: orders.length, paidOrders: paidOrders.length, spent, avgCheck: paidOrders.length ? Math.round(spent / paidOrders.length) : 0 },
+        balanceHistory: balanceHistory(u.id, 50),
         orders: orders.map(o => ({ ...publicOrder(o), promoCode: o.promo_code || null, discount: o.discount || 0, paymentId: o.payment_id, updatedAt: o.updated_at })),
       },
     };
@@ -1590,6 +1908,35 @@ const routes = {
     }
     if (changes.length) logAdmin(user, 'user.update', `#${uid} (${u.name})`, changes.join(', '));
     return { ok: true };
+  },
+
+  // Завершить все сеансы пользователя (украли пароль, потерял телефон). Свой текущий сеанс остаётся.
+  'POST /api/admin/users/:id/sessions/end': ({ req, user, params }) => {
+    requireAdmin(user);
+    const uid = Number(params.id);
+    const u = db.prepare('SELECT id, name FROM users WHERE id = ?').get(uid);
+    if (!u) throw httpError(404, 'Пользователь не найден.');
+    const r = db.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?').run(uid, user.sess.hash);
+    logAdmin(user, 'user.sessions_end', `#${uid} (${u.name})`, `завершено сеансов: ${r.changes}`);
+    secLog(uid, 'sessions_end_by_admin', req, user.name);
+    return { ok: true, ended: r.changes };
+  },
+
+  // Ручное начисление или списание (компенсация, возврат за заказ, оплаченный не с баланса, исправление ошибки).
+  // Причину видит покупатель в истории баланса.
+  'POST /api/admin/users/:id/balance': ({ user, params, body }) => {
+    requireAdmin(user);
+    const uid = Number(params.id);
+    const u = db.prepare('SELECT id, name FROM users WHERE id = ?').get(uid);
+    if (!u) throw httpError(404, 'Пользователь не найден.');
+    const delta = Math.round(Number(String(body.amount ?? '').replace(/[\s−–]/g, m => (m.trim() ? '-' : ''))));
+    if (!delta || Math.abs(delta) > 1_000_000) throw httpError(400, 'Укажите сумму в рублях: 500 — начислить, −500 — списать.');
+    const note = String(body.note || '').trim().slice(0, 200);
+    if (note.length < 3) throw httpError(400, 'Напишите причину — её увидит покупатель в истории баланса.');
+    const balance = inTx(() => balanceMove(uid, delta, 'admin', null, note, user.id));
+    logAdmin(user, 'user.balance', `#${uid} (${u.name})`, `${delta > 0 ? '+' : ''}${delta} ₽ → ${balance} ₽ · ${note}`);
+    if (delta > 0) notifyAdmins(`${user.name} начислил ${delta.toLocaleString('ru-RU')} ₽ на баланс #${uid} (${u.name}): ${note}`);
+    return { balance };
   },
 
   'GET /api/admin/catalog': ({ user }) => {
@@ -2071,7 +2418,7 @@ const routes = {
 
   'POST /api/orders/:id/review': ({ req, user, params, body }) => {
     requireUser(user);
-    if (rateLimited(req)) throw httpError(429, 'Слишком много попыток. Подождите минуту.');
+    if (rateLimited(req, 'review')) throw tooMany();
     const o = db.prepare('SELECT * FROM orders WHERE id = ? AND user_id = ?').get(params.id, user.id);
     if (!o) throw httpError(404, 'Заказ не найден.');
     if (o.status !== 'done') throw httpError(400, 'Отзыв можно оставить после выполнения заказа.');
@@ -2161,7 +2508,7 @@ const routes = {
     }
     db.prepare('UPDATE users SET avatar = ? WHERE id = ?').run(file, user.id);
     if (old && AVATAR_FILE.test(old)) fs.rm(path.join(AVATAR_DIR, old), { force: true }, () => {});
-    return { user: publicUser({ ...user, avatar: file, is_admin: user.isAdmin }) };
+    return { user: { ...user, avatar: file ? `avatars/${file}` : null } };
   },
 
   'POST /api/me/name': ({ user, body }) => {
@@ -2174,7 +2521,7 @@ const routes = {
 
   'POST /api/me/identities/telegram': ({ req, user, body }) => {
     requireUser(user);
-    if (rateLimited(req)) throw httpError(429, 'Слишком много попыток. Подождите минуту.');
+    if (rateLimited(req)) throw tooMany();
     const d = verifyTelegram(body);
     if (!d) throw httpError(401, 'Telegram не подтвердил вход. Попробуйте ещё раз.');
     linkIdentity(user, 'telegram', { subject: d.id, email: null });
@@ -2194,7 +2541,7 @@ const routes = {
   },
 
   'POST /api/auth/register': ({ req, res, body }) => {
-    if (rateLimited(req)) throw httpError(429, 'Слишком много попыток. Подождите минуту.');
+    if (rateLimited(req)) throw tooMany();
     const email = String(body.email || '').trim().toLowerCase();
     const name = String(body.name || '').trim().slice(0, 40);
     const password = String(body.password || '');
@@ -2205,25 +2552,52 @@ const routes = {
     if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) throw httpError(409, 'Этот email уже зарегистрирован. Войдите.');
     const { lastInsertRowid } = db.prepare('INSERT INTO users (email, name, pass_hash, consent_at) VALUES (?, ?, ?, datetime(\'now\'))')
       .run(email, name, hashPassword(password));
-    createSession(res, Number(lastInsertRowid));
+    createSession(req, res, Number(lastInsertRowid), 'password');
     return { user: publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(Number(lastInsertRowid))) };
   },
 
   'POST /api/auth/login': ({ req, res, body }) => {
-    if (rateLimited(req)) throw httpError(429, 'Слишком много попыток. Подождите минуту.');
+    if (rateLimited(req)) throw tooMany();
     const email = String(body.email || '').trim().toLowerCase();
+    failGuard('pw:' + email);
     const u = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
-    if (!u || !u.pass_hash || !checkPassword(String(body.password || ''), u.pass_hash)) throw httpError(401, 'Неверный email или пароль.');
+    if (!u || !u.pass_hash || !checkPassword(String(body.password || ''), u.pass_hash)) {
+      if (failNote('pw:' + email, 8) && u) secLog(u.id, u.is_admin ? 'admin.pw_locked' : 'pw_locked', req);
+      throw httpError(401, 'Неверный email или пароль.');
+    }
     if (u.is_banned) throw httpError(403, `Аккаунт заблокирован${u.ban_reason ? ': ' + u.ban_reason : '.'}`);
-    createSession(res, u.id);
+    fails.delete('pw:' + email);
+    createSession(req, res, u.id, 'password');
     return { user: publicUser(u) };
   },
 
   'POST /api/auth/logout': ({ req, res }) => {
-    const token = parseCookies(req).sid;
-    if (token) db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha(token));
-    setCookie(res, 'sid', '', 0);
+    const c = parseCookies(req);
+    for (const token of [c[SID], c.sid]) if (token) db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha(token));
+    setCookie(res, SID, '', 0);
+    if (SID !== 'sid') setCookie(res, 'sid', '', 0);
     return { ok: true };
+  },
+
+  // ───── Устройства: где выполнен вход ─────
+  'GET /api/me/sessions': ({ user }) => {
+    requireUser(user);
+    const at = ms => (ms ? new Date(ms).toISOString() : null);
+    const rows = db.prepare('SELECT id, created_at, seen_at, ip, seen_ip, ua, via FROM sessions WHERE user_id = ? AND expires_at > ? ORDER BY COALESCE(seen_at, created_at, 0) DESC LIMIT 50').all(user.id, Date.now());
+    return { sessions: rows.map(r => ({ id: r.id, current: r.id === user.sess.id, device: deviceOf(r.ua), ip: r.seen_ip || r.ip || null, via: r.via || null, createdAt: at(r.created_at), seenAt: at(r.seen_at) })) };
+  },
+  'POST /api/me/sessions/:id/end': ({ req, user, params }) => {
+    requireUser(user);
+    const r = db.prepare('DELETE FROM sessions WHERE id = ? AND user_id = ?').run(params.id, user.id);
+    if (!r.changes) throw httpError(404, 'Сеанс уже завершён.');
+    secLog(user.id, user.isAdmin ? 'admin.session_end' : 'session_end', req, params.id);
+    return { ok: true };
+  },
+  'POST /api/me/sessions/end-others': ({ req, user }) => {
+    requireUser(user);
+    const r = db.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?').run(user.id, user.sess.hash);
+    secLog(user.id, user.isAdmin ? 'admin.sessions_end_all' : 'sessions_end_all', req, r.changes);
+    return { ok: true, ended: r.changes };
   },
 
   'GET /api/orders': ({ user }) => {
@@ -2260,8 +2634,13 @@ const routes = {
     return { order: publicOrder(db.prepare('SELECT * FROM orders WHERE id = ?').get(o.id)) };
   },
 
-  'POST /api/orders': ({ user, body }) => {
+  'POST /api/orders': ({ req, user, body }) => {
     requireUser(user);
+    if (rateLimited(req, 'order', 20)) throw tooMany();
+    // Повтор того же нажатия (двойной клик, обрыв связи) возвращает уже созданный заказ, а не создаёт второй.
+    const reqKey = typeof body.reqKey === 'string' && /^[\w-]{8,64}$/.test(body.reqKey) ? body.reqKey : null;
+    const prev = reqKey && db.prepare('SELECT * FROM orders WHERE user_id = ? AND req_key = ?').get(user.id, reqKey);
+    if (prev) return { order: publicOrder(prev), balance: balanceOf(user.id) };
     const eff = getEffectiveCatalog({ includeHidden: false });
     const game = eff.games.find(g => g.id === body.gameId);
     if (!game || game.partner) throw httpError(400, 'Такой игры нет в каталоге или она временно скрыта.');
@@ -2318,18 +2697,28 @@ const routes = {
         promoCode = pr.code;
         discount = pr.discount;
         amount = pr.finalAmount;
-        db.prepare('UPDATE promos SET uses = uses + 1 WHERE code = ?').run(promoCode);
       }
     }
-    // Комиссия платёжной системы — за счёт покупателя, по выбранному способу оплаты.
+    // Комиссия платёжной системы — за счёт покупателя, по выбранному способу оплаты. С баланса — без комиссии.
+    const fromBalance = body.payMethod === 'BALANCE';
     const opts = payOptions();
-    const opt = opts.find(o => o.method === body.payMethod) || opts[0] || null;
+    const opt = fromBalance ? null : opts.find(o => o.method === body.payMethod) || opts[0] || null;
     const payFee = opt ? payFeeRub(amount, opt.fee) : 0;
     amount += payFee;
+    if (fromBalance) {
+      const bal = balanceOf(user.id);
+      if (bal < amount) throw httpError(400, `На балансе ${bal.toLocaleString('ru-RU')} ₽, а заказ стоит ${amount.toLocaleString('ru-RU')} ₽. Пополните баланс на ${(amount - bal).toLocaleString('ru-RU')} ₽ или выберите другой способ оплаты.`);
+    }
     const id = 'VG-' + crypto.randomBytes(4).toString('hex').toUpperCase();
-    db.prepare('INSERT INTO orders (id, user_id, game_id, package_id, title, account, amount, promo_code, discount, account_data, pay_method, pay_fee) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(id, user.id, game.id, packageId, title, account, amount, promoCode, discount, JSON.stringify(data), opt?.method || null, payFee);
-    return { order: publicOrder(db.prepare('SELECT * FROM orders WHERE id = ?').get(id)) };
+    inTx(() => {
+      if (promoCode) db.prepare('UPDATE promos SET uses = uses + 1 WHERE code = ?').run(promoCode);
+      db.prepare('INSERT INTO orders (id, user_id, game_id, package_id, title, account, amount, promo_code, discount, account_data, pay_method, pay_fee, req_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(id, user.id, game.id, packageId, title, account, amount, promoCode, discount, JSON.stringify(data), fromBalance ? 'BALANCE' : opt?.method || null, payFee, reqKey);
+      // С баланса заказ оплачивается сразу и в той же транзакции: либо списали и создали, либо ничего.
+      if (fromBalance) balanceMove(user.id, -amount, 'order', id);
+    });
+    if (fromBalance) onOrderPaid(id, 'balance');
+    return { order: publicOrder(db.prepare('SELECT * FROM orders WHERE id = ?').get(id)), balance: balanceOf(user.id) };
   },
 
   'POST /api/orders/:id/pay': async ({ user, params }) => {
@@ -2337,6 +2726,12 @@ const routes = {
     let o = db.prepare('SELECT * FROM orders WHERE id = ? AND user_id = ?').get(params.id, user.id);
     if (!o) throw httpError(404, 'Заказ не найден.');
     if (o.status !== 'pending') throw httpError(400, 'Заказ уже оплачен.');
+    // Заказ с оплатой с баланса, который не успел стать оплаченным (сбой сервера), — платёжку не создаём.
+    if (o.pay_method === 'BALANCE') {
+      inTx(() => { if (!db.prepare(`SELECT 1 FROM balance_tx WHERE kind = 'order' AND ref = ?`).get(o.id)) balanceMove(user.id, -o.amount, 'order', o.id); });
+      onOrderPaid(o.id, 'balance');
+      return { order: publicOrder(db.prepare('SELECT * FROM orders WHERE id = ?').get(o.id)), balance: balanceOf(user.id) };
+    }
     if (PAYMENT_MODE === 'test') {
       onOrderPaid(o.id, 'test-' + o.id);
       return { order: publicOrder(db.prepare('SELECT * FROM orders WHERE id = ?').get(o.id)) };
@@ -2385,6 +2780,54 @@ const routes = {
     return { order: publicOrder(o) };
   },
 
+  // ───── Баланс ─────
+  'GET /api/balance': ({ user }) => {
+    requireUser(user);
+    return { balance: balanceOf(user.id), history: balanceHistory(user.id, 30) };
+  },
+
+  // Пополнение: счёт в cisPay на сумму + комиссия способа оплаты (её платит покупатель), на баланс приходит ровно сумма.
+  'POST /api/balance/topup': async ({ req, user, body }) => {
+    requireUser(user);
+    if (rateLimited(req, 'topup', 10)) throw tooMany();
+    if (PAYMENT_MODE === 'yookassa') throw httpError(400, 'Пополнение баланса пока недоступно.');
+    const amount = Math.round(Number(body.amount));
+    if (!(amount >= TOPUP_MIN && amount <= TOPUP_MAX)) throw httpError(400, `Сумма пополнения — от ${TOPUP_MIN} до ${TOPUP_MAX.toLocaleString('ru-RU')} ₽.`);
+    const opts = payOptions();
+    const opt = opts.find(o => o.method === body.payMethod) || opts[0] || null;
+    const fee = opt ? payFeeRub(amount, opt.fee) : 0;
+    const id = 'TU-' + crypto.randomBytes(4).toString('hex').toUpperCase();
+    db.prepare('INSERT INTO topups (id, user_id, amount, pay_fee, total, pay_method) VALUES (?, ?, ?, ?, ?, ?)').run(id, user.id, amount, fee, amount + fee, opt?.method || null);
+    if (PAYMENT_MODE === 'test') {
+      onTopupPaid(id, 'test-' + id);
+      return { topup: publicTopup(db.prepare('SELECT * FROM topups WHERE id = ?').get(id)), balance: balanceOf(user.id) };
+    }
+    // После оплаты возвращаем туда, откуда пополняли (со страницы игры — к тому же товару).
+    const back = /^#\/(account|reviews|game\/[\w-]+(\?p=[\w-]+)?)?$/.test(String(body.returnTo || '')) ? body.returnTo : '#/';
+    const sep = back.includes('?') ? '&' : '?';
+    const payment = await cispay('POST', '/payments', {
+      amount: Math.round((amount + fee) * 100),
+      currency: 'RUB',
+      order_id: `${id}-${Date.now().toString(36)}`,
+      customer_id: String(user.id).slice(0, 40),
+      redirect_success_url: `${PUBLIC_URL}/${back}${sep}topup=${id}`,
+      redirect_fail_url: `${PUBLIC_URL}/${back}${sep}topup_failed=${id}`,
+      description: `Пополнение баланса Vaigame на ${amount} ₽`.slice(0, 128),
+      payload: id,
+      ...(opt?.method || CISPAY_METHOD ? { payment_method: opt?.method || CISPAY_METHOD } : {}),
+    });
+    db.prepare(`UPDATE topups SET payment_id = ?, updated_at = datetime('now') WHERE id = ?`).run(payment.id, id);
+    return { confirmationUrl: payment.payment_url };
+  },
+
+  'POST /api/balance/topups/:id/sync': async ({ user, params }) => {
+    requireUser(user);
+    let t = db.prepare('SELECT * FROM topups WHERE id = ? AND user_id = ?').get(params.id, user.id);
+    if (!t) throw httpError(404, 'Пополнение не найдено.');
+    try { t = await syncTopupWithGateway(t); } catch (e) { console.error('topup sync:', e.message); }
+    return { topup: publicTopup(t), balance: balanceOf(user.id) };
+  },
+
   // cisPay присылает уведомления сюда. Проверяем HMAC-SHA256(X-Api-Key, rawBody) из заголовка X-Signature.
   'POST /api/payments/cispay': async ({ req, body, rawBody }) => {
     if (PAYMENT_MODE !== 'cispay') return { ok: true };
@@ -2397,6 +2840,22 @@ const routes = {
     if (body?.event) return { ok: true };
     if (body?.is_sandbox && !CISPAY_ALLOW_SANDBOX) return { ok: true };
     const orderId = body?.payload || String(body?.order_id || '').replace(/-[a-z0-9]+$/i, '');
+    // Пополнение баланса (TU-…): зачисляем один раз и только на ту сумму, что выставляли.
+    const t = (body?.id && db.prepare('SELECT * FROM topups WHERE payment_id = ?').get(body.id))
+      || (/^TU-/.test(orderId) && db.prepare('SELECT * FROM topups WHERE id = ?').get(orderId));
+    if (t) {
+      const sumOk = Number(body.amount) === Math.round(t.total * 100);
+      if (body.status === 'PAID') {
+        if (t.status === 'pending' && sumOk) onTopupPaid(t.id, body.id);
+        else if (!(body.id === t.payment_id && t.status === 'paid')) {
+          alertAdmin(`cisPay: по пополнению баланса ${t.id} (статус «${t.status}») пришла оплата ${body.id} на ${Number(body.amount) / 100} ₽` +
+            (sumOk ? '' : `, а к оплате было ${t.total} ₽`) + '. Баланс не изменён — проверьте и при необходимости сделайте возврат в кабинете cisPay.');
+        }
+      } else if (body.status === 'REFUNDED' && body.id === t.payment_id && t.status === 'paid') {
+        alertAdmin(`cisPay: возврат по пополнению баланса ${t.id} (${t.amount} ₽, покупатель #${t.user_id}). С баланса сами деньги не списались — если нужно, спишите в админке.`);
+      }
+      return { ok: true };
+    }
     const o = (body?.id && db.prepare('SELECT * FROM orders WHERE payment_id = ?').get(body.id))
       || (orderId && db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId));
     if (!o) {
@@ -2446,8 +2905,12 @@ const routes = {
 };
 
 function requireUser(user) { if (!user) throw httpError(401, 'Войдите в аккаунт.'); }
-function requireAdmin(user) { requireUser(user); if (!user.isAdmin) throw httpError(403, 'Нет доступа.'); }
-function httpError(status, message) { return Object.assign(new Error(message), { status }); }
+function requireAdmin(user) {
+  requireUser(user);
+  if (!user.isAdmin) throw httpError(403, 'Нет доступа.');
+  if (!user.sess?.adm) throw httpError(403, 'Подтвердите вход в админку кодом из приложения.', 'ADMIN_2FA');
+}
+function httpError(status, message, code) { return Object.assign(new Error(message), { status, ...(code ? { apiCode: code } : {}) }); }
 
 function matchRoute(method, pathname) {
   for (const key of Object.keys(routes)) {
@@ -2476,7 +2939,9 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=
   '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json', '.txt': 'text/plain; charset=utf-8' };
 
 function serveStatic(pathname, res) {
-  const file = path.normalize(path.join(PUBLIC, pathname === '/' ? 'index.html' : decodeURIComponent(pathname)));
+  let rel;
+  try { rel = pathname === '/' ? 'index.html' : decodeURIComponent(pathname); } catch { return send(res, 400, 'Bad Request'); }
+  const file = path.normalize(path.join(PUBLIC, rel));
   if (!file.startsWith(PUBLIC + path.sep)) return send(res, 403, 'Forbidden');
   fs.stat(file, (err, st) => {
     if (err || !st.isFile()) return send(res, 404, 'Не найдено');
@@ -2494,7 +2959,9 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('X-Frame-Options', 'DENY');
-  res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self'; connect-src 'self'; frame-ancestors 'none'");
+  res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
   const url = new URL(req.url, 'http://x');
   if (!url.pathname.startsWith('/api/')) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method Not Allowed');
@@ -2519,7 +2986,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && !WEBHOOKS.has(url.pathname) && req.headers['x-vaigame'] !== '1') throw httpError(403, 'Запрос отклонён.');
     const rawBody = req.method === 'POST' ? await readRawBody(req) : Buffer.alloc(0);
     const body = req.method === 'POST' ? parseJsonBuf(rawBody) : {};
-    const data = await route.handler({ req, res, body, rawBody, url, params: route.params, user: currentUser(req) });
+    const data = await route.handler({ req, res, body, rawBody, url, params: route.params, user: currentUser(req, res) });
     if (data && data.redirect) { res.writeHead(302, { Location: data.redirect, 'Cache-Control': 'no-store' }); return res.end(); }
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify(data));
@@ -2527,9 +2994,23 @@ const server = http.createServer(async (req, res) => {
     const status = e.status || 500;
     if (status === 500) console.error(e);
     res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({ error: status === 500 ? 'Ошибка сервера. Попробуйте ещё раз.' : e.message }));
+    res.end(JSON.stringify({ error: status === 500 ? 'Ошибка сервера. Попробуйте ещё раз.' : e.message, ...(status !== 500 && e.apiCode ? { code: e.apiCode } : {}) }));
   }
 });
+
+// Сбросить приложение-аутентификатор админа (потерял телефон и резервные коды): node server.js reset-2fa <email | id>
+// Все сеансы этого пользователя завершаются, после входа он подключит приложение заново.
+if (process.argv[2] === 'reset-2fa') {
+  const who = String(process.argv[3] || '').trim().toLowerCase();
+  const u = db.prepare('SELECT id FROM users WHERE lower(email) = ? OR CAST(id AS TEXT) = ?').get(who, who);
+  if (u) {
+    db.prepare('UPDATE users SET totp_secret = NULL, totp_on_at = NULL, totp_step = 0, totp_backup = NULL WHERE id = ?').run(u.id);
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(u.id);
+    secLog(u.id, '2fa.reset_cli', null);
+  }
+  console.log(u ? `Готово: у ${who} отключён код из приложения, все сеансы завершены.` : `Пользователь «${who}» не найден.`);
+  process.exit(u ? 0 : 1);
+}
 
 // Назначить администратора: node server.js make-admin <email | id пользователя>
 if (process.argv[2] === 'make-admin') {
@@ -2566,6 +3047,8 @@ if (process.argv[2] === 'set-tg-webhook') {
       try {
         const rows = db.prepare(`SELECT * FROM orders WHERE status = 'pending' AND payment_id IS NOT NULL AND updated_at >= datetime('now', '-3 hours')`).all();
         for (const o of rows) await syncOrderWithGateway(o).catch(e => console.error('reconcile', o.id, e.message));
+        const tops = db.prepare(`SELECT * FROM topups WHERE status = 'pending' AND payment_id IS NOT NULL AND updated_at >= datetime('now', '-3 hours')`).all();
+        for (const t of tops) await syncTopupWithGateway(t).catch(e => console.error('reconcile', t.id, e.message));
       } finally { busy = false; }
     }, 120e3).unref();
   }
@@ -2796,6 +3279,86 @@ function migrate() {
       ALTER TABLE custom_packages ADD COLUMN description TEXT;
       ALTER TABLE custom_games ADD COLUMN description TEXT;
       PRAGMA user_version = 12;
+    `);
+  }
+  if (version < 13) {
+    // v13: баланс покупателя — остаток, история движений, пополнения через платёжку; ключ повтора у заказов.
+    db.exec(`
+      BEGIN;
+      ALTER TABLE users ADD COLUMN balance INTEGER NOT NULL DEFAULT 0;
+      CREATE TABLE IF NOT EXISTS balance_tx (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        amount INTEGER NOT NULL,              -- +зачисление / −списание, ₽
+        balance_after INTEGER NOT NULL,
+        kind TEXT NOT NULL,                   -- topup | order | refund | admin
+        ref TEXT,                             -- id пополнения (TU-…) или заказа (VG-…)
+        note TEXT,                            -- причина ручного движения, видна покупателю
+        admin_id INTEGER,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS balance_tx_user ON balance_tx(user_id, id);
+      CREATE UNIQUE INDEX IF NOT EXISTS balance_tx_once ON balance_tx(kind, ref) WHERE kind IN ('topup', 'order', 'refund');
+      CREATE TABLE IF NOT EXISTS topups (
+        id TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        amount INTEGER NOT NULL,              -- придёт на баланс, ₽
+        pay_fee INTEGER NOT NULL DEFAULT 0,   -- комиссия способа оплаты, платит покупатель
+        total INTEGER NOT NULL,               -- к оплате: amount + pay_fee
+        pay_method TEXT,
+        status TEXT NOT NULL DEFAULT 'pending',  -- pending | paid
+        payment_id TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+        paid_at TEXT
+      );
+      CREATE INDEX IF NOT EXISTS topups_user ON topups(user_id, created_at);
+      CREATE INDEX IF NOT EXISTS topups_status ON topups(status, updated_at);
+      ALTER TABLE orders ADD COLUMN req_key TEXT;
+      CREATE UNIQUE INDEX IF NOT EXISTS orders_req_key ON orders(user_id, req_key) WHERE req_key IS NOT NULL;
+      PRAGMA user_version = 13;
+      COMMIT;
+    `);
+  }
+  if (version < 14) {
+    // v14: устройства у сеансов, вход в админку по коду из приложения (TOTP), журнал безопасности, подтверждённая почта.
+    db.exec(`
+      BEGIN;
+      ALTER TABLE sessions ADD COLUMN id TEXT;
+      ALTER TABLE sessions ADD COLUMN created_at INTEGER;  -- мс
+      ALTER TABLE sessions ADD COLUMN seen_at INTEGER;
+      ALTER TABLE sessions ADD COLUMN ip TEXT;             -- IP и браузер при входе
+      ALTER TABLE sessions ADD COLUMN ua TEXT;
+      ALTER TABLE sessions ADD COLUMN seen_ip TEXT;        -- последний IP
+      ALTER TABLE sessions ADD COLUMN via TEXT;            -- password | google | discord | steam | telegram
+      ALTER TABLE sessions ADD COLUMN adm_until INTEGER;   -- права админа до (после кода из приложения)
+      ALTER TABLE sessions ADD COLUMN adm_seen INTEGER;
+      ALTER TABLE sessions ADD COLUMN adm_net TEXT;        -- сеть (/24, /64) и хеш браузера, где ввели код
+      ALTER TABLE sessions ADD COLUMN adm_ua TEXT;
+      UPDATE sessions SET id = lower(hex(randomblob(8)));
+      CREATE UNIQUE INDEX IF NOT EXISTS sessions_id ON sessions(id);
+      CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
+      -- Админы входят заново: старые cookie без привязки к устройству больше не дают ничего.
+      DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE is_admin = 1);
+      ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0;
+      -- Без пароля почта могла прийти только от Google/Discord, которые её подтвердили.
+      UPDATE users SET email_verified = 1 WHERE email IS NOT NULL AND pass_hash IS NULL;
+      ALTER TABLE users ADD COLUMN totp_secret TEXT;
+      ALTER TABLE users ADD COLUMN totp_on_at TEXT;
+      ALTER TABLE users ADD COLUMN totp_step INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE users ADD COLUMN totp_backup TEXT;
+      CREATE TABLE IF NOT EXISTS security_log (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER,
+        event TEXT NOT NULL,
+        ip TEXT,
+        ua TEXT,
+        details TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS security_log_user ON security_log(user_id, id);
+      PRAGMA user_version = 14;
+      COMMIT;
     `);
   }
 }

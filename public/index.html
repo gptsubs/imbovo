@@ -11,9 +11,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Unbounded:wght@500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=1796672535">
-<link rel="stylesheet" href="po.css?v=3">
-<script src="theme.js?v=1796672535"></script>
+<link rel="stylesheet" href="styles.css?v=1796716766">
+<link rel="stylesheet" href="po.css?v=1796716766">
+<script src="theme.js?v=1796716766"></script>
 </head>
 <body>
 
@@ -23,6 +23,7 @@
   <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></symbol>
   <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></symbol>
   <symbol id="i-bag" viewBox="0 0 24 24"><path d="M5 8h14l-1 12H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></symbol>
+  <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M19 7V5.5A1.5 1.5 0 0 0 17.5 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2H5"/><path d="M16.5 14h.01"/></symbol>
   <symbol id="i-gift" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="5" rx="1"/><path d="M5 13v8h14v-8M12 8v13M12 8S10.5 3 8 4s0 4 4 4zm0 0s1.5-5 4-4 0 4-4 4z"/></symbol>
   <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></symbol>
   <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/></symbol>
@@ -96,15 +97,15 @@
     <button class="mobile-menu" id="openMenu" aria-label="Открыть меню"><svg class="i"><use href="#i-menu"/></svg></button>
     <div class="search">
       <a class="catalog-btn" href="#/" data-scroll="games"><svg class="i"><use href="#i-grid"/></svg><span class="lbl">Каталог</span></a>
-      <input id="q" type="search" placeholder="Найти игру или сервис" autocomplete="off" aria-label="Поиск по играм">
+      <input id="q" type="search" placeholder="Найти игру или товар" autocomplete="off" aria-label="Поиск по играм и товарам">
       <span class="kbd">/</span>
       <svg class="i" style="width:22px;height:22px"><use href="#i-search"/></svg>
       <div class="suggest" id="suggest" hidden></div>
     </div>
     <div class="top-actions">
       <button class="sq opt" id="themeBtn" title="Сменить тему" aria-label="Сменить тему"><svg class="i theme-light-ico"><use href="#i-moon"/></svg><svg class="i theme-dark-ico"><use href="#i-sun"/></svg></button>
-      <a class="sq opt" href="#/account" title="Мои покупки" aria-label="Мои покупки"><svg class="i"><use href="#i-bag"/></svg><span class="n" id="ordersDot" hidden></span></a>
-      <button class="sq" id="userBtn" title="Аккаунт" aria-label="Аккаунт"><svg class="i"><use href="#i-user"/></svg></button>
+      <button class="bal" id="balBtn" type="button" title="Баланс: пополнить и посмотреть историю" aria-label="Баланс"><svg class="i"><use href="#i-wallet"/></svg><b id="balAmt">Баланс</b><span class="bal-plus" aria-hidden="true"><svg class="i"><use href="#i-plus"/></svg></span></button>
+      <button class="sq" id="userBtn" title="Аккаунт" aria-label="Аккаунт"><svg class="i"><use href="#i-user"/></svg><span class="n" id="ordersDot" hidden></span></button>
     </div>
   </header>
 
@@ -308,8 +309,8 @@
 
 <div class="toast" id="toast" hidden></div>
 
-<script src="api.js?v=1796672535"></script>
-<script src="po.js?v=3"></script>
-<script src="app.js?v=1796690069"></script>
+<script src="api.js?v=1796716766"></script>
+<script src="po.js?v=1796716766"></script>
+<script src="app.js?v=1796716766"></script>
 </body>
 </html>

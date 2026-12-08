@@ -263,3 +263,23 @@ body.adm{min-height:100vh}
   .pkg-line .pkg-price{flex:1;width:auto}
   .gm-foot{flex-direction:column-reverse;align-items:stretch}
 }
+
+/* Вход в админку по коду из приложения */
+.adm-gate{max-width:480px;margin:9vh auto 40px;padding:0 20px}
+.adm-gate-card{background:var(--surface);border:1px solid var(--line);border-radius:24px;padding:28px 26px;box-shadow:var(--shadow)}
+.adm-gate h1{font:800 28px var(--display);letter-spacing:-.03em}
+.adm-gate p{color:var(--ink-2);margin-top:10px;line-height:1.5;font-size:14.5px}
+.adm-gate p.mut{color:var(--muted);font-size:13px}
+.adm-gate ol{margin:14px 0 0 20px;color:var(--ink-2);font-size:14px;line-height:1.5;display:grid;gap:6px}
+.adm-gate form{display:flex;gap:8px;margin-top:18px}
+.adm-gate .gate-code{flex:1;min-width:0;height:50px;font:700 22px var(--body);letter-spacing:.14em;text-align:center;font-variant-numeric:tabular-nums}
+.adm-gate form .adm-btn{height:50px;padding:0 20px;font-size:15px}
+.adm-gate .err{color:var(--danger);font-size:13.5px;margin-top:10px}
+.gate-qr{display:grid;place-items:center;margin:18px auto 0;width:max-content;padding:12px;border-radius:16px;background:#fff}
+.gate-qr svg{display:block;width:196px;height:196px}
+.gate-key{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;padding:10px 12px;border-radius:12px;background:var(--chip);font:600 13.5px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.06em;overflow-wrap:anywhere}
+.gate-alt{display:inline-block;margin-top:12px;font-size:13px;color:var(--muted);text-decoration:underline;text-underline-offset:2px;cursor:pointer;background:none}
+.gate-backup{list-style:none;display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:16px}
+.gate-backup li{padding:10px;border-radius:12px;background:var(--chip);text-align:center;font:700 15px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.08em}
+.gate-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}
+.sec-row td{background:color-mix(in srgb,var(--lime) 5%,transparent)}
