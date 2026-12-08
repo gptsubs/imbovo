@@ -380,7 +380,10 @@
   };
 
   /* ───────── Главная ───────── */
-  const QUICK = ['steam', 'playstation', 'roblox', 'pubg', 'telegram-premium'];
+  const QUICK = ['steam', 'playstation', 'app-store', 'roblox', 'pubg', 'telegram-premium'];
+  // Кошельки из быстрого пополнения (Steam, PlayStation, App Store) в «Популярное → Все» не дублируем — они сбоку.
+  // В фильтре «Кошельки» они есть.
+  const inQuickWallets = g => QUICK.includes(g.id) && groupOf(g) === 'wallets';
   const ICONS = 12, CARDS = 8, MORE = 20; // «Популярное»: 2 ряда по 4 рядом с виджетом, ниже — ещё 4 ряда по 5
   const MORE_MOBILE = 8; // на телефоне из нижних сначала видно 4 ряда по 2, остальное — по «Показать ещё»
   const st = { feed: 'all', q: null, reg: null, amount: 0, pack: {}, acc: {}, all: false };
@@ -431,7 +434,7 @@
         ${art(p)}<span class="po-ci"><b>${esc(p.title)}</b><small>${esc(p.g.name)}</small></span><span class="po-pr">${rub(p.price)}</span></a>`;
   function renderFeed() {
     const box = $('#poFeed'); if (!box) return;
-    const f = st.feed === 'all' ? null : p => D[p.g.id].group === st.feed;
+    const f = st.feed === 'all' ? p => !inQuickWallets(p.g) : p => D[p.g.id].group === st.feed;
     const per = st.feed === 'all' ? 1 : 2;
     const top = topLots(CARDS, f, per);
     // Ниже — по одной карточке от игры: у игр из верхних рядов — следующий по продажам товар, у остальных — самый
