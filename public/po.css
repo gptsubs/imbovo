@@ -31,33 +31,33 @@
 .po-qt button{width:48px;height:48px;border-radius:14px;display:grid;place-items:center;opacity:.5;transition:opacity .15s}
 .po-qt button:hover{opacity:.85}
 .po-qt button img{width:36px;height:36px;border-radius:11px;object-fit:cover}
-.po-qt button.on{opacity:1;background:rgba(255,255,255,.1);box-shadow:inset 0 0 0 1px rgba(255,255,255,.16)}
+.po-qt button.on{opacity:1;background:color-mix(in srgb,var(--panel-ink) 10%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--panel-ink) 16%,transparent)}
 .po-qf{padding:18px 18px 18px 16px;display:flex;flex-direction:column;gap:11px;min-width:0}
 .po-qf h3{font:700 18px/1.2 var(--display);letter-spacing:-.02em}
 .po-sub{color:var(--panel-muted);font-size:13px;margin-top:3px}
 .po-fld{display:block}
 .po-fld>span{display:block;font-size:12.5px;color:var(--panel-muted);font-weight:600;margin-bottom:6px}
-.po-in{width:100%;height:44px;border-radius:12px;border:1px solid var(--panel-line);background:var(--panel-2);color:#fff;padding:0 12px;outline:none;font:500 15px var(--body)}
-.po-in::placeholder{color:#6f6f77}
+.po-in{width:100%;height:44px;border-radius:12px;border:1px solid var(--panel-line);background:var(--panel-2);color:var(--panel-ink);padding:0 12px;outline:none;font:500 15px var(--body)}
+.po-in::placeholder{color:var(--panel-ph)}
 .po-in:focus{border-color:var(--lime)}
 select.po-in{appearance:none;-webkit-appearance:none;text-overflow:ellipsis;padding-right:32px;cursor:pointer;
-  background-image:linear-gradient(45deg,transparent 50%,#9a9aa1 50%),linear-gradient(135deg,#9a9aa1 50%,transparent 50%);
+  background-image:linear-gradient(45deg,transparent 50%,var(--panel-muted) 50%),linear-gradient(135deg,var(--panel-muted) 50%,transparent 50%);
   background-position:calc(100% - 18px) 19px,calc(100% - 13px) 19px;background-size:5px 5px;background-repeat:no-repeat}
-select.po-in option{background:#1a1a1d;color:#fff}
+select.po-in option{background:var(--panel-2);color:var(--panel-ink)}
 .po-seg{display:flex;gap:5px;flex-wrap:wrap}
-.po-seg button{height:30px;padding:0 10px;border-radius:9px;background:var(--panel-2);font-size:12.5px;font-weight:600;color:#fff;border:1px solid var(--panel-line)}
-.po-seg button:hover{border-color:#55555c}
+.po-seg button{height:30px;padding:0 10px;border-radius:9px;background:var(--panel-2);font-size:12.5px;font-weight:600;color:var(--panel-ink);border:1px solid var(--panel-line)}
+.po-seg button:hover{border-color:var(--panel-hi)}
 .po-seg button.on{background:var(--lime);border-color:var(--lime);color:var(--lime-ink)}
 .po-inw{position:relative;display:block}
 .po-inw i{position:absolute;right:14px;top:50%;transform:translateY(-50%);font:700 19px var(--body);font-style:normal;color:var(--panel-muted);pointer-events:none}
 .po-in.po-in-amt{height:52px;padding-right:44px;font:700 20px var(--display);letter-spacing:-.02em}
-.po-in.po-in-amt::placeholder{color:#55555c}
-.po-note{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--lime-hi);font-weight:600}
+.po-in.po-in-amt::placeholder{color:var(--panel-hi)}
+.po-note{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--panel-accent);font-weight:600}
 .po-note svg.i{width:15px;height:15px}
 .po-tot{display:flex;justify-content:space-between;align-items:baseline;margin-top:auto;padding-top:4px}
 .po-tot span{color:var(--panel-muted);font-size:13px}
 .po-tot b{font:700 22px var(--display);letter-spacing:-.02em}
-.po-err{font-size:12.5px;color:#ff8f93}
+.po-err{font-size:12.5px;color:var(--panel-err)}
 .po-err:empty{display:none}
 .po-buy{width:100%;padding:13px 20px}
 
