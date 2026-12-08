@@ -39,7 +39,7 @@
     'free-fire': ['d110_cis', 'd341_cis', 'week_cis', 'd572_cis', 'month_cis', 'd1166_cis', 'd520_gl'],
     valorant: ['vp475_ru', 'vp1000_ru', 'vp1000_eu', 'vp2050_ru', 'vp240_ru', 'vp10_us', 'vp500_tr', 'vp3650_ru'],
     minecraft: ['java_pc', 'm1720', 'm330', 'm3500'],
-    'telegram-premium': ['m3', 'm12', 'm6'],
+    'telegram-premium': ['m3', 'm6', 'm12'],
     'arknights-endfield': ['mpass', 'o6', 'o26', 'o40', 'o68'],
     'delta-force': ['c320', 'c60', 'c460', 'c750', 'c1480'],
     zzz: ['interknot', 'm60', 'm330', 'm1090', 'm2240', 'm3880'],
@@ -290,6 +290,9 @@
     $$('[data-po-tab]', box).forEach(b => b.classList.toggle('on', b.dataset.poTab === tab));
     const more = box.querySelector('[data-po-more]');
     if (more) more.hidden = !!tab || open;
+    // Выбранный товар скрылся вкладкой — выбираем первый видимый, чтобы «Ваш заказ» не показывал невидимый лот.
+    const on = box.querySelector('.po-card.on');
+    if (on && on.hidden) box.querySelector('.po-card:not([hidden])')?.click();
   }
   /* ───────── Пополнение на свою сумму (Steam и другие игры с g.custom): баннер и форма ─────────
      Готовых сумм нет: покупатель вводит сумму сам. Поля и их обработчики — в app.js (renderGame). */
@@ -301,7 +304,7 @@
     const [min, max] = steamLimits(g, base);
     const other = regions.filter(r => r !== base).map(r => IN_CUR[r.sign] || r.cur);
     const by = g.field.format === 'steam' ? 'Зачисляем по логину' : g.field.format === 'tg' ? 'Зачисляем по username'
-      : /email|почт/i.test(g.field.label || '') ? 'Код придёт на почту' : 'Зачисляем по ID аккаунта';
+      : /email|почт/i.test(g.field.label || '') ? 'Код будет в «Моих покупках»' : 'Зачисляем по ID аккаунта';
     const text = g.desc || `${by}. Сумму выбираете сами — от ${money(min, base.sign)} до ${money(max, base.sign)}${other.length ? `, а также в ${listOr(other)}` : ''}.`;
     return `<section class="po-tu-ban" style="--c:${color(g)}">
       <div class="po-tu-txt">
@@ -333,8 +336,9 @@
   // Сумма с пробелами между разрядами прямо при вводе («10 000»); курсор остаётся после той же цифры.
   PO.groupDigits = el => {
     const pos = el.selectionStart == null ? el.value.length : el.selectionStart;
-    const before = el.value.slice(0, pos).replace(/\D/g, '').length;
-    const digits = el.value.replace(/\D/g, '').replace(/^0+(?=\d)/, '').slice(0, 7);
+    const whole = el.value.replace(/[.,]\d{1,2}$/, ''); // копейки («100,50») отбрасываем
+    const before = whole.slice(0, pos).replace(/\D/g, '').length;
+    const digits = whole.replace(/\D/g, '').replace(/^0+(?=\d)/, '').slice(0, 7);
     const out = digits ? fmt(+digits) : '';
     if (out === el.value) return;
     el.value = out;

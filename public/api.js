@@ -3,23 +3,31 @@
 window.API = (function () {
   let demo = null;
 
+  // Демо (аккаунты и заказы в браузере, оплата понарошку) — только на GitHub Pages, из файла и на localhost без сервера.
+  // На настоящем сайте сбой /api/health не включает демо: иначе покупатель «оплатил» бы заказ, которого нет.
+  const DEMO_HOST = /\.github\.io$/i.test(location.hostname) || location.protocol === 'file:';
+  const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
   async function detect() {
     if (demo !== null) return demo;
+    if (DEMO_HOST) return (demo = true);
     try {
       const r = await fetch('api/health', { cache: 'no-store' });
-      const j = r.ok ? await r.json() : null;
-      demo = !(j && j.ok);
-    } catch (e) { demo = true; }
+      const j = r.ok ? await r.json().catch(() => null) : null;
+      demo = !(j && j.ok) && LOCAL;
+    } catch (e) { demo = LOCAL; }
     return demo;
   }
 
   async function real(method, path, body) {
-    const r = await fetch('api/' + path, {
-      method,
-      credentials: 'same-origin',
-      headers: body ? { 'Content-Type': 'application/json', 'X-Vaigame': '1' } : { 'X-Vaigame': '1' },
-      body: body ? JSON.stringify(body) : undefined,
-    });
+    let r;
+    try {
+      r = await fetch('api/' + path, {
+        method,
+        credentials: 'same-origin',
+        headers: body ? { 'Content-Type': 'application/json', 'X-Vaigame': '1' } : { 'X-Vaigame': '1' },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+    } catch (e) { throw Object.assign(new Error('Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.'), { code: 'NETWORK', status: 0 }); }
     const data = await r.json().catch(() => ({}));
     // code — машинная причина отказа (например, ADMIN_2FA: нужен код из приложения для входа в админку).
     if (!r.ok) throw Object.assign(new Error(data.error || 'Что-то пошло не так. Попробуйте ещё раз.'), { code: data.code || null, status: r.status });

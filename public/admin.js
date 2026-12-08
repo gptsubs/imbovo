@@ -20,6 +20,15 @@
     'security.admin.login': '🔐 вход на сайт', 'security.admin.2fa': '🔐 вход в админку по коду', 'security.2fa.on': '🔐 подключено приложение',
     'security.2fa.fail': '⚠️ неверный код админки', 'security.2fa.backup': '🔐 новые резервные коды', 'security.admin.pw_locked': '⚠️ подбор пароля: вход закрыт',
     'security.admin.session_end': '🔐 завершён сеанс', 'security.admin.sessions_end_all': '🔐 выход на других устройствах', 'security.2fa.reset_cli': '🔐 сброс кода (сервер)',
+    // Действия админов
+    'order.status': 'статус заказа', 'order.code': 'код к заказу', 'order.create': 'заказ вручную', 'order.supplier': 'закупка у поставщика',
+    'user.balance': 'баланс покупателя', 'user.update': 'изменён покупатель', 'user.sessions_end': 'покупатель разлогинен',
+    'game.create': 'добавлена игра', 'game.update': 'изменена игра', 'game.delete': 'удалена игра',
+    'catalog.update': 'изменён каталог', 'catalog.manual': 'товар вручную', 'catalog.reset': 'сброс каталога', 'catalog.record_warning': 'предупреждение каталога',
+    'promo.create': 'новый промокод', 'promo.toggle': 'промокод вкл/выкл', 'promo.delete': 'удалён промокод',
+    'review.hide': 'отзыв скрыт/показан', 'review.delete': 'удалён отзыв', 'review.reply.delete': 'удалён ответ на отзыв',
+    'request.clear': 'заявки очищены', 'request.delete': 'удалена заявка', 'broadcast': 'рассылка',
+    'suppliers.auto': 'автозакуп вкл/выкл', 'suppliers.markup': 'наценка', 'suppliers.settings': 'настройки поставщика',
   };
   // Операции по балансу покупателя
   const TXL = { topup: 'Пополнение', order: 'Оплата заказа', refund: 'Возврат за заказ', admin: 'Изменение админом' };

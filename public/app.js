@@ -221,6 +221,9 @@
   // Товар открывает страницу игры, где он уже выбран.
   const lotRow = ({ g, p }) => `<a href="#/game/${g.id}?p=${encodeURIComponent(p.id)}"><img src="${icon(g)}" alt="" width="36" height="36"><span class="sug-t"><b>${esc(p.title)}</b><small>${esc(g.name)}</small></span><em>${rub(p.price)}</em></a>`;
   const q = $('#q'), sug = $('#suggest');
+  // На узком экране длинная подсказка обрезается посреди слова («Найти игр…»).
+  const qShort = matchMedia('(max-width:420px)'), qPh = () => { q.placeholder = qShort.matches ? 'Поиск игр' : 'Найти игру или товар'; };
+  qPh(); qShort.addEventListener?.('change', qPh);
   let hl = -1;
   function search() {
     const v = q.value.trim();
@@ -426,7 +429,10 @@
   $$('.soc').forEach(b => (b.onclick = async () => {
     const err = $('#authErr'); err.hidden = true;
     $$('.soc').forEach(x => (x.disabled = true));
-    if (afterAuth) store.set('vaigame-after-auth', location.hash);
+    // Уходим на сайт провайдера: вернёмся на эту же страницу, а введённое на странице игры восстановится.
+    const onGame = gameCtx && !$('#view-game').hidden;
+    if (onGame) gameCtx.save();
+    store.set('vaigame-after-auth', onGame ? gameCtx.back() : location.hash);
     try { const r = await API.oauth(b.dataset.provider); if (r && r.user) signedIn(r.user, PROVIDER_NAMES[b.dataset.provider]); }
     catch (ex) { err.textContent = ex.message; err.hidden = false; }
     $$('.soc').forEach(x => (x.disabled = false));
@@ -435,7 +441,8 @@
   async function handleAuthReturn() {
     const h = location.hash;
     if (h.startsWith('#tgAuthResult=')) {
-      history.replaceState(null, '', location.pathname + location.search + '#/');
+      const back = store.get('vaigame-after-auth', null); store.set('vaigame-after-auth', null);
+      history.replaceState(null, '', location.pathname + location.search + (/^#\/[\w/?=&%.-]*$/.test(back || '') ? back : '#/'));
       let linking = false;
       try { linking = localStorage.getItem('vaigame-tg-link') === '1'; localStorage.removeItem('vaigame-tg-link'); } catch (e) {}
       try {
@@ -454,7 +461,7 @@
     }
     if (h.startsWith('#/auth-ok')) {
       const back = store.get('vaigame-after-auth', null); store.set('vaigame-after-auth', null);
-      history.replaceState(null, '', location.pathname + location.search + (back || '#/'));
+      history.replaceState(null, '', location.pathname + location.search + (/^#\/[\w/?=&%.-]*$/.test(back || '') ? back : '#/'));
       try { user = (await API.me()).user; } catch (e) {}
       if (user) { if (!store.get('vaigame-cookies', null)) setConsent('necessary'); renderUser(); refreshOrdersDot(); toast(`Вы вошли. Привет, ${user.name}!`); }
       route();
@@ -759,7 +766,7 @@
               ? `<label class="field x-field"><span>${esc(f.label)}</span><select data-extra="${esc(f.key)}" required><option value="">Выберите</option>${f.options.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('')}</select></label>`
               : `<label class="field x-field"><span>${esc(f.label)}</span><input data-extra="${esc(f.key)}" placeholder="${esc(f.placeholder || '')}" autocomplete="off"${/\\d/.test(f.pattern || '') ? ' inputmode="numeric"' : ''}></label>${f.hint ? `<p class="note">${esc(f.hint)}</p>` : ''}`).join('')}
             <p class="err" id="gAccErr" hidden></p>
-            <p class="note">${g.field.format === 'steam' ? 'Нужен логин для входа в Steam, а не ник из профиля. ' : ''}${isEmailField ? 'Код также появится в «Моих покупках».' : 'Проверьте данные перед оплатой.'} Пароль от аккаунта мы не спрашиваем никогда.</p>
+            <p class="note">${g.field.format === 'steam' ? 'Нужен логин для входа в Steam, а не ник из профиля. ' : ''}${isEmailField ? 'Код появится в «Моих покупках».' : 'Проверьте данные перед оплатой.'} Пароль от аккаунта мы не спрашиваем никогда.</p>
           </div>`;
     $('#view-game').innerHTML = `
       <nav class="crumbs"><a href="#/">Главная</a><span>/</span>${cat.name !== g.name ? `<span>${esc(cat.name)}</span><span>/</span>` : ''}<span>${esc(g.name)}</span></nav>
@@ -1135,7 +1142,11 @@
         try {
           const r = await API.syncOrder(paidId);
           if (r.order && r.order.status !== 'pending') markPaying(paidId, false);
-          toast(r.order?.status === 'pending' ? `Платёж по заказу ${paidId} обрабатывается — статус обновится сам` : `Оплата по заказу ${paidId} получена!`);
+          const st = r.order?.status;
+          toast(st === 'pending' ? `Платёж по заказу ${paidId} обрабатывается — статус обновится сам`
+            : st === 'canceled' ? `Заказ ${paidId} отменён. Если деньги списались, напишите в поддержку — вернём.`
+            : st === 'refunded' ? `По заказу ${paidId} оформлен возврат.`
+            : `Оплата по заказу ${paidId} получена!`);
         } catch (e) { toast(`Платёж по заказу ${paidId} обрабатывается — статус обновится сам`); }
       } else if (failedId) {
         markPaying(failedId, false);
@@ -1486,7 +1497,7 @@
     if (view === 'account') renderAccount();
     sug.hidden = true; q.blur();
     if (view !== 'home' || h === '#/') window.scrollTo(0, 0);
-    document.title = view === 'game' ? `${byId[m[1]].name}: купить ${byId[m[1]].cur.toLowerCase()} — Vaigame` : view === 'account' ? 'Мои покупки — Vaigame' : view === 'reviews' ? 'Отзывы покупателей — Vaigame' : 'Vaigame — донат в игры';
+    document.title = view === 'game' ? `${byId[m[1]].name}: ${byId[m[1]].cur} — купить в Vaigame` : view === 'account' ? 'Мои покупки — Vaigame' : view === 'reviews' ? 'Отзывы покупателей — Vaigame' : 'Vaigame — донат в игры';
   }
   window.addEventListener('hashchange', route);
 

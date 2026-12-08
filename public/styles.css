@@ -689,8 +689,9 @@ footer{margin-top:72px;background:var(--panel);color:var(--panel-ink);border-rad
   footer{padding:36px 20px 24px}
   .help-card{position:static}
   .cta.ghost{margin-left:0;margin-top:10px}
-  .cookie{left:16px;right:16px;bottom:16px;flex-direction:column;align-items:stretch;text-align:left}
-  .cookie .btns{flex-direction:column}
+  .cookie{left:12px;right:12px;bottom:max(12px,env(safe-area-inset-bottom,0px));flex-direction:column;align-items:stretch;text-align:left;padding:14px 16px;gap:12px;border-radius:20px}
+  .cookie p{font-size:13px;line-height:1.45}
+  .cookie .btns .cta{flex:1 1 0;justify-content:center;padding:11px 8px;font-size:13.5px;white-space:nowrap}
   .g-head img{width:80px;height:80px;border-radius:22px}
   .order{grid-template-columns:44px 1fr;gap:6px 12px}
   .order>img{width:44px;height:44px;grid-row:span 2}

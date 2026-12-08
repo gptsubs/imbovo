@@ -665,8 +665,10 @@ async function refreshPayMethods() {
 
 async function syncOrderWithGateway(o) {
   if (!o || o.status !== 'pending' || !o.payment_id) return o;
+  let gw = null; // что сейчас со счётом у платёжки: PENDING, IN_PROGRESS (карта уже в обработке), PAID, EXPIRED…
   if (PAYMENT_MODE === 'cispay') {
     const p = await cispay('GET', `/payments/status?id=${encodeURIComponent(o.payment_id)}`);
+    gw = p.payment_in_progress ? 'IN_PROGRESS' : p.status;
     if (p.status === 'PAID' && Number(p.amount) === Math.round(o.amount * 100) && (CISPAY_ALLOW_SANDBOX || !p.is_sandbox)) {
       onOrderPaid(o.id, p.id);
     } else if (p.status === 'REFUNDED') {
@@ -674,10 +676,13 @@ async function syncOrderWithGateway(o) {
     }
   } else if (PAYMENT_MODE === 'yookassa') {
     const p = await yookassa('GET', `/payments/${encodeURIComponent(o.payment_id)}`);
+    gw = p.status;
     if (p.status === 'succeeded' && p.amount.value === o.amount.toFixed(2)) onOrderPaid(o.id, p.id);
     else if (p.status === 'canceled') setStatus(o.id, 'canceled');
   }
-  return db.prepare('SELECT * FROM orders WHERE id = ?').get(o.id);
+  const row = db.prepare('SELECT * FROM orders WHERE id = ?').get(o.id);
+  if (row) Object.defineProperty(row, 'gw', { value: gw });
+  return row;
 }
 
 async function syncTopupWithGateway(t) {
@@ -2737,12 +2742,17 @@ const routes = {
       return { order: publicOrder(db.prepare('SELECT * FROM orders WHERE id = ?').get(o.id)) };
     }
     if (PAYMENT_MODE === 'cispay') {
-      // Если ранее уже создавали платёж, проверим, не оплачен ли он уже.
+      // Счёт уже выставляли: оплачен — отдаём заказ; ещё ждёт оплаты — тот же счёт (второй не выставляем,
+      // иначе покупатель с двумя вкладками заплатит дважды). cisPay держит счёт 30 минут, берём с запасом 25.
       if (o.payment_id) {
-        try {
-          o = await syncOrderWithGateway(o);
+        let fresh = null;
+        try { fresh = await syncOrderWithGateway(o); } catch {}
+        if (fresh) {
+          o = fresh;
           if (o.status !== 'pending') return { order: publicOrder(o) };
-        } catch {}
+          if (o.gw === 'IN_PROGRESS') throw httpError(409, 'Платёж по этому заказу уже обрабатывается. Статус обновится сам через пару минут.');
+          if (o.gw === 'PENDING' && o.pay_url && Date.now() - (o.pay_at || 0) < 25 * 60e3) return { confirmationUrl: o.pay_url };
+        }
       }
       // Уникальный order_id на каждую попытку оплаты (cisPay отклоняет дубликат order_id ошибкой 400).
       const attemptId = `${o.id}-${Date.now().toString(36)}`;
@@ -2758,7 +2768,10 @@ const routes = {
         ...(o.pay_method || CISPAY_METHOD ? { payment_method: o.pay_method || CISPAY_METHOD } : {}),
       };
       const payment = await cispay('POST', '/payments', payload);
-      setStatus(o.id, 'pending', payment.id);
+      // Только пока заказ ждёт оплаты: за время запроса его мог оплатить вебхук по прошлому счёту.
+      const saved = db.prepare(`UPDATE orders SET payment_id = ?, pay_url = ?, pay_at = ?, updated_at = datetime('now') WHERE id = ? AND status = 'pending'`)
+        .run(payment.id, payment.payment_url, Date.now(), o.id);
+      if (!saved.changes) return { order: publicOrder(db.prepare('SELECT * FROM orders WHERE id = ?').get(o.id)) };
       return { confirmationUrl: payment.payment_url };
     }
     const payment = await yookassa('POST', '/payments', {
@@ -2768,7 +2781,8 @@ const routes = {
       description: `Заказ ${o.id}: ${o.title}`.slice(0, 128),
       metadata: { orderId: o.id },
     });
-    setStatus(o.id, 'pending', payment.id);
+    const saved = db.prepare(`UPDATE orders SET payment_id = ?, updated_at = datetime('now') WHERE id = ? AND status = 'pending'`).run(payment.id, o.id);
+    if (!saved.changes) return { order: publicOrder(db.prepare('SELECT * FROM orders WHERE id = ?').get(o.id)) };
     return { confirmationUrl: payment.confirmation.confirmation_url };
   },
 
@@ -3357,6 +3371,9 @@ function migrate() {
         created_at TEXT NOT NULL DEFAULT (datetime('now'))
       );
       CREATE INDEX IF NOT EXISTS security_log_user ON security_log(user_id, id);
+      -- Ссылка на открытый счёт и когда он выставлен: повторное «Оплатить» ведёт на тот же счёт.
+      ALTER TABLE orders ADD COLUMN pay_url TEXT;
+      ALTER TABLE orders ADD COLUMN pay_at INTEGER;  -- мс
       PRAGMA user_version = 14;
       COMMIT;
     `);
