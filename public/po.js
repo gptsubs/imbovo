@@ -381,7 +381,8 @@
 
   /* ───────── Главная ───────── */
   const QUICK = ['steam', 'playstation', 'roblox', 'pubg', 'telegram-premium'];
-  const ICONS = 12, CARDS = 8;
+  const ICONS = 12, CARDS = 8, MORE = 20; // «Популярное»: 2 ряда по 4 рядом с виджетом, ниже — ещё 4 ряда по 5
+  const MORE_MOBILE = 8; // на телефоне из нижних сначала видно 4 ряда по 2, остальное — по «Показать ещё»
   const st = { feed: 'all', q: null, reg: null, amount: 0, pack: {}, acc: {}, all: false };
   const allBtn = () => st.all
     ? `<span class="po-plus">−</span><span class="po-gn">Свернуть</span>`
@@ -400,7 +401,9 @@
             `<button type="button" class="chip" data-po-feed="${x.id}">${x.short}</button>`).join('')}</div>
           <div class="po-cards" id="poFeed"></div>
         </div>
-      </div>`;
+      </div>
+      <div class="po-cards po-cards-more" id="poFeedMore"></div>
+      <button type="button" class="po-more po-more-m" data-po-feedmore hidden></button>`;
     PO.showAll(st.all);
     renderQuick();
     renderFeed();
@@ -421,14 +424,27 @@
     ls.splice(i, 1);
     return ls.length ? ls.join(', ') + ' и другие регионы' : 'Любой регион';
   };
+  const feedCard = p => p.steam
+    ? `<a class="po-c" href="#/game/${esc(p.g.id)}">
+        ${art({ ...p, big: '', title: 'Пополнение Steam', note: PO.steamRegions(p.g).map(r => r.sign).join(' · ') })}<span class="po-ci"><b>Баланс Steam</b><small>${esc(steamRegionsText(p.g))}</small></span></a>`
+    : `<a class="po-c" href="#/game/${esc(p.g.id)}?p=${encodeURIComponent(p.id)}">
+        ${art(p)}<span class="po-ci"><b>${esc(p.title)}</b><small>${esc(p.g.name)}</small></span><span class="po-pr">${rub(p.price)}</span></a>`;
   function renderFeed() {
     const box = $('#poFeed'); if (!box) return;
     const f = st.feed === 'all' ? null : p => D[p.g.id].group === st.feed;
-    box.innerHTML = topLots(CARDS, f, st.feed === 'all' ? 1 : 2).map(p => p.steam
-      ? `<a class="po-c" href="#/game/${esc(p.g.id)}">
-        ${art({ ...p, big: '', title: 'Пополнение Steam', note: PO.steamRegions(p.g).map(r => r.sign).join(' · ') })}<span class="po-ci"><b>Баланс Steam</b><small>${esc(steamRegionsText(p.g))}</small></span></a>`
-      : `<a class="po-c" href="#/game/${esc(p.g.id)}?p=${encodeURIComponent(p.id)}">
-        ${art(p)}<span class="po-ci"><b>${esc(p.title)}</b><small>${esc(p.g.name)}</small></span><span class="po-pr">${rub(p.price)}</span></a>`).join('');
+    const per = st.feed === 'all' ? 1 : 2;
+    const top = topLots(CARDS, f, per);
+    // Ниже — по одной карточке от игры: у игр из верхних рядов — следующий по продажам товар, у остальных — самый
+    // продаваемый. Если игр меньше (фильтр «Кошельки», «Подписки») — добираем следующими по продажам.
+    const more = topLots(MORE, p => !top.includes(p) && (!f || f(p)), 1);
+    box.innerHTML = top.map(feedCard).join('');
+    const mbox = $('#poFeedMore'), mbtn = $('[data-po-feedmore]');
+    if (mbox) {
+      mbox.innerHTML = more.map(feedCard).join('');
+      mbox.hidden = !more.length;
+      mbtn.hidden = mbox.classList.contains('open') || more.length <= MORE_MOBILE;
+      mbtn.textContent = `Показать ещё ${more.length - MORE_MOBILE}`;
+    }
     $$('[data-po-feed]').forEach(b => b.classList.toggle('on', b.dataset.poFeed === st.feed));
   }
 
@@ -501,6 +517,7 @@
     let b;
     if ((b = t.closest('[data-po-tab]'))) return applyTab(b.closest('.po-lots'), b.dataset.poTab);
     if ((b = t.closest('[data-po-more]'))) return applyTab(b.closest('.po-lots'), '', true);
+    if ((b = t.closest('[data-po-feedmore]'))) { $('#poFeedMore').classList.add('open'); b.hidden = true; return; }
     if ((b = t.closest('[data-po-all]'))) return PO.showAll(!st.all);
     if ((b = t.closest('[data-po-feed]'))) { st.feed = b.dataset.poFeed; return renderFeed(); }
     if ((b = t.closest('[data-po-q]'))) { st.q = b.dataset.poQ; return renderQuick(); }
