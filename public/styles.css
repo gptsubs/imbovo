@@ -1,16 +1,17 @@
 /* Vaigame. Каркас: Claude-сайдбар слева + витрина в стиле Playhub. Фиолетовый (аметист) акцент, тёмные «панели» в обеих темах. */
 :root{
-  --bg:#ffffff;
-  --surface:#ffffff;
-  --side:#f6f6f3;
-  --side-hover:#ebebe6;
+  /* Светлая тема — серая, не белая: фон страницы серый, поля и окна чуть светлее, сайдбар и кнопки — чуть темнее. */
+  --bg:#e4e4e8;
+  --surface:#f1f1f4;
+  --side:#dadadf;
+  --side-hover:#cfcfd6;
   --ink:#0b0b0c;
-  --ink-2:#3a3a3e;
-  --muted:#7d7d84;
-  --line:#e7e7e2;
-  --chip:#f1f1ee;
-  --chip-hover:#e6e6e1;
-  --top:rgba(255,255,255,.86);
+  --ink-2:#36363b;
+  --muted:#66666e;
+  --line:#cfcfd6;
+  --chip:#d7d7dd;
+  --chip-hover:#cbcbd2;
+  --top:rgba(228,228,232,.86);
   --panel:#0b0b0c;
   --panel-2:#1a1a1d;
   --panel-line:#2c2c31;
@@ -660,8 +661,8 @@ footer{margin-top:72px;background:var(--panel);color:var(--panel-ink);border-rad
   .m-buy b{font-family:var(--display);font-size:18px;font-weight:800;letter-spacing:-.02em}
   .m-buy .cta{flex:none;padding:12px 18px}
   body,body.collapsed{--side-w:0px}
-  .side{width:280px;transform:translateX(-100%);box-shadow:var(--shadow)}
-  body.menu-open .side{transform:none}
+  .side{width:280px;transform:translateX(-100%)}
+  body.menu-open .side{transform:none;box-shadow:var(--shadow)} /* тень — только у открытого меню, иначе она видна у края экрана */
   body.menu-open .scrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:35}
   body.collapsed .side .lbl,body.collapsed .side-label,body.collapsed .recent,body.collapsed .brand span,body.collapsed .nav .badge,body.collapsed .me>div,body.collapsed .sp-tag,body.collapsed .sp-txt,body.collapsed .sp-icons img+img{display:revert}
   body.collapsed .side-promo{padding:12px;align-items:stretch;border-radius:16px}
