@@ -1256,11 +1256,7 @@
     if ($('#avaDel')) $('#avaDel').onclick = async () => {
       try { user = (await API.setAvatar(null)).user; renderUser(); renderAccount(); toast('Фото удалено'); } catch (ex) { toast(ex.message); }
     };
-    $('#nameEdit').onclick = async () => {
-      const name = prompt('Как вас называть?', user.name);
-      if (name === null || name.trim() === user.name) return;
-      try { user = (await API.setName(name)).user; renderUser(); renderAccount(); toast('Имя изменено'); } catch (ex) { toast(ex.message); }
-    };
+    $('#nameEdit').onclick = showNameEdit;
     v.querySelectorAll('[data-link]').forEach(b => (b.onclick = () => { b.disabled = true; API.linkStart(b.dataset.link); }));
     v.querySelectorAll('[data-unlink]').forEach(b => (b.onclick = async () => {
       const p = b.dataset.unlink;
@@ -1520,6 +1516,34 @@
     sug.hidden = true; q.blur();
     if (view !== 'home' || h === '#/') window.scrollTo(0, 0);
     document.title = view === 'game' ? `${byId[m[1]].name}: ${byId[m[1]].cur} — купить в Vaigame` : view === 'account' ? 'Мои покупки — Vaigame' : view === 'reviews' ? 'Отзывы покупателей — Vaigame' : 'Vaigame — донат в игры';
+  }
+  // Смена имени в профиле — своё окно вместо системного prompt().
+  function showNameEdit() {
+    $('#payBody').innerHTML = `
+      <button type="button" class="icon-btn x" data-close aria-label="Закрыть"><svg class="i"><use href="#i-x"/></svg></button>
+      <h2>Как вас называть?</h2>
+      <p class="sub-t">Имя или ник видно в профиле и в ваших отзывах.</p>
+      <form id="nameForm" novalidate>
+        <label class="field"><span>Имя или ник</span><input id="nameInput" maxlength="40" autocomplete="nickname" spellcheck="false" value="${esc(user.name || '')}"></label>
+        <p class="err" id="nameErr" hidden></p>
+        <div class="dlg-btns"><button type="button" class="btn-line" data-close>Отмена</button><button class="cta" type="submit" id="nameSave">Сохранить</button></div>
+      </form>`;
+    $('#payModal').hidden = false;
+    const inp = $('#nameInput'), err = $('#nameErr');
+    setTimeout(() => { inp.focus(); inp.select(); }, 30);
+    inp.oninput = () => { err.hidden = true; };
+    $('#nameForm').onsubmit = async e => {
+      e.preventDefault();
+      const name = inp.value.replace(/\s+/g, ' ').trim();
+      if (name === user.name) { $('#payModal').hidden = true; return; }
+      if (name.length < 2) { err.textContent = 'Имя — от 2 символов.'; err.hidden = false; inp.focus(); return; }
+      const btn = $('#nameSave'); btn.disabled = true;
+      try {
+        user = (await API.setName(name)).user;
+        $('#payModal').hidden = true;
+        renderUser(); renderAccount(); toast('Имя изменено');
+      } catch (ex) { err.textContent = ex.message; err.hidden = false; btn.disabled = false; }
+    };
   }
   // Переход на другую страницу закрывает окно оплаты, баланса или «Оплачено!» (и его опрос заказов).
   window.addEventListener('hashchange', () => { $('#payModal').hidden = true; });
