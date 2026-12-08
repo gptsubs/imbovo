@@ -182,11 +182,17 @@ select.po-in option{background:#1a1a1d;color:#fff}
   .po-tu-ban::before{-webkit-mask:radial-gradient(circle at 92% 18%,#000 0,transparent 220px);mask:radial-gradient(circle at 92% 18%,#000 0,transparent 220px);background:repeating-conic-gradient(from 0deg at 92% 18%,rgba(255,255,255,.075) 0 3deg,transparent 3deg 12deg)}
   .po-tu-art{position:absolute;right:-34px;top:-26px;width:200px;height:190px;opacity:.5;z-index:-1}
   .po-tu-logo{width:96px;height:96px;border-radius:24px}
-  .po-coin.c2,.po-coin.c3{display:none}
+  .po-coin{display:none} /* монеты обрезались краем баннера и наезжали на надпись */
   .po-tu-ban h1{font-size:42px}
   .po-tu-ban p{font-size:14.5px}
   .po-regs{grid-template-columns:repeat(2,minmax(0,1fr))}
   .po-amt{height:68px;padding-left:18px}
   .po-amt input{font-size:28px}
   .po-amt-s{min-width:48px;height:48px;font-size:21px}
+}
+
+@media (max-width:560px){
+  /* Баннер на телефоне: картинки — фоном, под кнопкой; стрелки и точки читаются на любой картинке */
+  #view-home .hero .art{opacity:.38}
+  #view-home .hero-ctrl{background:rgba(11,11,12,.62);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);border-radius:99px;padding:4px 6px}
 }

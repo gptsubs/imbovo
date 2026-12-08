@@ -255,7 +255,7 @@
     } else if (e.key === 'Escape') { q.blur(); sug.hidden = true; }
   });
   // Выбор в списке закрывает его, даже если это открытая сейчас страница.
-  sug.addEventListener('click', e => { if (e.target.closest('a')) { sug.hidden = true; q.blur(); } });
+  sug.addEventListener('click', e => { if (e.target.closest('a')) { sug.hidden = true; q.value = ''; q.blur(); } });
   document.addEventListener('click', e => { if (!e.target.closest('.search')) sug.hidden = true; });
   document.addEventListener('keydown', e => {
     if (e.key === '/' && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); q.focus(); }
@@ -656,6 +656,7 @@
         const r = await API.pay(order.id);
         if (r.confirmationUrl) { location.href = r.confirmationUrl; return; }
         markPaying(order.id, false);
+        if (['canceled', 'refunded'].includes(r.order?.status)) throw new Error(`Заказ ${order.id} ${r.order.status === 'refunded' ? 'возвращён' : 'отменён'} — оплатить его нельзя.`);
         paid(r.order, g);
       } catch (ex) { $('#payErr').textContent = ex.message; $('#payErr').hidden = false; btn.disabled = false; }
     };
@@ -716,6 +717,7 @@
   function paid(order, g) {
     refreshOrdersDot();
     $('#payBody').innerHTML = `
+      <button type="button" class="icon-btn x" data-close aria-label="Закрыть"><svg class="i"><use href="#i-x"/></svg></button>
       <div class="big-ok"><svg class="i"><use href="#i-check"/></svg></div>
       <h2>Оплачено!</h2>
       <p class="sub-t">${esc(order.title)} для <b>${esc(order.account)}</b>.</p>
@@ -795,7 +797,7 @@
           <p class="err" id="gErr" hidden></p>
           <button class="cta" id="gBuy" type="button" style="width:100%;margin-top:18px">Перейти к оплате <svg class="i"><use href="#i-arrow"/></svg></button>
           ${g.recordWarning ? `<p class="rec-note"><svg class="i"><use href="#i-rec"/></svg><span>Код выдаётся в «Моих покупках». Перед открытием кода обязательно включите запись экрана — без видеозаписи претензии «код уже активирован» не принимаются. После открытия кода возврат невозможен.</span></p>` : ''}
-          <p class="note">Оплата: ${payMethods ? esc(payMethods.map(m => ({ SBP: 'СБП', CARD: 'карты РФ', CRYPTO: 'криптовалюта' })[m]).filter(Boolean).join(', ')) : 'СБП, карты РФ, криптовалюта'}. Нажимая кнопку, вы принимаете <a class="legal-link" href="legal.html#offer" target="_blank">оферту</a>.</p>
+          <p class="note"><span id="gPayNote">Оплата: ${payMethods ? esc(payMethods.map(m => ({ SBP: 'СБП', CARD: 'карты РФ', CRYPTO: 'криптовалюта' })[m]).filter(Boolean).join(', ')) : 'СБП, карты РФ, криптовалюта'}.</span> Нажимая кнопку, вы принимаете <a class="legal-link" href="legal.html#offer" target="_blank">оферту</a>.</p>
         </aside>
       </div>
       <section class="sec" id="gReviews"></section>
@@ -857,6 +859,7 @@
     };
     // Сколько пополнить, чтобы хватило: не меньше минимума и не больше разового максимума пополнения.
     const topupFor = short => Math.min(topupLimits?.max || Infinity, Math.max(short, topupLimits?.min || 0));
+    const gPayNoteText = $('#gPayNote')?.textContent || '';
     const update = () => {
       const rawTotal = baseTotal();
       if (custom) {
@@ -894,10 +897,13 @@
       // С баланса: сколько останется или сколько не хватает (тогда кнопка ведёт к пополнению на недостающую сумму).
       const fromBal = payPick === 'BALANCE', note = $('#gBalNote');
       lastShort = fromBal ? Math.max(0, finalTotal - balNow()) : 0;
-      note.hidden = !fromBal;
+      // Сумма Steam ещё не введена — про остаток на балансе говорить рано.
+      note.hidden = !fromBal || finalTotal <= 0;
+      if (fromBal) $('#gPayNote').textContent = 'Оплата с баланса.';
+      else if (gPayNoteText) $('#gPayNote').textContent = gPayNoteText;
       if (fromBal) note.textContent = !lastShort
         ? `После оплаты на балансе останется ${rub(balNow() - finalTotal)}.`
-        : topupLimits ? `На балансе ${rub(balNow())}, не хватает ${rub(lastShort)}.${lastShort > topupLimits.max ? ` За один раз можно пополнить до ${rub(topupLimits.max)}.` : ''}`
+        : topupLimits ? `На балансе ${rub(balNow())}, не хватает ${rub(lastShort)}.${lastShort > topupLimits.max ? ` За один раз можно пополнить до ${rub(topupLimits.max)}.` : lastShort < topupLimits.min ? ` Пополнить можно от ${rub(topupLimits.min)}.` : ''}`
         : `На балансе ${rub(balNow())}, не хватает ${rub(lastShort)}. Выберите другой способ оплаты.`;
       const buyBtn = $('#gBuy');
       buyBtn.disabled = busy || (fromBal && lastShort > 0 && !topupLimits);
@@ -1169,6 +1175,8 @@
     }
     let orders = [], profile = null, provs = {}, bal = null;
     const [ro, rp, rv, rb] = await Promise.allSettled([API.orders(), API.profile(), API.providers(), API.balance()]);
+    // Пока грузили, сеанс оказался завершён (401): страницу уже перерисовал обработчик выхода.
+    if (!user) return;
     if (ro.status === 'fulfilled') orders = ro.value.orders; else toast(ro.reason.message);
     if (rp.status === 'fulfilled') profile = rp.value;
     if (rv.status === 'fulfilled') provs = rv.value;
@@ -1513,7 +1521,18 @@
     if (view !== 'home' || h === '#/') window.scrollTo(0, 0);
     document.title = view === 'game' ? `${byId[m[1]].name}: ${byId[m[1]].cur} — купить в Vaigame` : view === 'account' ? 'Мои покупки — Vaigame' : view === 'reviews' ? 'Отзывы покупателей — Vaigame' : 'Vaigame — донат в игры';
   }
+  // Переход на другую страницу закрывает окно оплаты, баланса или «Оплачено!» (и его опрос заказов).
+  window.addEventListener('hashchange', () => { $('#payModal').hidden = true; });
   window.addEventListener('hashchange', route);
+  // Сеанс завершили (выход на другом устройстве, админ, истёк срок): показываем гостя и останавливаем опросы.
+  window.addEventListener('vaigame:signedout', () => {
+    if (!user) return;
+    user = null; clearTimeout(accPoll);
+    $('#payModal').hidden = true;
+    renderUser(); refreshOrdersDot();
+    toast('Сеанс завершён. Войдите снова.');
+    if (location.hash.startsWith('#/account')) route();
+  });
 
   try { user = (await API.me()).user; } catch (e) {}
   renderUser();

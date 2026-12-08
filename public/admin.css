@@ -283,3 +283,12 @@ body.adm{min-height:100vh}
 .gate-backup li{padding:10px;border-radius:12px;background:var(--chip);text-align:center;font:700 15px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.08em}
 .gate-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}
 .sec-row td{background:color-mix(in srgb,var(--lime) 5%,transparent)}
+
+/* Кнопки внутри серых блоков карточки пользователя — с фоном и рамкой, иначе сливаются с блоком */
+.u-box .adm-btn:not(.adm-btn-accent):not(.adm-btn-danger){background:var(--surface);border:1px solid var(--line)}
+.u-box .adm-btn:not(.adm-btn-accent):not(.adm-btn-danger):hover{background:var(--chip-hover)}
+@media (max-width:540px){
+  /* Телефон: закреплённый справа статус закрывал название товара; шапка с кнопками занимала треть экрана */
+  .ord-table th:last-child,.ord-table td:last-child{position:static;box-shadow:none}
+  .adm-top{position:static}
+}

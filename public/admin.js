@@ -101,15 +101,18 @@
   function gateVerify(resolve, st) {
     const f = codeForm('Войти', async code => { await API.admin.tfaVerify(code); resolve(true); });
     gateBody.innerHTML = `<h1>Вход в админку</h1>
-      <p>Введите шестизначный код из приложения.</p>
+      <p id="gateHint">Введите шестизначный код из приложения.</p>
       ${f.html}
       <button type="button" class="gate-alt" id="gateAlt">Ввести резервный код</button>
       <p class="mut">Доступ действует до ${st.hours || 12} часов в этом браузере и сети, после двух часов бездействия нужен новый код. Резервных кодов осталось: ${st.backupLeft}.</p>`;
     f.bind();
+    let backup = false;
     $('#gateAlt').onclick = () => {
+      backup = !backup;
       const i = $('#gateCode');
-      i.setAttribute('inputmode', 'text'); i.placeholder = 'XXXX-XXXX'; i.value = ''; i.focus();
-      $('#gateAlt').hidden = true;
+      i.setAttribute('inputmode', backup ? 'text' : 'numeric'); i.placeholder = backup ? 'XXXX-XXXX' : '000000'; i.value = ''; i.focus();
+      $('#gateHint').textContent = backup ? 'Введите резервный код вида XXXX-XXXX. Каждый код действует один раз.' : 'Введите шестизначный код из приложения.';
+      $('#gateAlt').textContent = backup ? 'Ввести код из приложения' : 'Ввести резервный код';
     };
   }
   async function gateSetup(resolve) {
@@ -784,7 +787,7 @@
       const { user: u } = await API.admin.userDetail(uid);
       const initial = (u.name || '?').trim()[0]?.toUpperCase() || '?';
       body.innerHTML = `
-        <button type="button" class="icon-btn x" data-close aria-label="Закрыть">✕</button>
+        <button type="button" class="icon-btn x" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
         <div class="u-head">
           <span class="ava">${esc(initial)}</span>
           <div>
@@ -895,7 +898,7 @@
         catch (e) { toast(e.message); openUserModal(u.id); }
       }));
     } catch (e) {
-      body.innerHTML = `<button type="button" class="icon-btn x" data-close>✕</button><p class="empty">${esc(e.message)}</p>`;
+      body.innerHTML = `<button type="button" class="icon-btn x" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button><p class="empty">${esc(e.message)}</p>`;
     }
   }
 

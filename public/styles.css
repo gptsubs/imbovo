@@ -717,3 +717,9 @@ footer{margin-top:72px;background:var(--panel);color:var(--panel-ink);border-rad
   .gr-row .cta{width:100%}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+@media (max-width:420px){
+  /* Узкий телефон: баланс без иконки кошелька — поиску остаётся место даже при «10 000 ₽» */
+  .bal{padding:0 12px}
+  .bal>svg.i{display:none}
+}

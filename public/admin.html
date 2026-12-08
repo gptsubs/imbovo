@@ -9,9 +9,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Unbounded:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=1796718924">
-<link rel="stylesheet" href="admin.css?v=1796718924">
-<script src="theme.js?v=1796718924"></script>
+<link rel="stylesheet" href="styles.css?v=1796719671">
+<link rel="stylesheet" href="admin.css?v=1796719671">
+<script src="theme.js?v=1796719671"></script>
 </head>
 <body class="adm">
 <header class="adm-top">
@@ -92,7 +92,7 @@
 <!-- ───────── Ручное добавление заказа ───────── -->
 <div class="modal" id="addOrderModal" hidden>
   <form class="dialog" id="addOrderForm" novalidate>
-    <button type="button" class="icon-btn x" data-close aria-label="Закрыть">✕</button>
+    <button type="button" class="icon-btn x" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
     <h2>Добавить заказ</h2>
     <p class="sub-t">Ручное создание заказа для клиента (оплата через переводы, поддержку и т.п.).</p>
     <label class="field"><span>Пользователь</span><select id="aoUser" class="adm-input" required></select></label>
@@ -116,7 +116,7 @@
 <!-- ───────── Ответ модератора на отзыв ───────── -->
 <div class="modal" id="reviewReplyModal" hidden>
   <form class="dialog" id="reviewReplyForm" novalidate>
-    <button type="button" class="icon-btn x" data-close aria-label="Закрыть">✕</button>
+    <button type="button" class="icon-btn x" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
     <h2>Ответ модератора Vaigame</h2>
     <p class="sub-t" id="rrMeta"></p>
     <blockquote class="rr-quote" id="rrQuote"></blockquote>
@@ -140,7 +140,7 @@
 <!-- ───────── Ручная игра или сервис ───────── -->
 <div class="modal" id="gameModal" hidden>
   <form class="dialog adm-dialog-lg" id="gameForm" novalidate>
-    <button type="button" class="icon-btn x" data-close aria-label="Закрыть">✕</button>
+    <button type="button" class="icon-btn x" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
     <h2 id="gmTitle">Новая игра или сервис</h2>
     <p class="sub-t" id="gmSub">Товары этой игры выдаёте вы: после оплаты заказ появится во вкладке «Заказы» и будет ждать выдачи.</p>
     <div class="gm-icon">
@@ -180,8 +180,8 @@
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-<script src="api.js?v=1796718924"></script>
+<script src="api.js?v=1796719671"></script>
 <script src="vendor/qrcode-1.4.4.js?v=1"></script>
-<script src="admin.js?v=1796718924"></script>
+<script src="admin.js?v=1796719671"></script>
 </body>
 </html>

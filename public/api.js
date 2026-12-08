@@ -29,6 +29,7 @@ window.API = (function () {
       });
     } catch (e) { throw Object.assign(new Error('Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.'), { code: 'NETWORK', status: 0 }); }
     const data = await r.json().catch(() => ({}));
+    if (r.status === 401 && !path.startsWith('auth/')) window.dispatchEvent(new Event('vaigame:signedout'));
     // code — машинная причина отказа (например, ADMIN_2FA: нужен код из приложения для входа в админку).
     if (!r.ok) throw Object.assign(new Error(data.error || 'Что-то пошло не так. Попробуйте ещё раз.'), { code: data.code || null, status: r.status });
     return data;

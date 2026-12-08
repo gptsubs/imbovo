@@ -2747,7 +2747,7 @@ const routes = {
     requireUser(user);
     let o = db.prepare('SELECT * FROM orders WHERE id = ? AND user_id = ?').get(params.id, user.id);
     if (!o) throw httpError(404, 'Заказ не найден.');
-    if (o.status !== 'pending') throw httpError(400, 'Заказ уже оплачен.');
+    if (o.status !== 'pending') throw httpError(400, ['canceled', 'refunded'].includes(o.status) ? 'Заказ отменён — оплатить его нельзя.' : 'Заказ уже оплачен.');
     // Заказ с оплатой с баланса, который не успел стать оплаченным (сбой сервера), — платёжку не создаём.
     if (o.pay_method === 'BALANCE') {
       inTx(() => { if (!db.prepare(`SELECT 1 FROM balance_tx WHERE kind = 'order' AND ref = ?`).get(o.id)) balanceMove(user.id, -o.amount, 'order', o.id); });
