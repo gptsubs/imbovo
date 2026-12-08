@@ -36,3 +36,9 @@ for f in public/assets/banners/*.webp; do
   n=$((n+1))
 done
 echo "готово: $n карточек в $OUT"
+# Версия карточек в po.js (только при сборке в public/): новый ?v= — браузеры сразу берут новые картинки.
+if [ "$OUT" = public/assets/cards ]; then
+  V=$(cat "$OUT"/*.webp | sha256sum | cut -c1-8)
+  sed -i "s/const CARDS_V = '[^']*'/const CARDS_V = '$V'/" public/po.js
+  echo "версия карточек в po.js: $V"
+fi
