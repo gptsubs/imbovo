@@ -434,9 +434,9 @@
         <label class="po-fld"><span>Сумма — от ${money(min, r.sign)} до ${money(max, r.sign)}</span><span class="po-inw"><input class="po-in po-in-amt" id="poAmt" inputmode="numeric" autocomplete="off" placeholder="0" value="${st.amount ? fmt(st.amount) : ''}"><i>${esc(r.sign)}</i></span></label>`;
     } else {
       const d = D[g.id];
-      if (!d.byId[st.pack[g.id]]) st.pack[g.id] = d.items[0].id;
+      if (!d.byId[st.pack[g.id]]) st.pack[g.id] = d.items[0].id; // выбран самый покупаемый, а список — от дешёвого к дорогому
       form = `${acc}
-        <label class="po-fld"><span>Что купить</span><select class="po-in" id="poPack">${d.items.map(p => `<option value="${esc(p.id)}"${p.id === st.pack[g.id] ? ' selected' : ''}>${esc(p.title)} — ${rub(p.price)}</option>`).join('')}</select></label>
+        <label class="po-fld"><span>Что купить</span><select class="po-in" id="poPack">${[...d.items].sort((a, b) => a.price - b.price).map(p => `<option value="${esc(p.id)}"${p.id === st.pack[g.id] ? ' selected' : ''}>${esc(p.title)} — ${rub(p.price)}</option>`).join('')}</select></label>
         <p class="po-note">${svg('bolt')}${esc(deliv(g))}</p>`;
     }
     box.innerHTML = `
