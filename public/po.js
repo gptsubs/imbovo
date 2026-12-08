@@ -162,6 +162,7 @@
     }
     return ['main', g.cur];
   }
+  const TIER_GAMES = ['xbox-game-pass', 'discord-nitro']; // группы — тарифы одной подписки
   // Название подраздела пропусков — по тому, что в нём лежит.
   const SUBLIKE = /подписк|абонемент|премиум|благословени|газет|\bprime\b|\bvip\b/i;
   const passName = list => {
@@ -240,8 +241,11 @@
       const bySub = {};
       items.forEach(p => (bySub[p.sub] = bySub[p.sub] || []).push(p));
       if (bySub.pass) { const n = passName(bySub.pass); bySub.pass.forEach(p => (p.subName = n)); }
+      // Порядок групп (вкладки и группы в списке): пропуски и подписки — после валюты; тарифы подписок — от дешёвого
+      // (Essential → Premium → Ultimate); остальное (регионы, виды валюты) — самая покупаемая группа первой.
+      const minPrice = id => Math.min(...bySub[id].map(p => p.price || 0));
       const subs = Object.keys(bySub).map(id => ({ id, name: bySub[id][0].subName, count: bySub[id].length, w: bySub[id].reduce((a, p) => a + p.w, 0) }))
-        .sort((a, b) => b.w - a.w);
+        .sort((a, b) => (a.id === 'pass') - (b.id === 'pass') || (TIER_GAMES.includes(g.id) ? minPrice(a.id) - minPrice(b.id) : b.w - a.w));
       D[g.id] = { g, group: groupOf(g), items, byId: Object.fromEntries(items.map(p => [p.id, p])), subs };
       // Steam в «Популярном» — одна карточка без суммы: «Пополнение Steam» и регионы.
       if (!g.partner) all.push(...(g.custom ? items.slice(0, 1) : items));
@@ -256,6 +260,11 @@
     for (const p of src) { if (out.length >= n) break; if (!out.includes(p)) out.push(p); }
     return out.sort((a, b) => b.w - a.w);
   };
+
+  // Товары игры группами (как вкладки: популярная группа первой), внутри группы — от дешёвого к дорогому.
+  // Так и на странице игры, и в «Что купить» быстрого пополнения. Выбран по умолчанию всё равно самый покупаемый (d.items[0]).
+  const lotGroups = d => d.subs.map(s => ({ id: s.id, name: s.name,
+    items: d.items.filter(p => p.sub === s.id).sort((a, b) => (a.price || 0) - (b.price || 0)) }));
 
   /* ───────── Карточка товара: баннер игры, номинал и подпись ───────── */
   const art = p => {
@@ -274,13 +283,20 @@
   PO.lots = (g, sel) => {
     const d = D[g.id]; if (!d || !d.items.length) return '<div class="packs"></div>';
     if (!d.byId[sel]) sel = d.items[0].id;
-    const lim = limit(), si = d.items.findIndex(p => p.id === sel);
-    const cut = d.items.length > lim + 2 && si < lim ? lim : 0; // прячем, только если под кнопкой хотя бы 3 товара
+    const groups = lotGroups(d), shown = groups.flatMap(x => x.items);
+    const lim = limit(), si = shown.findIndex(p => p.id === sel);
+    const cut = shown.length > lim + 2 && si < lim ? lim : 0; // прячем, только если под кнопкой хотя бы 3 товара
+    let n = 0;
+    const cards = groups.map(x => {
+      // Заголовок группы — только в «Все товары» и если групп больше одной; спрятан, если все её товары под «Показать ещё».
+      const head = groups.length > 1 ? `<div class="po-gh" data-po-gh="${esc(x.id)}"${cut && n >= cut ? ' hidden' : ''}>${esc(x.name)}</div>` : '';
+      return head + x.items.map(p => `<button type="button" class="po-card${p.id === sel ? ' on' : ''}" data-id="${esc(p.id)}" data-sub="${esc(p.sub)}"${cut && n++ >= cut ? ' data-po-rest hidden' : ''}>${art(p)}<span class="po-ci"><b>${esc(p.title)}</b></span><span class="po-pr">${rub(p.price)}</span></button>`).join('');
+    }).join('');
     return `<div class="po-lots">
       ${d.subs.length > 1 ? `<div class="po-tabs">${[{ id: '', name: 'Все товары', count: d.items.length }, ...d.subs].map((s, i) =>
         `<button type="button" class="chip${i ? '' : ' on'}" data-po-tab="${esc(s.id)}">${esc(s.name)} <span>${s.count}</span></button>`).join('')}</div>` : ''}
-      <div class="packs po-cards">${d.items.map((p, i) => `<button type="button" class="po-card${p.id === sel ? ' on' : ''}" data-id="${esc(p.id)}" data-sub="${esc(p.sub)}"${cut && i >= cut ? ' data-po-rest hidden' : ''}>${art(p)}<span class="po-ci"><b>${esc(p.title)}</b></span><span class="po-pr">${rub(p.price)}</span></button>`).join('')}</div>
-      ${cut ? `<button type="button" class="po-more" data-po-more>Показать ещё ${d.items.length - cut}</button>` : ''}
+      <div class="packs po-cards">${cards}</div>
+      ${cut ? `<button type="button" class="po-more" data-po-more>Показать ещё ${shown.length - cut}</button>` : ''}
     </div>`;
   };
   function applyTab(box, tab, open) {
@@ -288,6 +304,9 @@
     open = !!box.dataset.open;
     $$('.po-card', box).forEach(c => {
       c.hidden = tab ? c.dataset.sub !== tab : !open && c.hasAttribute('data-po-rest') && !c.classList.contains('on');
+    });
+    $$('[data-po-gh]', box).forEach(h => {
+      h.hidden = !!tab || !$$('.po-card', box).some(c => c.dataset.sub === h.dataset.poGh && !c.hidden);
     });
     $$('[data-po-tab]', box).forEach(b => b.classList.toggle('on', b.dataset.poTab === tab));
     const more = box.querySelector('[data-po-more]');
@@ -416,13 +435,13 @@
   const quickGames = () => QUICK.map(id => D[id]).filter(d => d && (d.g.custom || d.items.length)).map(d => d.g);
   const quickRegion = g => { const rs = PO.steamRegions(g); return rs.find(x => x.cur === st.reg) || rs[0]; };
   const quickPrice = g => rub(g.custom ? steamPrice(g, st.amount || 0, quickRegion(g)) : D[g.id].byId[st.pack[g.id]].price);
-  // «Что купить»: группами (как вкладки на странице игры, популярная группа первой), внутри группы — от дешёвого к дорогому.
+  // «Что купить» — в том же порядке, что на странице игры (lotGroups).
   const packOptions = (d, sel) => {
     const opt = p => `<option value="${esc(p.id)}"${p.id === sel ? ' selected' : ''}>${esc(p.title)} — ${rub(p.price)}</option>`;
-    const bySub = sub => d.items.filter(p => p.sub === sub).sort((a, b) => a.price - b.price);
-    return d.subs.length > 1
-      ? d.subs.map(s => `<optgroup label="${esc(s.name)}">${bySub(s.id).map(opt).join('')}</optgroup>`).join('')
-      : bySub(d.subs[0].id).map(opt).join('');
+    const groups = lotGroups(d);
+    return groups.length > 1
+      ? groups.map(x => `<optgroup label="${esc(x.name)}">${x.items.map(opt).join('')}</optgroup>`).join('')
+      : groups[0].items.map(opt).join('');
   };
   function renderQuick() {
     const box = $('#poQuick'); if (!box) return;

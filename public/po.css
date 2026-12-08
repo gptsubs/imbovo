@@ -95,6 +95,8 @@ select.po-in option{background:#1a1a1d;color:#fff}
 /* ───────── Страница игры: вкладки и выбор товара ───────── */
 .po-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
 .po-lots .po-cards{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+.po-gh{grid-column:1/-1;font:700 15px var(--body);color:var(--ink-2);margin-top:12px}
+.po-gh:first-child{margin-top:0}
 .po-card .po-ci b{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .po-ok{position:absolute;left:10px;top:10px;z-index:3;width:24px;height:24px;border-radius:50%;background:var(--lime);color:#fff;display:none;place-items:center;box-shadow:0 2px 8px rgba(0,0,0,.35)}
 .po-ok svg.i{width:15px;height:15px;stroke-width:2.6}
