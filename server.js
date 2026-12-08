@@ -139,7 +139,7 @@ function currentUser(req, res) {
   const now = Date.now();
   const s = db.prepare(`SELECT s.token_hash, s.id sess_id, s.expires_at, s.created_at s_created, s.seen_at s_seen, s.ip s_ip, s.ua s_ua,
       s.adm_until, s.adm_seen, s.adm_net, s.adm_ua,
-      u.id, u.email, u.name, u.is_admin, u.is_banned, u.avatar, u.balance, u.totp_on_at
+      u.id, u.email, u.name, u.is_admin, u.is_banned, u.avatar, u.balance
     FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?`).get(sha(token), now);
   if (!s || s.is_banned) return null;
   // Старая cookie «sid» (до __Host-) — переносим под новое имя.
@@ -158,7 +158,7 @@ function currentUser(req, res) {
   }
   // Служебные данные сеанса — неперечисляемое свойство: в ответы API (JSON) не попадает.
   return Object.defineProperty(publicUser(s), 'sess', {
-    value: { hash: s.token_hash, id: s.sess_id, createdAt: s.s_created || 0, loginIp: s.s_ip, loginUa: s.s_ua, ip, ua, adm, totp: !!s.totp_on_at },
+    value: { hash: s.token_hash, id: s.sess_id, createdAt: s.s_created || 0, loginIp: s.s_ip, loginUa: s.s_ua, ip, ua, adm },
   });
 }
 const publicUser = u => ({
@@ -534,6 +534,10 @@ const recordWarningFor = gameId => {
 const setStatus = (id, status, paymentId) => db.prepare(
   `UPDATE orders SET status = ?, payment_id = COALESCE(?, payment_id), updated_at = datetime('now') WHERE id = ?`
 ).run(status, paymentId ?? null, id);
+// Сменить статус, только если заказ всё ещё в одном из ожидаемых: отмена админом не перезапишется выдачей.
+const moveStatus = (id, from, to) => db.prepare(
+  `UPDATE orders SET status = ?, updated_at = datetime('now') WHERE id = ? AND status IN (${from.map(() => '?').join(', ')})`
+).run(to, id, ...from).changes > 0;
 
 // После оплаты: в тестовом режиме имитируем выдачу; в боевом (manual) — оставляем на ручную выдачу и шлём алерт админу в ТГ.
 function onOrderPaid(orderId, paymentId) {
@@ -548,8 +552,8 @@ function onOrderPaid(orderId, paymentId) {
     notifyCustomerOrderStatus(o, 'paid').catch(e => console.error('tg customer notify:', e.message));
   }
   if (FULFILLMENT_MODE === 'auto_demo') {
-    setStatus(orderId, 'processing');
-    setTimeout(() => setStatus(orderId, 'done'), 4000);
+    moveStatus(orderId, ['paid'], 'processing');
+    setTimeout(() => moveStatus(orderId, ['processing'], 'done'), 4000);
   } else {
     // Боевой режим: если товар привязан к поставщику и автозакуп включён — закупаем сразу.
     supplierFulfill(orderId).catch(e => console.error('supplier fulfill:', orderId, e.message));
@@ -872,9 +876,11 @@ async function supplierCreate(orderId) {
     // Статус не пишем здесь — переход из 'creating' целиком обрабатывает applySupplierOrder (в т.ч. сразу «completed»).
     db.prepare(`UPDATE orders SET sup_order_id = ?, sup_cost_usd = COALESCE(?, sup_cost_usd), sup_error = NULL, sup_updated_at = datetime('now') WHERE id = ?`)
       .run(r.order.id, r.order.total_usd ?? null, o.id);
-    if (o.status === 'paid') {
-      setStatus(o.id, 'processing');
-      notifyCustomerOrderStatus(o, 'processing').catch(() => {});
+    // Пока ждали поставщика, админ мог отменить заказ: статус меняем, только если он всё ещё «Оплачен».
+    if (moveStatus(o.id, ['paid'], 'processing')) notifyCustomerOrderStatus(o, 'processing').catch(() => {});
+    const now = db.prepare('SELECT status FROM orders WHERE id = ?').get(o.id)?.status;
+    if (!['paid', 'processing'].includes(now)) {
+      alertAdmin(`Заказ ${o.id} (${o.title}) перевели в «${ORDER_STATUS_RU[now] || now}», пока поставщик создавал закупку ${r.order.id}. Если товар придёт, он останется у заказа для вас — покупателю код не откроется. При необходимости отмените закупку в кабинете поставщика.`);
     }
     await applySupplierOrder(o.id, r.order);
     return { ok: true, supplierOrderId: r.order.id };
@@ -914,11 +920,10 @@ async function applySupplierOrder(orderId, so) {
       alertAdmin(`Поставщик завершил заказ ${o.id} (${o.title}), но не прислал код. Посмотрите заказ ${so.id} в кабинете поставщика и выдайте код вручную.`);
       return;
     }
-    setStatus(o.id, 'done');
-    notifyCustomerOrderStatus(db.prepare('SELECT * FROM orders WHERE id = ?').get(o.id), 'done').catch(() => {});
+    if (moveStatus(o.id, ['paid', 'processing'], 'done')) notifyCustomerOrderStatus(db.prepare('SELECT * FROM orders WHERE id = ?').get(o.id), 'done').catch(() => {});
   } else if (['failed', 'cancelled', 'refunded'].includes(so.status)) {
     db.prepare('UPDATE orders SET sup_error = ? WHERE id = ?').run(String(so.error || `статус у поставщика: ${so.status}`).slice(0, 500), o.id);
-    if (o.status === 'processing') setStatus(o.id, 'paid');
+    moveStatus(o.id, ['processing'], 'paid');
     alertAdmin(`Автозакуп ${o.id} (${o.title}) не прошёл у поставщика: ${so.error || so.status}. Деньги поставщик вернёт на баланс. Выдайте вручную, повторите закупку или верните деньги покупателю.`);
   }
 }
@@ -1678,11 +1683,11 @@ const routes = {
     if (!user.isAdmin) throw httpError(403, 'Нет доступа.');
     const u = db.prepare('SELECT totp_secret, totp_on_at FROM users WHERE id = ?').get(user.id);
     if (u.totp_on_at) throw httpError(400, 'Приложение уже подключено.');
-    if (!u.totp_secret) throw httpError(400, 'Сначала получите ключ.');
+    if (!u.totp_secret) throw httpError(400, 'Ключ не найден. Откройте настройку заново.');
     if (!isFresh(user)) throw httpError(403, 'Войдите на сайт заново: подключить приложение можно в течение часа после входа.', 'REAUTH');
     failGuard(...tfaKeys(user, req));
     const step = checkTotp(u.totp_secret, body.code, 0);
-    if (!step) { tfaFail(user, req); throw httpError(400, 'Код не подходит. Проверьте время на телефоне и введите новый код.'); }
+    if (!step) { tfaFail(user, req); throw httpError(400, 'Неверный или просроченный код. Введите новый; если не подходит снова — проверьте время на телефоне.'); }
     tfaOk(user, req);
     const codes = newBackupCodes();
     db.prepare(`UPDATE users SET totp_on_at = datetime('now'), totp_step = ?, totp_backup = ? WHERE id = ?`).run(step, JSON.stringify(codes.map(backupHash)), user.id);
@@ -1706,7 +1711,7 @@ const routes = {
         const locked = tfaFail(user, req);
         secLog(user.id, '2fa.fail', req, locked ? 'вход в админку из этой сети закрыт на 15 минут' : null);
         if (locked) notifyAdmins(`Подбирают код входа в админку: ${user.name}, IP ${clientIp(req)}, ${deviceOf(uaOf(req))}. Вход из этой сети закрыт на 15 минут. Если это не вы — завершите все сеансы и смените пароль.`);
-        throw httpError(400, 'Код не подходит.');
+        throw httpError(400, 'Код неверный или уже использован.');
       }
       db.prepare('UPDATE users SET totp_backup = ? WHERE id = ?').run(JSON.stringify(left.filter(x => x !== h)), user.id);
       via = `резервный код, осталось ${left.length - 1}`;
@@ -1724,7 +1729,7 @@ const routes = {
     const u = db.prepare('SELECT totp_secret, totp_step FROM users WHERE id = ?').get(user.id);
     failGuard(...tfaKeys(user, req));
     const step = checkTotp(u.totp_secret, body.code, u.totp_step);
-    if (!step) { tfaFail(user, req); throw httpError(400, 'Код не подходит.'); }
+    if (!step) { tfaFail(user, req); throw httpError(400, 'Неверный или просроченный код. Введите новый.'); }
     const codes = newBackupCodes();
     db.prepare('UPDATE users SET totp_step = ?, totp_backup = ? WHERE id = ?').run(step, JSON.stringify(codes.map(backupHash)), user.id);
     secLog(user.id, '2fa.backup', req);
@@ -1815,6 +1820,11 @@ const routes = {
     if (!ORDER_STATUSES.includes(body.status)) throw httpError(400, 'Неизвестный статус.');
     const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(params.id);
     if (!o) throw httpError(404, 'Заказ не найден.');
+    if (['canceled', 'refunded'].includes(body.status) && o.status !== body.status && body.force !== true) {
+      const why = SUP_ACTIVE.includes(o.sup_status) ? `Закупка у поставщика ещё идёт (${o.sup_status}): товар может прийти уже после отмены, а деньги поставщику не вернутся сами.`
+        : o.code_revealed_at ? 'Покупатель уже открыл код.' : '';
+      if (why) throw httpError(409, why + (o.pay_method === 'BALANCE' ? ' Деньги вернутся на баланс покупателя.' : ''), 'CONFIRM');
+    }
     const refunded = changeOrderStatus(o, body.status);
     if (o.status !== body.status) {
       logAdmin(user, 'order.status', params.id, `${o.status} → ${body.status}${refunded ? ` · ${refunded} ₽ вернулись на баланс` : ''}`);
@@ -1944,7 +1954,10 @@ const routes = {
     if (!delta || Math.abs(delta) > 1_000_000) throw httpError(400, 'Укажите сумму в рублях: 500 — начислить, −500 — списать.');
     const note = String(body.note || '').trim().slice(0, 200);
     if (note.length < 3) throw httpError(400, 'Напишите причину — её увидит покупатель в истории баланса.');
-    const balance = inTx(() => balanceMove(uid, delta, 'admin', null, note, user.id));
+    const key = /^[\w-]{8,40}$/.test(String(body.reqKey || '')) ? 'adm-' + body.reqKey : null;
+    const balance = inTx(() => key && db.prepare(`SELECT 1 FROM balance_tx WHERE kind = 'admin' AND ref = ? AND user_id = ?`).get(key, uid)
+      ? null : balanceMove(uid, delta, 'admin', key, note, user.id));
+    if (balance === null) return { balance: balanceOf(uid), repeated: true };
     logAdmin(user, 'user.balance', `#${uid} (${u.name})`, `${delta > 0 ? '+' : ''}${delta} ₽ → ${balance} ₽ · ${note}`);
     if (delta > 0) notifyAdmins(`${user.name} начислил ${delta.toLocaleString('ru-RU')} ₽ на баланс #${uid} (${u.name}): ${note}`);
     return { balance };
@@ -2638,8 +2651,7 @@ const routes = {
     if (['canceled', 'refunded'].includes(o.status)) throw httpError(400, 'Заказ отменён, код недоступен.');
     if (!o.code_revealed_at) {
       if (recordWarningFor(o.game_id) && body.confirm !== true) throw httpError(400, 'Подтвердите, что включили запись экрана.');
-      const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || '';
-      const ua = String(req.headers['user-agent'] || '').slice(0, 300);
+      const ip = clientIp(req), ua = uaOf(req);
       db.prepare(`UPDATE orders SET code_revealed_at = datetime('now'), code_reveal_ip = ?, code_reveal_ua = ?, updated_at = datetime('now') WHERE id = ? AND code_revealed_at IS NULL`).run(ip, ua, o.id);
     }
     return { order: publicOrder(db.prepare('SELECT * FROM orders WHERE id = ?').get(o.id)) };
@@ -2718,7 +2730,7 @@ const routes = {
     amount += payFee;
     if (fromBalance) {
       const bal = balanceOf(user.id);
-      if (bal < amount) throw httpError(400, `На балансе ${bal.toLocaleString('ru-RU')} ₽, а заказ стоит ${amount.toLocaleString('ru-RU')} ₽. Пополните баланс на ${(amount - bal).toLocaleString('ru-RU')} ₽ или выберите другой способ оплаты.`);
+      if (bal < amount) throw httpError(400, `Для оплаты с баланса не хватает ${(amount - bal).toLocaleString('ru-RU')} ₽. Пополните баланс или выберите другой способ оплаты.`);
     }
     const id = 'VG-' + crypto.randomBytes(4).toString('hex').toUpperCase();
     inTx(() => {
@@ -3048,6 +3060,8 @@ if (process.argv[2] === 'set-tg-webhook') {
     .catch(e => { console.error(e.message); process.exit(1); });
 } else {
   server.listen(PORT, process.env.HOST || undefined, () => console.log(`Vaigame: ${PUBLIC_URL} (порт ${PORT}, оплата: ${PAYMENT_MODE}, выдача: ${FULFILLMENT_MODE}, автозакуп: ${BULKEPIN_KEY ? 'Bulk Epin' : 'нет ключа'})`));
+  // Заказ с баланса, по которому деньги уже списаны, а статус не успел стать «Оплачен» (сервер упал между двумя шагами), — доводим.
+  for (const { id } of db.prepare(`SELECT id FROM orders o WHERE status = 'pending' AND pay_method = 'BALANCE' AND EXISTS (SELECT 1 FROM balance_tx t WHERE t.kind = 'order' AND t.ref = o.id)`).all()) onOrderPaid(id, 'balance');
   // Страховка от потерянных вебхуков: покупатель оплатил и закрыл вкладку, а уведомление не дошло.
   // Раз в 2 минуты сверяем с платёжкой неоплаченные заказы, по которым за последние 3 часа выставлялся счёт.
   refreshPayMethods();

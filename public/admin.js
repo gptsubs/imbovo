@@ -33,6 +33,17 @@
   // Операции по балансу покупателя
   const TXL = { topup: 'Пополнение', order: 'Оплата заказа', refund: 'Возврат за заказ', admin: 'Изменение админом' };
   // Смена статуса: при отмене заказа, оплаченного с баланса, сервер возвращает деньги на баланс.
+  // Отмена, пока идёт закупка у поставщика или после того, как покупатель открыл код, — только после подтверждения.
+  const setOrderStatus = async (id, st) => {
+    try { return await API.admin.setStatus(id, st); }
+    catch (e) {
+      if (e.code !== 'CONFIRM') throw e;
+      if (!confirm(`${id}: ${e.message}\n\nВсё равно сменить статус на «${STATUS[st]}»?`)) throw new Error('Статус не изменён');
+      return API.admin.setStatus(id, st, true);
+    }
+  };
+  // Ключ операции с балансом: повтор после обрыва связи с той же суммой и причиной не начислит второй раз.
+  let balPending = null;
   const statusToast = (id, st, r) => toast(`${id}: ${STATUS[st]}${r && r.refunded ? ` · ${rub(r.refunded)} вернули на баланс` : ''}`);
   const gIcon = g => g?.iconUrl || (g?.icon ? 'assets/games/' + g.icon : 'assets/icon.svg');
   const pct = n => String(Math.round(Number(n) * 100) / 100).replace('.', ',') + '%';
@@ -90,10 +101,10 @@
   function gateVerify(resolve, st) {
     const f = codeForm('Войти', async code => { await API.admin.tfaVerify(code); resolve(true); });
     gateBody.innerHTML = `<h1>Вход в админку</h1>
-      <p>Введите 6 цифр из приложения-аутентификатора на телефоне.</p>
+      <p>Введите шестизначный код из приложения.</p>
       ${f.html}
-      <button type="button" class="gate-alt" id="gateAlt">Телефона нет под рукой — ввести резервный код</button>
-      <p class="mut">Вход действует ${st.hours || 12} часов в этом браузере и этой сети. Резервных кодов осталось: ${st.backupLeft}.</p>`;
+      <button type="button" class="gate-alt" id="gateAlt">Ввести резервный код</button>
+      <p class="mut">Доступ действует до ${st.hours || 12} часов в этом браузере и сети, после двух часов бездействия нужен новый код. Резервных кодов осталось: ${st.backupLeft}.</p>`;
     f.bind();
     $('#gateAlt').onclick = () => {
       const i = $('#gateCode');
@@ -112,7 +123,7 @@
       gateBackup(resolve, r.backupCodes);
     });
     gateBody.innerHTML = `<h1>Защита админки</h1>
-      <p>Теперь в админку входят с кодом из приложения на телефоне. Без телефона не помогут ни украденный пароль, ни cookie.</p>
+      <p>Подключите приложение: в админку будут входить по коду из него.</p>
       <ol>
         <li>Установите приложение-аутентификатор: Google Authenticator, Яндекс Ключ, Microsoft Authenticator или 1Password.</li>
         <li>Отсканируйте QR-код. С телефона — <a href="${esc(k.uri)}">откройте ссылку</a> или введите ключ вручную.</li>
@@ -126,15 +137,15 @@
   }
   function gateBackup(resolve, codes) {
     gateBody.innerHTML = `<h1>Приложение подключено</h1>
-      <p>Сохраните резервные коды: по ним можно войти, если телефона нет под рукой. Каждый код действует один раз. Больше мы их не покажем.</p>
+      <p>Сохраните резервные коды для входа без приложения. Каждый код действует один раз. После закрытия окна коды больше не показываются.</p>
       <ul class="gate-backup">${codes.map(c => `<li>${esc(c)}</li>`).join('')}</ul>
-      <div class="gate-row"><button type="button" class="adm-btn" id="gateCopyCodes">Скопировать коды</button><button type="button" class="adm-btn adm-btn-accent" id="gateDone">Коды сохранил — в админку</button></div>`;
+      <div class="gate-row"><button type="button" class="adm-btn" id="gateCopyCodes">Скопировать коды</button><button type="button" class="adm-btn adm-btn-accent" id="gateDone">Коды сохранены — открыть админку</button></div>`;
     $('#gateCopyCodes').onclick = () => navigator.clipboard?.writeText(codes.join('\n')).then(() => toast('Коды скопированы'), () => toast('Не удалось скопировать'));
     $('#gateDone').onclick = () => resolve(true);
   }
   function gateReauth(resolve, st) {
     gateBody.innerHTML = `<h1>Войдите заново</h1>
-      <p>${st && st.why ? esc(st.why) : 'Чтобы подключить защиту админки, нужен свежий вход: выйдите и войдите снова. Потом сразу откроется админка, и на подключение будет час.'}</p>
+      <p>${st && st.why ? esc(st.why) : 'Подключить приложение можно в течение часа после входа на сайт. Войдите заново — админка откроется сама.'}</p>
       <div class="gate-row"><button type="button" class="adm-btn adm-btn-accent" id="gateRelogin">Выйти и войти заново</button><a class="adm-btn" href="./">На сайт</a></div>`;
     $('#gateRelogin').onclick = async () => { await API.logout().catch(() => {}); location.href = './#/login-admin'; };
   }
@@ -257,7 +268,7 @@
           <td><select class="stsel s-${esc(o.status)}" data-id="${esc(o.id)}">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}"${k === o.status ? ' selected' : ''}>${v}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table>`
         : '<p class="empty">Заказов не найдено.</p>'}</div>`;
       box.querySelectorAll('.stsel').forEach(sel => (sel.onchange = async () => {
-        try { const r = await API.admin.setStatus(sel.dataset.id, sel.value); sel.className = 'stsel s-' + sel.value; statusToast(sel.dataset.id, sel.value, r); stats(); }
+        try { const r = await setOrderStatus(sel.dataset.id, sel.value); sel.className = 'stsel s-' + sel.value; statusToast(sel.dataset.id, sel.value, r); stats(); }
         catch (e) { toast(e.message); renderTab(); }
       }));
       box.querySelectorAll('[data-uid]').forEach(b => (b.onclick = () => openUserModal(b.dataset.uid)));
@@ -849,17 +860,23 @@
         try { const r = await API.admin.endUserSessions(u.id); toast(`Завершено сеансов: ${r.ended}`); openUserModal(u.id); }
         catch (e) { toast(e.message); }
       };
-      $('#uBalGo').onclick = async () => {
+      $('#uBalGo').onclick = async e => {
+        const btn = e.currentTarget;
+        if (btn.disabled) return;
         const raw = $('#uBalAmt').value.trim(), note = $('#uBalNote').value.trim();
         const n = Math.round(Number(raw.replace(/[\s\u00a0]/g, '').replace(/[−–—]/g, '-').replace(',', '.')));
         if (!n) return toast('Укажите сумму: например 500 или −200');
         if (note.length < 3) return toast('Напишите причину — её увидит покупатель');
         if (!confirm(`${n > 0 ? 'Начислить' : 'Списать'} ${rub(Math.abs(n))} ${n > 0 ? 'на баланс' : 'с баланса'} ${u.name}?`)) return;
+        const sig = `${u.id}|${n}|${note}`;
+        if (!balPending || balPending.sig !== sig) balPending = { sig, key: Date.now().toString(36) + Math.random().toString(36).slice(2, 10) };
+        btn.disabled = true;
         try {
-          const r = await API.admin.userBalance(u.id, { amount: n, note });
-          toast(`Баланс ${u.name}: ${rub(r.balance)}`);
+          const r = await API.admin.userBalance(u.id, { amount: n, note, reqKey: balPending.key });
+          balPending = null;
+          toast(r.repeated ? `Это начисление уже прошло. Баланс ${u.name}: ${rub(r.balance)}` : `Баланс ${u.name}: ${rub(r.balance)}`);
           openUserModal(u.id); stats(); renderTab();
-        } catch (e) { toast(e.message); }
+        } catch (e) { toast(e.message); btn.disabled = false; }
       };
       if ($('#uToggleAdm')) $('#uToggleAdm').onclick = async () => {
         if (!confirm(`${u.isAdmin ? 'Снять права админа с' : 'Сделать админом'} ${u.name}?`)) return;
@@ -874,7 +891,7 @@
         } catch (e) { toast(e.message); }
       };
       body.querySelectorAll('[data-ust]').forEach(sel => (sel.onchange = async () => {
-        try { const r = await API.admin.setStatus(sel.dataset.ust, sel.value); sel.className = 'stsel s-' + sel.value; statusToast(sel.dataset.ust, sel.value, r); stats(); renderTab(); if (r && r.refunded) openUserModal(u.id); }
+        try { const r = await setOrderStatus(sel.dataset.ust, sel.value); sel.className = 'stsel s-' + sel.value; statusToast(sel.dataset.ust, sel.value, r); stats(); renderTab(); if (r && r.refunded) openUserModal(u.id); }
         catch (e) { toast(e.message); openUserModal(u.id); }
       }));
     } catch (e) {

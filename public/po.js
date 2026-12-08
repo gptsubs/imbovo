@@ -27,6 +27,7 @@
     'valorant', 'minecraft', 'wuthering-waves', 'arena-breakout-infinite', 'apex-legends', 'discord-nitro', 'arknights-endfield',
     'league-of-legends', 'marvel-rivals', 'ea-fc', 'super-sus', 'where-winds-meet', 'pubg-new-state', 'state-of-survival',
     'honor-of-kings', 'google-play'];
+  PO.GAME_ORDER = GAME_ORDER;
 
   /* Порядок товаров внутри игры: метки «Популярный»/«Best seller» у Midasbuy и Codashop, товар по умолчанию у Kupikod,
      первые позиции у LootBar и Playerok. Пропуски и подписки обычно продаются чаще всего. Остальные — после, как в каталоге. */
@@ -72,7 +73,7 @@
   const kindOf = g => KIND[g.id] || (/email/i.test((g.field && g.field.label) || '') ? 'code' : 'id');
   const DELIV = {
     login: { how: 'По логину Steam', eta: '1–5 мин', auto: true },
-    code: { how: 'Код в «Мои покупки»', eta: 'сразу', auto: true },
+    code: { how: 'Код в разделе «Мои покупки»', eta: 'сразу', auto: true },
     id: { how: 'По ID игрока', eta: '~2 мин', auto: true },
     tg: { how: 'На ваш @username', eta: '~5 мин', auto: true },
     manual: { how: 'Оператор вручную', eta: 'до 30 мин', auto: false },
@@ -308,7 +309,7 @@
     const text = g.desc || `${by}. Сумму выбираете сами — от ${money(min, base.sign)} до ${money(max, base.sign)}${other.length ? `, а также в ${listOr(other)}` : ''}.`;
     return `<section class="po-tu-ban" style="--c:${color(g)}">
       <div class="po-tu-txt">
-        <span class="po-tu-eye">Пополнение на любую сумму</span>
+        <span class="po-tu-eye">Пополнение на свою сумму</span>
         <h1>${esc(g.name)}</h1>
         <p>${esc(text)}</p>
         <div class="po-tu-chips"><span>${svg('bolt')}1–5 минут</span><span>${svg('lock')}Без пароля</span>${fee ? '' : `<span>${svg('check')}Без наценки</span>`}</div>

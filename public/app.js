@@ -114,13 +114,8 @@
   renderRecent();
 
   // ───────── Поиск ─────────
-  // «Чаще всего покупают»: сводный рейтинг продаж по витринам конкурентов (Plati.market, Kupikod, Playerok, RuStore Киоск,
-  // LootBar, DTF Маркет; декабрь 2026) — тот же, что в макетах каталога. Игры, которых в нём нет, — после, в порядке каталога.
-  const TOP_ORDER = ['steam', 'playstation', 'app-store', 'roblox', 'pubg', 'xbox-game-pass', 'genshin', 'free-fire', 'mlbb',
-    'xbox', 'battle-net', 'delta-force', 'telegram-premium', 'nintendo', 'hsr', 'zzz', 'arena-breakout', 'fortnite', 'blood-strike',
-    'valorant', 'minecraft', 'wuthering-waves', 'arena-breakout-infinite', 'apex-legends', 'discord-nitro', 'arknights-endfield',
-    'league-of-legends', 'marvel-rivals', 'ea-fc', 'super-sus', 'where-winds-meet', 'pubg-new-state', 'state-of-survival',
-    'honor-of-kings', 'google-play'];
+  // Порядок «Популярные игры и сервисы» — тот же рейтинг, что у каталога (po.js, GAME_ORDER); остальные — после, в порядке каталога.
+  const TOP_ORDER = PO.GAME_ORDER;
   const rankOf = g => { const i = TOP_ORDER.indexOf(g.id); return i < 0 ? TOP_ORDER.length + games.indexOf(g) : i; };
   const ranked = [...games].sort((a, b) => rankOf(a) - rankOf(b));
   // Подпись в подсказках: кошельки и подписки — отдельно от игровой валюты.
@@ -230,14 +225,14 @@
     const v = q.value.trim();
     hl = -1;
     if (!v) {
-      sug.innerHTML = `<div class="sug-h">Чаще всего покупают</div>${ranked.slice(0, 6).map(gameRow).join('')}
+      sug.innerHTML = `<div class="sug-h">Популярные игры и сервисы</div>${ranked.slice(0, 6).map(gameRow).join('')}
         <div class="sug-foot">Всего ${ranked.length} ${plural(ranked.length, 'игра', 'игры', 'игр')} и сервисов, ${lots.length} ${plural(lots.length, 'товар', 'товара', 'товаров')} — начните вводить название</div>`;
     } else {
       const { gs, ps } = find(v);
       sug.innerHTML = (AI_QUERY_RE.test(v) ? AI_SUGGEST_HTML : '')
         + (gs.length ? `<div class="sug-h">Игры и сервисы</div>${gs.map(gameRow).join('')}` : '')
         + (ps.length ? `<div class="sug-h">Товары</div>${ps.map(lotRow).join('')}` : '')
-        || `<p>Ничего не нашли по «${esc(v)}». Попробуйте «роблокс», «стим» или «1000 робуксов».</p>`;
+        || `<p>По запросу «${esc(v)}» ничего не найдено. Попробуйте «Roblox», «Steam» или «1000 робуксов».</p>`;
     }
     sug.scrollTop = 0;
     sug.hidden = false;
@@ -525,21 +520,21 @@
   // Окно баланса: остаток, пополнение, история. opts.amount — сразу подставить сумму (не хватает на заказ),
   // opts.returnTo — куда вернуться после оплаты (по умолчанию — на текущую страницу).
   async function showBalance(opts = {}) {
-    if (!user) return openAuth('Войдите, чтобы пополнить баланс и платить с него.', () => showBalance(opts));
+    if (!user) return openAuth('Войдите, чтобы открыть баланс.', () => showBalance(opts));
     const lim = topupLimits;
     let method = payFees[0]?.method || '';
     $('#payBody').innerHTML = `
       <button type="button" class="icon-btn x" data-close aria-label="Закрыть"><svg class="i"><use href="#i-x"/></svg></button>
       <h2>Баланс</h2>
-      <div class="bal-now"><b id="tuNow">${rub(user.balance || 0)}</b><span>на балансе</span></div>
-      ${lim ? `<p class="sub-t">С баланса заказ оплачивается сразу и без комиссии — она берётся только при пополнении.</p>
+      <div class="bal-now"><b id="tuNow">${rub(user.balance || 0)}</b></div>
+      ${lim ? `<p class="sub-t">При оплате с баланса комиссии нет.</p>
       <div class="bal-quick" id="tuQuick">${[500, 1000, 2000, 5000].filter(v => v >= lim.min && v <= lim.max).map(v => `<button type="button" data-v="${v}">${rub(v)}</button>`).join('')}</div>
       <label class="field"><span>Сумма пополнения, от ${rub(lim.min)} до ${rub(lim.max)}</span><input id="tuAmount" inputmode="numeric" autocomplete="off" value="${Math.min(lim.max, Math.max(lim.min, Math.ceil(opts.amount || 1000)))}"></label>
       ${payFees.length > 1 ? `<div class="bal-pay" id="tuPay">${payFees.map(p => `<button type="button" data-pm="${esc(p.method)}"${p.method === method ? ' class="on"' : ''}>${esc(p.label)}${p.fee ? ` <small>+${p.fee}%</small>` : ''}</button>`).join('')}</div>` : ''}
       <div class="bal-sum" id="tuSum"></div>
       <p class="err" id="tuErr" hidden></p>
       <button class="cta" id="tuGo" type="button"></button>
-      <p class="pay-via" id="tuVia"></p>` : '<p class="sub-t">Пополнение баланса сейчас недоступно — с баланса по-прежнему можно оплачивать заказы.</p>'}
+      <p class="pay-via" id="tuVia"></p>` : '<p class="sub-t">Пополнение сейчас недоступно. Заказы можно оплатить с баланса.</p>'}
       <h3 class="bal-h">История</h3>
       <div id="tuHist"><p class="note">Загружаем…</p></div>
       <a class="btn-line bal-acc" href="#/account" data-close>Мои покупки</a>`;
@@ -597,7 +592,7 @@
     qs.delete('topup'); qs.delete('topup_failed');
     const rest = qs.toString();
     history.replaceState(null, '', location.pathname + location.search + path + (rest ? '?' + rest : ''));
-    if (failed) return toast('Пополнение не завершено. Можно попробовать ещё раз.');
+    if (failed) return toast('Пополнение не завершено. Если деньги списались, проверьте историю баланса.');
     if (!id || !user) return;
     // Банк может подтверждать платёж до пары минут — проверяем раз в 5 секунд.
     let tries = 0;
@@ -610,8 +605,9 @@
           return toast(`Баланс пополнен на ${rub(r.topup.amount)}`);
         }
       } catch (e) {}
-      if (!tries) toast('Платёж обрабатывается — баланс обновится сам');
+      if (!tries) toast('Ждём подтверждения платежа — баланс обновится сам');
       if (++tries < 24) setTimeout(check, 5000);
+      else toast('Платёж пока не подтверждён. Проверьте историю баланса чуть позже.');
     };
     check();
   }
@@ -621,7 +617,7 @@
   // onCreated(order) — заказ создан (для ключа повтора на странице игры).
   async function checkout(payload, errEl, onCreated) {
     errEl.hidden = true;
-    if (!user) return openAuth('Войдите, чтобы оформить заказ. Это займёт полминуты.', () => checkout(payload, errEl, onCreated));
+    if (!user) return openAuth('Войдите, чтобы оформить заказ.', () => checkout(payload, errEl, onCreated));
     if (typeof payload === 'function') { payload = payload(); if (!payload) return; }
     try {
       const { order, balance } = await API.createOrder(payload);
@@ -859,6 +855,8 @@
       if (html !== pickHtml) box.innerHTML = pickHtml = html;
       $$('#gPay [data-pm]').forEach(b => b.classList.toggle('on', b.dataset.pm === payPick));
     };
+    // Сколько пополнить, чтобы хватило: не меньше минимума и не больше разового максимума пополнения.
+    const topupFor = short => Math.min(topupLimits?.max || Infinity, Math.max(short, topupLimits?.min || 0));
     const update = () => {
       const rawTotal = baseTotal();
       if (custom) {
@@ -898,15 +896,15 @@
       lastShort = fromBal ? Math.max(0, finalTotal - balNow()) : 0;
       note.hidden = !fromBal;
       if (fromBal) note.textContent = !lastShort
-        ? `Спишем с баланса сразу, без перехода к банку. Останется ${rub(balNow() - finalTotal)}.`
-        : topupLimits ? `На балансе ${rub(balNow())}, не хватает ${rub(lastShort)}. Пополните баланс, и заказ оплатится с него.`
+        ? `После оплаты на балансе останется ${rub(balNow() - finalTotal)}.`
+        : topupLimits ? `На балансе ${rub(balNow())}, не хватает ${rub(lastShort)}.${lastShort > topupLimits.max ? ` За один раз можно пополнить до ${rub(topupLimits.max)}.` : ''}`
         : `На балансе ${rub(balNow())}, не хватает ${rub(lastShort)}. Выберите другой способ оплаты.`;
       const buyBtn = $('#gBuy');
       buyBtn.disabled = busy || (fromBal && lastShort > 0 && !topupLimits);
       $('#mBuyT').textContent = $('#sItem').textContent;
       $('#mBuyP').textContent = $('#sTotal').textContent;
       buyBtn.innerHTML = !fromBal ? 'Перейти к оплате <svg class="i"><use href="#i-arrow"/></svg>'
-        : lastShort ? `Пополнить баланс на ${rub(Math.max(lastShort, topupLimits?.min || 0))} <svg class="i"><use href="#i-plus"/></svg>`
+        : lastShort ? `Пополнить баланс на ${rub(topupFor(lastShort))} <svg class="i"><use href="#i-plus"/></svg>`
         : 'Оплатить с баланса <svg class="i"><use href="#i-bolt"/></svg>';
     };
     $('#gPromoBtn').onclick = async () => {
@@ -978,7 +976,7 @@
       if (busy) return;
       if (payPick === 'BALANCE' && lastShort > 0) {
         // Не хватает на балансе: пополняем на недостающую сумму (вернёмся к этому товару — см. gameCtx).
-        return showBalance({ amount: Math.max(lastShort, topupLimits?.min || 0) });
+        return showBalance({ amount: topupFor(lastShort) });
       }
       // Гость нажал «Перейти к оплате»: после входа не переключаем молча на баланс — оплата пойдёт так, как он выбрал.
       if (!user) payChosen = true;
@@ -1057,8 +1055,8 @@
     if (!document.body.contains(box)) return;
     box.innerHTML = list.map(d => `<div class="login-row${d.current ? ' on' : ''}">
         <span class="lg-ic"><svg class="i"><use href="#i-user"/></svg></span>
-        <div><b>${esc(d.device)}</b><small>${d.current ? 'Это устройство' : [d.seenAt ? 'был ' + fmtDate(d.seenAt) : '', d.ip ? 'IP ' + d.ip : ''].filter(Boolean).map(esc).join(' · ')}${d.via ? ` · вход ${esc(VIA[d.via] || d.via)}` : ''}</small></div>
-        ${d.current ? '' : `<button type="button" class="btn-line" data-end-sess="${esc(d.id)}">Завершить</button>`}
+        <div><b>${esc(d.device)}</b><small>${d.current ? 'Это устройство' : [d.seenAt ? 'последняя активность ' + fmtDate(d.seenAt) : '', d.ip ? 'IP ' + d.ip : ''].filter(Boolean).map(esc).join(' · ')}${d.via ? ` · вход ${esc(VIA[d.via] || d.via)}` : ''}</small></div>
+        ${d.current ? '' : `<button type="button" class="btn-line" data-end-sess="${esc(d.id)}">Завершить сеанс</button>`}
       </div>`).join('');
     all.hidden = !list.some(d => !d.current);
     box.onclick = async e => {
@@ -1068,8 +1066,8 @@
       renderDevices();
     };
     all.onclick = async () => {
-      if (!confirm('Выйти из профиля на всех других устройствах? Здесь вход останется.')) return;
-      try { const r = await API.endOtherSessions(); toast(r.ended ? `Готово: завершено сеансов — ${r.ended}` : 'Других сеансов не было'); } catch (ex) { toast(ex.message); }
+      if (!confirm('Завершить сеансы на других устройствах? На этом устройстве вход сохранится.')) return;
+      try { const r = await API.endOtherSessions(); toast(r.ended ? 'Сеансы на других устройствах завершены' : 'Других сеансов не было'); } catch (ex) { toast(ex.message); }
       renderDevices();
     };
   }
@@ -1195,7 +1193,7 @@
           <div><span>Баланс</span><b>${rub(bal.balance)}</b></div>
           <div class="acc-bal-act">${topupLimits ? '<button class="cta" id="accTopup" type="button"><svg class="i"><use href="#i-plus"/></svg>Пополнить</button>' : ''}<button class="btn-line" id="accBalAll" type="button">История</button></div>
         </div>
-        ${bal.history.length ? `<ul class="bal-hist">${bal.history.slice(0, 3).map(txHtml).join('')}</ul>` : '<p>Пополните баланс и оплачивайте заказы с него: сразу, без перехода к банку и без комиссии.</p>'}
+        ${bal.history.length ? `<ul class="bal-hist">${bal.history.slice(0, 3).map(txHtml).join('')}</ul>` : '<p>Операций пока нет.</p>'}
       </section>` : ''}
       ${profile ? `<section class="sec" style="margin-top:36px">
         <h2 class="h2">Способы входа</h2>
@@ -1223,9 +1221,9 @@
       </section>
       <section class="sec" style="margin-top:36px">
         <h2 class="h2">Устройства</h2>
-        <p class="sec-sub">Где сейчас выполнен вход в профиль. Не узнаёте устройство — завершите сеанс.</p>
+        <p class="sec-sub">Не узнаёте устройство? Завершите его сеанс.</p>
         <div class="logins" id="accDevices"><p class="note">Загружаем…</p></div>
-        <button class="btn-line" id="accEndOthers" type="button" hidden style="margin-top:14px">Выйти на всех других устройствах</button>
+        <button class="btn-line" id="accEndOthers" type="button" hidden style="margin-top:14px">Завершить другие сеансы</button>
       </section>`;
     // Фото: обрезаем по центру в квадрат 256×256 прямо в браузере и отправляем WebP (или JPEG).
     const pickAva = () => $('#avaFile').click();

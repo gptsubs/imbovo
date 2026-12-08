@@ -189,7 +189,7 @@ window.API = (function () {
         const dup = body.reqKey && s.orders.find(x => x.userId === me.id && x.reqKey === body.reqKey);
         if (dup) return { order: dup, balance: me.balance || 0 };
         const fromBalance = body.payMethod === 'BALANCE';
-        if (fromBalance && (me.balance || 0) < amount) fail(`На балансе ${(me.balance || 0).toLocaleString('ru-RU')} ₽, а заказ стоит ${amount.toLocaleString('ru-RU')} ₽. Пополните баланс или выберите другой способ оплаты.`);
+        if (fromBalance && (me.balance || 0) < amount) fail(`Для оплаты с баланса не хватает ${(amount - (me.balance || 0)).toLocaleString('ru-RU')} ₽. Пополните баланс или выберите другой способ оплаты.`);
         const o = { id: 'VG-' + Math.random().toString(16).slice(2, 10).toUpperCase(), userId: me.id, gameId: g.id, title, account, amount, status: 'pending', createdAt: new Date().toISOString(), reqKey: body.reqKey || null, payMethod: fromBalance ? 'BALANCE' : null };
         if (fromBalance) { move(s, me, -amount, 'order', o.id, title); o.status = 'processing'; o.paidAt = Date.now(); }
         s.orders.push(o); save(s); return { order: o, balance: me.balance || 0 };
@@ -312,12 +312,10 @@ window.API = (function () {
     logout: () => call('POST', 'auth/logout', {}),
     orders: () => call('GET', 'orders'),
     createOrder: b => call('POST', 'orders', b),
-    // Баланс: остаток с историей, пополнение через платёжку, проверка пополнения после возврата с оплаты.
     balance: () => call('GET', 'balance'),
     topup: b => call('POST', 'balance/topup', b),
     syncTopup: id => call('POST', `balance/topups/${encodeURIComponent(id)}/sync`, {}),
     requestGame: query => call('POST', 'game-requests', { query }),
-    // Устройства, где выполнен вход: список, завершить один сеанс или все, кроме текущего.
     sessions: () => call('GET', 'me/sessions'),
     endSession: id => call('POST', `me/sessions/${encodeURIComponent(id)}/end`, {}),
     endOtherSessions: () => call('POST', 'me/sessions/end-others', {}),
@@ -349,7 +347,7 @@ window.API = (function () {
       stats: () => call('GET', 'admin/stats'),
       orders: (status, q) => call('GET', `admin/orders?${new URLSearchParams({ status: status || '', q: q || '' })}`),
       createOrder: b => call('POST', 'admin/orders', b),
-      setStatus: (id, status) => call('POST', `admin/orders/${encodeURIComponent(id)}/status`, { status }),
+      setStatus: (id, status, force) => call('POST', `admin/orders/${encodeURIComponent(id)}/status`, force ? { status, force: true } : { status }),
       setCode: (id, code) => call('POST', `admin/orders/${encodeURIComponent(id)}/code`, { code }),
       reviews: (q, filter) => call('GET', `admin/reviews?${new URLSearchParams({ q: q || '', filter: filter || '' })}`),
       updateReview: (id, b) => call('POST', `admin/reviews/${encodeURIComponent(id)}`, b),
