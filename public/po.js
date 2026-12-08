@@ -433,7 +433,7 @@
       <div class="po-qf">
         <div><h3>${g.custom ? 'Пополнить Steam' : esc(g.name)}</h3><p class="po-sub">${g.custom ? 'По логину, в валюте вашего кошелька' : esc(GROUPS.find(x => x.id === D[g.id].group).name)}</p></div>
         ${form}
-        <div class="po-tot"><span>К оплате</span><b id="poPrice">${quickPrice(g)}</b></div>
+        <div class="po-tot"><span>Цена</span><b id="poPrice">${quickPrice(g)}</b></div>
         <p class="po-err" id="poErr"></p>
         <button type="button" class="cta po-buy" data-po-buy>Купить ${svg('arrow')}</button>
       </div>`;

@@ -63,6 +63,7 @@
   let payFees = [];
   let onPayFees = null;
   let onBalance = null; // страница игры перерисовывает способ оплаты, когда меняется баланс
+  let mBuyObs = null; // следит, видна ли панель «Ваш заказ» (нижняя панель покупки на телефоне)
   let gameCtx = null; // открытая страница игры: back() — адрес с выбранным товаром, save() — запомнить введённые данные
   const FEE_NAME = { SBP: 'СБП', CARD: 'оплаты картой', CRYPTO: 'оплаты в USDT' };
   // Пределы пополнения баланса (null — пополнение недоступно).
@@ -791,7 +792,7 @@
           ${custom ? '' : '<p class="pack-desc" id="gPackDesc" hidden></p>'}
           ${custom ? '' : accHtml}
           <div class="pay-pick" id="gPay" hidden></div>
-          <div class="promo-row"><input id="gPromo" placeholder="Промокод (если есть)" autocomplete="off" maxlength="24"><button type="button" id="gPromoBtn">Применить</button></div>
+          <div class="promo-row"><input id="gPromo" placeholder="Промокод" autocomplete="off" maxlength="24"><button type="button" id="gPromoBtn">Применить</button></div>
           <p class="note" id="gPromoMsg" hidden style="margin-top:6px"></p>
           <div class="sum"><span>К оплате</span><b id="sTotal">—</b></div>
           <p class="note bal-note" id="gBalNote" hidden></p>
@@ -801,7 +802,8 @@
           <p class="note">Оплата: ${payMethods ? esc(payMethods.map(m => ({ SBP: 'СБП', CARD: 'карты РФ', CRYPTO: 'криптовалюта' })[m]).filter(Boolean).join(', ')) : 'СБП, карты РФ, криптовалюта'}. Нажимая кнопку, вы принимаете <a class="legal-link" href="legal.html#offer" target="_blank">оферту</a>.</p>
         </aside>
       </div>
-      <section class="sec" id="gReviews"></section>`;
+      <section class="sec" id="gReviews"></section>
+      <div class="m-buy off" id="mBuy"><span><small id="mBuyT">—</small><b id="mBuyP">—</b></span><button type="button" class="cta" id="mBuyGo">Оформить <svg class="i"><use href="#i-arrow"/></svg></button></div>`;
     loadGameReviews(g);
 
     let appliedPromo = null;
@@ -901,6 +903,8 @@
         : `На балансе ${rub(balNow())}, не хватает ${rub(lastShort)}. Выберите другой способ оплаты.`;
       const buyBtn = $('#gBuy');
       buyBtn.disabled = busy || (fromBal && lastShort > 0 && !topupLimits);
+      $('#mBuyT').textContent = $('#sItem').textContent;
+      $('#mBuyP').textContent = $('#sTotal').textContent;
       buyBtn.innerHTML = !fromBal ? 'Перейти к оплате <svg class="i"><use href="#i-arrow"/></svg>'
         : lastShort ? `Пополнить баланс на ${rub(Math.max(lastShort, topupLimits?.min || 0))} <svg class="i"><use href="#i-plus"/></svg>`
         : 'Оплатить с баланса <svg class="i"><use href="#i-bolt"/></svg>';
@@ -985,6 +989,18 @@
       const b = e.target.closest('[data-pm]'); if (!b) return;
       payPick = b.dataset.pm; payChosen = true; update();
     });
+    // Телефон: «Ваш заказ» ниже лотов — снизу панель с товаром и ценой, пока панель заказа впереди.
+    const summary = $('#view-game .summary'), mBuy = $('#mBuy');
+    mBuyObs?.disconnect();
+    if ('IntersectionObserver' in window) {
+      mBuyObs = new IntersectionObserver(([en]) => mBuy.classList.toggle('off', en.isIntersecting || en.boundingClientRect.top < 0));
+      mBuyObs.observe(summary);
+    }
+    $('#mBuyGo').onclick = () => {
+      const target = accInput && !accInput.value.trim() ? accInput : $('#gBuy');
+      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (target === accInput) setTimeout(() => accInput.focus({ preventScroll: true }), 450);
+    };
     gameCtx = {
       back: () => '#/game/' + g.id + (!custom && pkg ? '?p=' + pkg.id : ''),
       save: () => { try { sessionStorage.setItem(DRAFT, JSON.stringify({ g: g.id, a: accInput.value, x: Object.fromEntries(extraEls.map(el => [el.dataset.extra, el.value])), v: custom ? $('#gAmount').value : null, promo: appliedPromo?.code || null })); } catch (e) {} },
