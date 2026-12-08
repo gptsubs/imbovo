@@ -1820,6 +1820,10 @@ const routes = {
     if (!ORDER_STATUSES.includes(body.status)) throw httpError(400, 'Неизвестный статус.');
     const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(params.id);
     if (!o) throw httpError(404, 'Заказ не найден.');
+    // В «Ждёт оплаты» заказ не возвращается: оплаченный покупатель смог бы оплатить второй раз. Нужен новый — пусть оформит заново.
+    if (body.status === 'pending' && o.status !== 'pending') {
+      throw httpError(400, 'Вернуть заказ в «Ждёт оплаты» нельзя: покупатель смог бы оплатить его ещё раз. Нужно вернуть деньги — выберите «Возврат» или «Отменён».');
+    }
     if (['canceled', 'refunded'].includes(body.status) && o.status !== body.status && body.force !== true) {
       const why = SUP_ACTIVE.includes(o.sup_status) ? `Закупка у поставщика ещё идёт (${o.sup_status}): товар может прийти уже после отмены, а деньги поставщику не вернутся сами.`
         : o.code_revealed_at ? 'Покупатель уже открыл код.' : '';

@@ -44,6 +44,9 @@
   };
   // Ключ операции с балансом: повтор после обрыва связи с той же суммой и причиной не начислит второй раз.
   let balPending = null;
+  // «Ждёт оплаты» — только у неоплаченного заказа: вернуть в него нельзя (сервер такой переход тоже не примет).
+  const stOptions = cur => Object.entries(STATUS).filter(([k]) => k !== 'pending' || cur === 'pending')
+    .map(([k, v]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${v}</option>`).join('');
   const statusToast = (id, st, r) => toast(`${id}: ${STATUS[st]}${r && r.refunded ? ` · ${rub(r.refunded)} вернули на баланс` : ''}`);
   const gIcon = g => g?.iconUrl || (g?.icon ? 'assets/games/' + g.icon : 'assets/icon.svg');
   const pct = n => String(Math.round(Number(n) * 100) / 100).replace('.', ',') + '%';
@@ -268,7 +271,7 @@
             : isCodeGame(o.gameId) ? `<button type="button" class="adm-btn adm-btn-sm${o.status === 'done' ? '' : ' adm-btn-accent'}" data-code="${esc(o.id)}">Выдать код</button>`
             : `<button type="button" class="adm-btn adm-btn-sm adm-btn-ghost" data-code="${esc(o.id)}" title="Выдать код вручную">+ код</button>`}</td>
           <td>${supCell(o)}</td>
-          <td><select class="stsel s-${esc(o.status)}" data-id="${esc(o.id)}">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}"${k === o.status ? ' selected' : ''}>${v}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table>`
+          <td><select class="stsel s-${esc(o.status)}" data-id="${esc(o.id)}">${stOptions(o.status)}</select></td></tr>`).join('')}</tbody></table>`
         : '<p class="empty">Заказов не найдено.</p>'}</div>`;
       box.querySelectorAll('.stsel').forEach(sel => (sel.onchange = async () => {
         try { const r = await setOrderStatus(sel.dataset.id, sel.value); sel.className = 'stsel s-' + sel.value; statusToast(sel.dataset.id, sel.value, r); stats(); }
@@ -850,7 +853,7 @@
             <td class="mono">${esc(o.account)}</td>
             <td class="mono"><b>${rub(o.amount)}</b></td>
             <td>${when(o.createdAt)}</td>
-            <td><select class="stsel s-${esc(o.status)}" data-ust="${esc(o.id)}">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}"${k === o.status ? ' selected' : ''}>${v}</option>`).join('')}</select></td>
+            <td><select class="stsel s-${esc(o.status)}" data-ust="${esc(o.id)}">${stOptions(o.status)}</select></td>
           </tr>`).join('')}</tbody></table>` : '<p class="empty">Заказов пока нет.</p>'}</div>`;
 
       $('#uSaveNote').onclick = async () => {

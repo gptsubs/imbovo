@@ -67,7 +67,7 @@
   const GROUP = { steam: 'wallets', playstation: 'wallets', 'app-store': 'wallets', 'google-play': 'wallets', xbox: 'wallets',
     'battle-net': 'wallets', nintendo: 'wallets', 'telegram-premium': 'subs', 'xbox-game-pass': 'subs', 'discord-nitro': 'subs', exitlag: 'subs' };
 
-  // Как приходит товар: по типу выдачи у поставщика. Подарочные карты (поле «Email для кода») — код в «Мои покупки»,
+  // Как приходит товар: по типу выдачи у поставщика. Подарочные карты (поле «Email для связи») — код в «Мои покупки»,
   // пополнения — по ID игрока; у Arknights поставщика нет — вручную.
   const KIND = { steam: 'login', 'telegram-premium': 'tg', 'arknights-endfield': 'manual' };
   const kindOf = g => KIND[g.id] || (/email/i.test((g.field && g.field.label) || '') ? 'code' : 'id');
