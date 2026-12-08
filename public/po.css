@@ -48,6 +48,10 @@ select.po-in option{background:#1a1a1d;color:#fff}
 .po-seg button{height:30px;padding:0 10px;border-radius:9px;background:var(--panel-2);font-size:12.5px;font-weight:600;color:#fff;border:1px solid var(--panel-line)}
 .po-seg button:hover{border-color:#55555c}
 .po-seg button.on{background:var(--lime);border-color:var(--lime);color:var(--lime-ink)}
+.po-inw{position:relative;display:block}
+.po-inw i{position:absolute;right:14px;top:50%;transform:translateY(-50%);font:700 19px var(--body);font-style:normal;color:var(--panel-muted);pointer-events:none}
+.po-in.po-in-amt{height:52px;padding-right:44px;font:700 20px var(--display);letter-spacing:-.02em}
+.po-in.po-in-amt::placeholder{color:#55555c}
 .po-note{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--lime-hi);font-weight:600}
 .po-note svg.i{width:15px;height:15px}
 .po-tot{display:flex;justify-content:space-between;align-items:baseline;margin-top:auto;padding-top:4px}
@@ -90,7 +94,7 @@ select.po-in option{background:#1a1a1d;color:#fff}
 
 /* ───────── Страница игры: вкладки и выбор товара ───────── */
 .po-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
-.po-lots .po-cards,.po-amts{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+.po-lots .po-cards{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
 .po-card .po-ci b{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .po-ok{position:absolute;left:10px;top:10px;z-index:3;width:24px;height:24px;border-radius:50%;background:var(--lime);color:#fff;display:none;place-items:center;box-shadow:0 2px 8px rgba(0,0,0,.35)}
 .po-ok svg.i{width:15px;height:15px;stroke-width:2.6}
@@ -100,6 +104,57 @@ select.po-in option{background:#1a1a1d;color:#fff}
 .po-card:focus-visible .po-art{box-shadow:0 0 0 2.5px var(--bg),0 0 0 5px var(--lime-2)}
 .po-more{display:flex;margin:16px auto 0;background:var(--chip);border-radius:12px;padding:10px 18px;font-weight:600;font-size:14px}
 .po-more:hover{background:var(--chip-hover)}
+
+/* ───────── Пополнение на свою сумму (Steam): баннер и форма ───────── */
+.po-tu-ban{--c:#2a6ab3;position:relative;isolation:isolate;overflow:hidden;margin-top:18px;border-radius:var(--radius);color:#fff;
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,320px);align-items:center;gap:24px;min-height:230px;padding:34px 44px;
+  background:radial-gradient(55% 110% at 82% 50%,color-mix(in srgb,var(--c) 72%,transparent) 0%,transparent 72%),
+    linear-gradient(115deg,#090c13 0%,color-mix(in srgb,var(--c) 26%,#090c13) 52%,color-mix(in srgb,var(--c) 52%,#090c13) 100%)}
+.po-tu-ban::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+  background:repeating-conic-gradient(from 0deg at 82% 50%,rgba(255,255,255,.075) 0 3deg,transparent 3deg 12deg);
+  -webkit-mask:radial-gradient(circle at 82% 50%,#000 0,transparent 340px);mask:radial-gradient(circle at 82% 50%,#000 0,transparent 340px)}
+.po-tu-txt{position:relative;min-width:0}
+.po-tu-eye{display:inline-flex;align-items:center;height:28px;padding:0 12px;border-radius:99px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.16);font-size:11.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:rgba(255,255,255,.86)}
+.po-tu-ban h1{margin-top:14px;font:800 clamp(40px,4.8vw,66px)/.95 var(--display);letter-spacing:-.045em}
+.po-tu-ban p{margin-top:12px;max-width:520px;color:rgba(255,255,255,.78);font-size:15.5px;line-height:1.5}
+.po-tu-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+.po-tu-chips span{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 12px;border-radius:11px;background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.15);font-size:13.5px;font-weight:600}
+.po-tu-chips svg.i{width:16px;height:16px;color:color-mix(in srgb,var(--c) 30%,#fff)}
+.po-tu-art{position:relative;height:200px}
+.po-tu-logo{position:absolute;left:50%;top:50%;width:132px;height:132px;border-radius:32px;object-fit:cover;translate:-50% -50%;rotate:-8deg;
+  box-shadow:0 0 0 2px rgba(255,255,255,.22),0 28px 50px -18px rgba(0,0,0,.75),0 0 90px 8px color-mix(in srgb,var(--c) 60%,transparent);animation:po-float 6s ease-in-out infinite}
+/* Знаки валют — основным шрифтом: в Unbounded ₴ похож на «e» */
+.po-coin{position:absolute;display:grid;place-items:center;width:58px;height:58px;border-radius:50%;font:700 26px/1 var(--body);color:#fff;
+  background:radial-gradient(circle at 32% 28%,rgba(255,255,255,.45),rgba(255,255,255,.08) 55%,rgba(255,255,255,0) 72%),color-mix(in srgb,var(--c) 62%,#090c13);
+  border:1px solid rgba(255,255,255,.3);box-shadow:inset 0 -6px 12px rgba(0,0,0,.28),0 16px 30px -12px rgba(0,0,0,.75);animation:po-float 6s ease-in-out infinite}
+.po-coin.c0{left:4%;top:6%;animation-delay:-1s}
+.po-coin.c1{right:4%;top:2%;width:50px;height:50px;font-size:20px;animation-delay:-3s}
+.po-coin.c2{left:12%;bottom:2%;width:46px;height:46px;font-size:19px;animation-delay:-4.5s}
+.po-coin.c3{right:9%;bottom:8%;width:54px;height:54px;font-size:22px;animation-delay:-2s}
+@keyframes po-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-9px)}}
+
+.po-tu{display:flex;flex-direction:column;gap:30px;min-width:0}
+.po-tu .step-title{margin-bottom:12px}
+.po-regs{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.po-reg{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:11px;align-items:center;text-align:left;padding:11px 13px;border-radius:16px;border:1.5px solid var(--line);background:var(--surface);transition:border-color .15s,box-shadow .15s}
+.po-reg-s{grid-row:span 2;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:var(--chip);font:700 20px var(--body);transition:background .15s,color .15s}
+.po-reg b{font-size:15px;font-weight:600;line-height:1.2;overflow-wrap:anywhere}
+.po-reg small{font-size:12.5px;color:var(--muted);line-height:1.2}
+.po-reg:hover{border-color:var(--ink-2)}
+.po-reg.on{border-color:var(--lime);box-shadow:inset 0 0 0 1px var(--lime)}
+.po-reg.on .po-reg-s{background:var(--lime);color:var(--lime-ink)}
+.po-tu .reg-note{margin:10px 0 0}
+.po-amt{display:flex;align-items:center;gap:12px;height:78px;padding:0 11px 0 24px;border-radius:20px;border:1.5px solid var(--line);background:var(--surface);cursor:text;transition:border-color .15s,box-shadow .15s}
+.po-amt:hover{border-color:var(--ink-2)}
+.po-amt:focus-within{border-color:var(--lime);box-shadow:0 0 0 4px color-mix(in srgb,var(--lime) 18%,transparent)}
+.po-amt input{flex:1;width:0;min-width:0;height:100%;border:0;outline:0;background:none;color:var(--ink);font:800 34px var(--display);letter-spacing:-.035em;font-variant-numeric:tabular-nums}
+.po-amt input::placeholder{color:var(--muted);opacity:.4}
+.po-amt-s{flex:none;min-width:56px;height:56px;padding:0 14px;border-radius:14px;background:var(--chip);display:grid;place-items:center;font:700 26px var(--body);color:var(--ink-2)}
+.po-amt.bad{border-color:var(--danger);box-shadow:0 0 0 4px color-mix(in srgb,var(--danger) 14%,transparent)}
+.po-amt-hint{margin-top:8px;font-size:13.5px;color:var(--muted)}
+.po-amt.bad+.po-amt-hint{color:var(--danger);font-weight:600}
+.po-tu .sum-acc{margin-top:0}
+.po-tu .sum-acc .field input{height:60px;font-size:17px}
 
 @media (max-width:1240px){
   .po-games{grid-template-columns:repeat(9,minmax(0,1fr))}
@@ -115,7 +170,7 @@ select.po-in option{background:#1a1a1d;color:#fff}
   .po-games:not(.all) .po-g:nth-child(n+9):not(.po-g-all){display:flex}
   .po-games:not(.all) .po-g:nth-child(n+13):not(.po-g-all){display:none}
   .po-games.all{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));overflow:visible;margin-right:0;padding-right:0}
-  .po-cards,.po-lots .po-cards,.po-amts{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .po-cards,.po-lots .po-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
   .po-fh .h2{width:100%}
   .po-art b{font-size:22px}
   #view-home .hero{min-height:318px}
@@ -123,4 +178,15 @@ select.po-in option{background:#1a1a1d;color:#fff}
   #view-home .slide p{font-size:14.5px}
   #view-home .hero .art{height:140px;min-height:0}
   #view-home .hero .gem.logo{max-width:90px;max-height:90px}
+  .po-tu-ban{grid-template-columns:minmax(0,1fr);padding:24px 20px 22px;min-height:0}
+  .po-tu-ban::before{-webkit-mask:radial-gradient(circle at 92% 18%,#000 0,transparent 220px);mask:radial-gradient(circle at 92% 18%,#000 0,transparent 220px);background:repeating-conic-gradient(from 0deg at 92% 18%,rgba(255,255,255,.075) 0 3deg,transparent 3deg 12deg)}
+  .po-tu-art{position:absolute;right:-34px;top:-26px;width:200px;height:190px;opacity:.5;z-index:-1}
+  .po-tu-logo{width:96px;height:96px;border-radius:24px}
+  .po-coin.c2,.po-coin.c3{display:none}
+  .po-tu-ban h1{font-size:42px}
+  .po-tu-ban p{font-size:14.5px}
+  .po-regs{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .po-amt{height:68px;padding-left:18px}
+  .po-amt input{font-size:28px}
+  .po-amt-s{min-width:48px;height:48px;font-size:21px}
 }

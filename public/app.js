@@ -529,20 +529,25 @@
     const regions = !custom ? [] : (g.custom.regions || []).filter(r => r.cur === 'RUB' || r.rate > 0);
     if (custom && !regions.some(r => r.cur === 'RUB')) regions.unshift({ cur: 'RUB', label: 'Россия', sign: '₽', rate: 1, quick: [500, 1000, 2500, 5000, 10000] });
     let region = custom ? (regions.find(r => r.cur === store.get('vaigame-steam-region', 'RUB')) || regions[0]) : null;
+    // Поля «куда зачислить»: у пакетов — в панели «Ваш заказ», у пополнения на свою сумму — в форме слева, рядом с суммой.
+    const accHtml = `
+          <div class="sum-acc">
+            <label class="field"><span>${esc(g.field.label)}</span><input id="gAccount" placeholder="${esc(g.field.placeholder)}" autocomplete="off"${isEmailField ? ` type="email" inputmode="email" value="${esc(user?.email || '')}"` : ''}></label>
+            ${(g.extra || []).map(f => f.options
+              ? `<label class="field x-field"><span>${esc(f.label)}</span><select data-extra="${esc(f.key)}" required><option value="">Выберите</option>${f.options.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('')}</select></label>`
+              : `<label class="field x-field"><span>${esc(f.label)}</span><input data-extra="${esc(f.key)}" placeholder="${esc(f.placeholder || '')}" autocomplete="off"${/\\d/.test(f.pattern || '') ? ' inputmode="numeric"' : ''}></label>${f.hint ? `<p class="note">${esc(f.hint)}</p>` : ''}`).join('')}
+            <p class="err" id="gAccErr" hidden></p>
+            <p class="note">${g.field.format === 'steam' ? 'Нужен логин для входа в Steam, а не ник из профиля. ' : ''}${isEmailField ? 'Код также появится в «Моих покупках».' : 'Проверьте данные перед оплатой.'} Пароль от аккаунта мы не спрашиваем никогда.</p>
+          </div>`;
     $('#view-game').innerHTML = `
-      <nav class="crumbs"><a href="#/">Главная</a><span>/</span><span>${esc(cat.name)}</span><span>/</span><span>${esc(g.name)}</span></nav>
-      <div class="g-head"><img src="${icon(g)}" alt="" width="112" height="112"><div><h1>${esc(g.name)}</h1><p>${esc(g.cur)} · выдача за 1–5 минут · без пароля от аккаунта</p>${g.desc ? `<p class="g-desc">${esc(g.desc)}</p>` : ''}</div></div>
+      <nav class="crumbs"><a href="#/">Главная</a><span>/</span>${cat.name !== g.name ? `<span>${esc(cat.name)}</span><span>/</span>` : ''}<span>${esc(g.name)}</span></nav>
+      ${custom ? PO.topupHead(g, regions) : `<div class="g-head"><img src="${icon(g)}" alt="" width="112" height="112"><div><h1>${esc(g.name)}</h1><p>${esc(g.cur)} · выдача за 1–5 минут · без пароля от аккаунта</p>${g.desc ? `<p class="g-desc">${esc(g.desc)}</p>` : ''}</div></div>`}
       <div class="g-body">
         <div>
-          <div class="g-block">
-            <div class="step-title"><i>1</i>${custom ? (regions.length > 1 ? 'Регион аккаунта и сумма' : 'Сумма пополнения') : 'Выберите пакет'}</div>
-            ${custom
-              ? `${regions.length > 1 ? `<div class="po-tabs" id="gRegion">${regions.map(r => `<button type="button" class="chip${r === region ? ' on' : ''}" data-cur="${esc(r.cur)}">${esc(r.label)} <span>${esc(r.sign)} · ${esc(r.cur)}</span></button>`).join('')}</div>
-                 <p class="note reg-note">Регион — страна, в которой зарегистрирован аккаунт Steam. Его валюта видна в Steam рядом с балансом.</p>` : ''}
-                 <div class="packs po-cards po-amts" id="gQuick"></div>
-                 <label class="field"><span id="gAmtLbl"></span><input id="gAmount" inputmode="numeric"></label>`
-              : PO.lots(g)}
-          </div>
+          ${custom ? PO.topupForm(g, regions, region, accHtml) : `<div class="g-block">
+            <div class="step-title"><i>1</i>Выберите пакет</div>
+            ${PO.lots(g)}
+          </div>`}
         </div>
         <aside class="card dark summary">
           <h3>Ваш заказ</h3>
@@ -555,14 +560,7 @@
             <div class="row"><span id="sFeeLbl">Комиссия</span><b id="sFee">0 ₽</b></div>
           </div>
           ${custom ? '' : '<p class="pack-desc" id="gPackDesc" hidden></p>'}
-          <div class="sum-acc">
-            <label class="field"><span>${esc(g.field.label)}</span><input id="gAccount" placeholder="${esc(g.field.placeholder)}" autocomplete="off"${isEmailField ? ` type="email" inputmode="email" value="${esc(user?.email || '')}"` : ''}></label>
-            ${(g.extra || []).map(f => f.options
-              ? `<label class="field x-field"><span>${esc(f.label)}</span><select data-extra="${esc(f.key)}" required><option value="">Выберите</option>${f.options.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('')}</select></label>`
-              : `<label class="field x-field"><span>${esc(f.label)}</span><input data-extra="${esc(f.key)}" placeholder="${esc(f.placeholder || '')}" autocomplete="off"${/\\d/.test(f.pattern || '') ? ' inputmode="numeric"' : ''}></label>${f.hint ? `<p class="note">${esc(f.hint)}</p>` : ''}`).join('')}
-            <p class="err" id="gAccErr" hidden></p>
-            <p class="note">${isEmailField ? 'Код также появится в «Моих покупках».' : 'Проверьте данные перед оплатой.'} Пароль от аккаунта мы не спрашиваем никогда.</p>
-          </div>
+          ${custom ? '' : accHtml}
           <div class="pay-pick" id="gPay" hidden></div>
           <div class="promo-row"><input id="gPromo" placeholder="Промокод (если есть)" autocomplete="off" maxlength="24"><button type="button" id="gPromoBtn">Применить</button></div>
           <p class="note" id="gPromoMsg" hidden style="margin-top:6px"></p>
@@ -583,11 +581,28 @@
     const amountVal = () => parseInt($('#gAmount').value.replace(/\D/g, ''), 10) || 0;
     const svcPct = () => Number(g.custom?.fee || 0);
     const baseTotal = () => custom ? customPrice(amountVal(), region, svcPct()) : (pkg ? pkg.price : 0);
+    // Сумму вводит покупатель (готовых сумм нет). Под полем — границы региона, при ошибке — красным.
+    const limits = () => region.cur === 'RUB' ? [g.custom.min, g.custom.max] : [region.min, region.max];
+    const amtCheck = () => {
+      const [min, max] = limits(), v = amountVal();
+      return !v ? 'Введите сумму пополнения.' : v < min || v > max ? `Сумма от ${money(min, region)} до ${money(max, region)}.` : '';
+    };
+    const amtHint = () => {
+      const [min, max] = limits();
+      $('#gAmtBox').classList.remove('bad');
+      $('#gAmtLbl').textContent = `От ${money(min, region)} до ${money(max, region)}`;
+    };
+    const amtFail = (text, quiet) => {
+      $('#gAmtBox').classList.add('bad');
+      $('#gAmtLbl').textContent = text;
+      if (!quiet) { $('#gAmtBox').scrollIntoView({ behavior: 'smooth', block: 'center' }); $('#gAmount').focus({ preventScroll: true }); }
+      return null;
+    };
     const renderRegion = () => {
-      const [min, max] = region.cur === 'RUB' ? [g.custom.min, g.custom.max] : [region.min, region.max];
-      $('#gQuick').innerHTML = PO.steamCards(g, region);
-      $('#gAmtLbl').textContent = `Своя сумма, от ${money(min, region)} до ${money(max, region)}`;
-      $('#gAmount').value = String(region.quick?.[1] ?? min);
+      $('#gAmtSign').textContent = region.sign;
+      amtHint();
+      const bad = amountVal() && amtCheck();
+      if (bad) amtFail(bad, true);
     };
     // Способ оплаты: выбор показываем, только если включено несколько (у каждого своя комиссия).
     const renderPayPick = () => {
@@ -600,8 +615,7 @@
       const rawTotal = baseTotal();
       if (custom) {
         const v = amountVal();
-        $('#sItem').textContent = 'Пополнение на ' + money(v, region);
-        $$('#gQuick [data-v]').forEach(b => b.classList.toggle('on', +b.dataset.v === v));
+        $('#sItem').textContent = v ? 'Пополнение на ' + money(v, region) : 'Введите сумму';
         $('#sRateRow').hidden = region.cur === 'RUB';
         if (region.cur !== 'RUB') $('#sRate').textContent = `1 ${region.sign} ≈ ${region.rate.toLocaleString('ru-RU', { maximumFractionDigits: region.rate < 1 ? 3 : 2 })} ₽`;
         const svc = Math.max(0, rawTotal - customPrice(v, region, 0));
@@ -662,6 +676,7 @@
       el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', () => { accErr.hidden = true; el.classList.remove('invalid'); });
     }
     const submitGame = () => checkout(() => {
+      if (custom) { const bad = amtCheck(); if (bad) return amtFail(bad); }
       let account = accInput.value.trim();
       // Вошли с почтой (Google, email) — подставляем её, если поле пустое.
       if (!account && isEmailField && user?.email) { account = user.email; accInput.value = account; }
@@ -709,9 +724,9 @@
         $$('#gRegion [data-cur]').forEach(x => x.classList.toggle('on', x === b));
         renderRegion(); update();
       });
-      $('#gAmount').addEventListener('input', update);
+      $('#gAmount').addEventListener('input', () => { PO.groupDigits($('#gAmount')); amtHint(); update(); });
+      $('#gAmount').addEventListener('blur', () => { const bad = amountVal() && amtCheck(); if (bad) amtFail(bad, true); });
       $('#gAmount').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submitGame(); } });
-      $('#gQuick').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) { $('#gAmount').value = b.dataset.v; update(); } });
     } else {
       $('#view-game .packs').addEventListener('click', e => {
         const b = e.target.closest('[data-id]'); if (!b) return;

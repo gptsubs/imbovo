@@ -291,11 +291,57 @@
     const more = box.querySelector('[data-po-more]');
     if (more) more.hidden = !!tab || open;
   }
-  // Суммы Steam — такими же карточками (в #gQuick; выбор суммы ведёт app.js по data-v).
-  PO.steamCards = (g, r) => (r.quick || []).map(a => {
-    const p = { g, big: money(a, r.sign), unit: 'на баланс Steam', note: r.label, title: '' };
-    return `<button type="button" class="po-card" data-v="${a}">${art(p)}<span class="po-pr">${rub(steamPrice(g, a, r))}</span></button>`;
-  }).join('');
+  /* ───────── Пополнение на свою сумму (Steam и другие игры с g.custom): баннер и форма ─────────
+     Готовых сумм нет: покупатель вводит сумму сам. Поля и их обработчики — в app.js (renderGame). */
+  const IN_CUR = { '₸': 'тенге', '₴': 'гривнах', '$': 'долларах', '€': 'евро' };
+  const listOr = a => (a.length > 1 ? a.slice(0, -1).join(', ') + ' или ' + a[a.length - 1] : a.join(''));
+  PO.topupHead = (g, regions) => {
+    const fee = +(g.custom && g.custom.fee) || 0;
+    const base = regions.find(r => r.cur === 'RUB') || regions[0];
+    const [min, max] = steamLimits(g, base);
+    const other = regions.filter(r => r !== base).map(r => IN_CUR[r.sign] || r.cur);
+    const by = g.field.format === 'steam' ? 'Зачисляем по логину' : g.field.format === 'tg' ? 'Зачисляем по username'
+      : /email|почт/i.test(g.field.label || '') ? 'Код придёт на почту' : 'Зачисляем по ID аккаунта';
+    const text = g.desc || `${by}. Сумму выбираете сами — от ${money(min, base.sign)} до ${money(max, base.sign)}${other.length ? `, а также в ${listOr(other)}` : ''}.`;
+    return `<section class="po-tu-ban" style="--c:${color(g)}">
+      <div class="po-tu-txt">
+        <span class="po-tu-eye">Пополнение на любую сумму</span>
+        <h1>${esc(g.name)}</h1>
+        <p>${esc(text)}</p>
+        <div class="po-tu-chips"><span>${svg('bolt')}1–5 минут</span><span>${svg('lock')}Без пароля</span>${fee ? '' : `<span>${svg('check')}Без наценки</span>`}</div>
+      </div>
+      <div class="po-tu-art" aria-hidden="true">
+        <img class="po-tu-logo" src="${esc(icon(g))}" alt="">
+        ${regions.slice(0, 4).map((r, i) => `<span class="po-coin c${i}">${esc(r.sign)}</span>`).join('')}
+      </div>
+    </section>`;
+  };
+  // Форма слева: регион аккаунта, сумма (крупное поле) и «куда зачислить» — поля аккаунта из app.js (accHtml).
+  PO.topupForm = (g, regions, region, accHtml) => {
+    let n = 0;
+    const step = t => `<div class="step-title"><i>${++n}</i>${t}</div>`;
+    return `<div class="po-tu">
+      ${regions.length > 1 ? `<div>${step('Регион аккаунта')}
+        <div class="po-regs" id="gRegion">${regions.map(r => `<button type="button" class="po-reg${r === region ? ' on' : ''}" data-cur="${esc(r.cur)}"><span class="po-reg-s">${esc(r.sign)}</span><b>${esc(r.label)}</b><small>${esc(r.cur)}</small></button>`).join('')}</div>
+        <p class="note reg-note">Регион — страна, в которой зарегистрирован аккаунт ${esc(g.name)}. Его валюта видна в ${esc(g.name)} рядом с балансом.</p></div>` : ''}
+      <div>${step('Сумма пополнения')}
+        <label class="po-amt" id="gAmtBox"><input id="gAmount" inputmode="numeric" autocomplete="off" placeholder="0" aria-describedby="gAmtLbl"><span class="po-amt-s" id="gAmtSign">${esc(region.sign)}</span></label>
+        <p class="po-amt-hint" id="gAmtLbl"></p></div>
+      <div>${step('Куда зачислить')}${accHtml}</div>
+    </div>`;
+  };
+  // Сумма с пробелами между разрядами прямо при вводе («10 000»); курсор остаётся после той же цифры.
+  PO.groupDigits = el => {
+    const pos = el.selectionStart == null ? el.value.length : el.selectionStart;
+    const before = el.value.slice(0, pos).replace(/\D/g, '').length;
+    const digits = el.value.replace(/\D/g, '').replace(/^0+(?=\d)/, '').slice(0, 7);
+    const out = digits ? fmt(+digits) : '';
+    if (out === el.value) return;
+    el.value = out;
+    let i = 0;
+    for (let seen = 0; i < out.length && seen < before; i++) if (/\d/.test(out[i])) seen++;
+    try { el.setSelectionRange(i, i); } catch (e) {}
+  };
 
   // После отрисовки страницы игры: товар из ссылки (#/game/<id>?p=<товар>) и данные из виджета на главной.
   const FILL = 'vaigame-po-fill';
@@ -317,7 +363,7 @@
   /* ───────── Главная ───────── */
   const QUICK = ['steam', 'playstation', 'roblox', 'pubg', 'telegram-premium'];
   const ICONS = 12, CARDS = 8;
-  const st = { feed: 'all', q: null, reg: null, amount: null, pack: {}, acc: {}, all: false };
+  const st = { feed: 'all', q: null, reg: null, amount: 0, pack: {}, acc: {}, all: false };
   const allBtn = () => st.all
     ? `<span class="po-plus">−</span><span class="po-gn">Свернуть</span>`
     : `<span class="po-plus">${list.length}</span><span class="po-gn">Все игры</span>`;
@@ -360,7 +406,7 @@
 
   const quickGames = () => QUICK.map(id => D[id]).filter(d => d && (d.g.custom || d.items.length)).map(d => d.g);
   const quickRegion = g => { const rs = PO.steamRegions(g); return rs.find(x => x.cur === st.reg) || rs[0]; };
-  const quickPrice = g => (g.custom ? steamPrice(g, st.amount, quickRegion(g)) : D[g.id].byId[st.pack[g.id]].price);
+  const quickPrice = g => rub(g.custom ? steamPrice(g, st.amount || 0, quickRegion(g)) : D[g.id].byId[st.pack[g.id]].price);
   function renderQuick() {
     const box = $('#poQuick'); if (!box) return;
     const tabs = quickGames();
@@ -373,12 +419,10 @@
     if (g.custom) {
       const rs = PO.steamRegions(g);
       if (!st.reg) st.reg = (rs.find(x => x.cur === savedRegion()) || rs[0]).cur;
-      const r = quickRegion(g);
-      if (st.amount == null) st.amount = (r.quick && r.quick[1]) || steamLimits(g, r)[0];
+      const r = quickRegion(g), [min, max] = steamLimits(g, r);
       form = `${acc}
         ${rs.length > 1 ? `<div class="po-seg" role="group" aria-label="Регион аккаунта">${rs.map(x => `<button type="button" class="${x === r ? 'on' : ''}" data-po-reg="${esc(x.cur)}">${esc(x.label)} ${esc(x.sign)}</button>`).join('')}</div>` : ''}
-        <label class="po-fld"><span>Сумма пополнения, ${esc(r.sign)}</span><input class="po-in" id="poAmt" inputmode="numeric" autocomplete="off" value="${st.amount}"></label>
-        <div class="po-seg po-qa">${(r.quick || []).map(a => `<button type="button" class="${+st.amount === a ? 'on' : ''}" data-po-amt="${a}">${money(a, r.sign)}</button>`).join('')}</div>`;
+        <label class="po-fld"><span>Сумма — от ${money(min, r.sign)} до ${money(max, r.sign)}</span><span class="po-inw"><input class="po-in po-in-amt" id="poAmt" inputmode="numeric" autocomplete="off" placeholder="0" value="${st.amount ? fmt(st.amount) : ''}"><i>${esc(r.sign)}</i></span></label>`;
     } else {
       const d = D[g.id];
       if (!d.byId[st.pack[g.id]]) st.pack[g.id] = d.items[0].id;
@@ -391,23 +435,22 @@
       <div class="po-qf">
         <div><h3>${g.custom ? 'Пополнить Steam' : esc(g.name)}</h3><p class="po-sub">${g.custom ? 'По логину, в валюте вашего кошелька' : esc(GROUPS.find(x => x.id === D[g.id].group).name)}</p></div>
         ${form}
-        <div class="po-tot"><span>К оплате</span><b id="poPrice">${rub(quickPrice(g))}</b></div>
+        <div class="po-tot"><span>К оплате</span><b id="poPrice">${quickPrice(g)}</b></div>
         <p class="po-err" id="poErr"></p>
         <button type="button" class="cta po-buy" data-po-buy>Купить ${svg('arrow')}</button>
       </div>`;
   }
   function syncQuick() {
     const g = D[st.q].g;
-    $('#poPrice').textContent = rub(quickPrice(g));
+    $('#poPrice').textContent = quickPrice(g);
     $('#poErr').textContent = '';
-    $$('#poQuick [data-po-amt]').forEach(b => b.classList.toggle('on', +b.dataset.poAmt === +st.amount));
   }
   // «Купить» ведёт на страницу игры: там уже выбран товар и подставлены данные, оплата — из панели «Ваш заказ».
   function quickBuy() {
     const g = D[st.q].g, acc = ($('#poAcc') || {}).value || '';
     if (g.custom) {
       const r = quickRegion(g), [min, max] = steamLimits(g, r), a = Math.round(+st.amount || 0);
-      if (a < min || a > max) { $('#poErr').textContent = `Сумма от ${money(min, r.sign)} до ${money(max, r.sign)}`; return; }
+      if (a < min || a > max) { $('#poErr').textContent = a ? `Сумма от ${money(min, r.sign)} до ${money(max, r.sign)}` : 'Введите сумму пополнения'; $('#poAmt').focus(); return; }
       saveRegion(r.cur);
       store.set(FILL, { g: g.id, a: acc.trim(), v: a });
       location.hash = '#/game/' + g.id;
@@ -427,11 +470,8 @@
     if ((b = t.closest('[data-po-q]'))) { st.q = b.dataset.poQ; return renderQuick(); }
     if ((b = t.closest('[data-po-reg]'))) {
       st.reg = b.dataset.poReg;
-      const g = D[st.q].g, r = quickRegion(g);
-      st.amount = (r.quick && r.quick[1]) || steamLimits(g, r)[0];
       return renderQuick();
     }
-    if ((b = t.closest('[data-po-amt]'))) { st.amount = +b.dataset.poAmt; $('#poAmt').value = st.amount; return syncQuick(); }
     if ((b = t.closest('[data-po-buy]'))) return quickBuy();
     if ((b = t.closest('[data-po-steam]'))) {
       const [cur, v] = b.dataset.poSteam.split('|');
@@ -440,7 +480,7 @@
     }
   });
   document.addEventListener('input', e => {
-    if (e.target.id === 'poAmt') { st.amount = +e.target.value.replace(/\D/g, '') || 0; syncQuick(); }
+    if (e.target.id === 'poAmt') { PO.groupDigits(e.target); st.amount = +e.target.value.replace(/\D/g, '') || 0; syncQuick(); }
     if (e.target.id === 'poAcc') st.acc[st.q] = e.target.value;
   });
   document.addEventListener('change', e => { if (e.target.id === 'poPack') { st.pack[st.q] = e.target.value; syncQuick(); } });
