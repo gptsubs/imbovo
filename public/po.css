@@ -84,7 +84,7 @@ select.po-in option{background:var(--panel-2);color:var(--panel-ink)}
 .po-art.ban{background:#121216}
 .po-art .po-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .po-art .po-ic{position:absolute;right:10px;top:10px;width:22%;max-width:46px;aspect-ratio:1;object-fit:cover;z-index:2;border-radius:26%;box-shadow:0 0 0 1.5px rgba(255,255,255,.8),0 6px 16px -4px rgba(0,0,0,.6)}
-.po-art.ban b,.po-art.ban .po-u,.po-art.ban small{z-index:2;text-shadow:0 1px 2px rgba(0,0,0,.6),0 2px 14px rgba(0,0,0,.5)}
+.po-art.ban b,.po-art.ban .po-u,.po-art.ban small{z-index:2;text-shadow:0 1px 2px rgba(0,0,0,.75),0 0 10px rgba(0,0,0,.55),0 2px 22px rgba(0,0,0,.6)}
 .po-art.ban .po-u{opacity:1}
 .po-art.ban small{opacity:.85}
 .po-ci{min-width:0;padding:0 2px;display:flex;flex-direction:column;gap:1px}
