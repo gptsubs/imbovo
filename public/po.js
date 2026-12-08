@@ -177,7 +177,9 @@
   // Игры, добавленные в админке, — по их категории.
   const groupOf = g => GROUP[g.id] || (g.cat === 'cards' || g.cat === 'steam' ? 'wallets' : g.cat === 'tg' ? 'subs' : 'currency');
   const color = g => COLOR[g.id] || '#7b3cff';
-  const banner = g => (BANNERS.has(g.id) && !g.manual ? 'assets/banners/' + g.id + '.webp' : '');
+  // Картинка карточки — баннер с уже «вшитыми» затемнением и размытием снизу (assets/cards, делается из assets/banners):
+  // одним слоем, поэтому при наведении и анимации картинка не может выглянуть из-под затемнения.
+  const banner = g => (BANNERS.has(g.id) && !g.manual ? 'assets/cards/' + g.id + '.webp' : '');
   const deliv = g => { const d = DELIV[kindOf(g)]; return d.how + ' · ' + d.eta; };
 
   // Регионы Steam — как на странице игры: регион без курса (демо, поставщик не ответил) не показываем.
