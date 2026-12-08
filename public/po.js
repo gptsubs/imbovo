@@ -407,7 +407,7 @@
     const f = st.feed === 'all' ? null : p => D[p.g.id].group === st.feed;
     box.innerHTML = topLots(CARDS, f, st.feed === 'all' ? 1 : 2).map(p => p.steam
       ? `<a class="po-c" href="#/game/${esc(p.g.id)}">
-        ${art({ ...p, big: '', title: 'Пополнение Steam', note: PO.steamRegions(p.g).map(r => r.sign).join(' · ') })}<span class="po-ci"><b>Баланс Steam</b><small>${esc(steamRegionsText(p.g))}</small></span><span class="po-pr">Любая сумма</span></a>`
+        ${art({ ...p, big: '', title: 'Пополнение Steam', note: PO.steamRegions(p.g).map(r => r.sign).join(' · ') })}<span class="po-ci"><b>Баланс Steam</b><small>${esc(steamRegionsText(p.g))}</small></span></a>`
       : `<a class="po-c" href="#/game/${esc(p.g.id)}?p=${encodeURIComponent(p.id)}">
         ${art(p)}<span class="po-ci"><b>${esc(p.title)}</b><small>${esc(p.g.name)}</small></span><span class="po-pr">${rub(p.price)}</span></a>`).join('');
     $$('[data-po-feed]').forEach(b => b.classList.toggle('on', b.dataset.poFeed === st.feed));
