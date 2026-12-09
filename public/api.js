@@ -66,7 +66,18 @@ window.API = (function () {
       .replace(/^auth\/(google|discord|steam|telegram)\/demo$/, 'auth/:provider/demo');
     const qs = new URLSearchParams(path.split('?')[1] || '');
     switch (key) {
-      case 'GET config': return { paymentMode: 'demo', fulfillmentMode: 'auto_demo', supportBot: 'vaigame_bot', topup: { min: 100, max: 50000 } };
+      case 'GET config': return { paymentMode: 'demo', fulfillmentMode: 'auto_demo', supportBot: 'vaigame_bot', topup: { min: 100, max: 50000 },
+        ref: { pct: 5, discPct: 5, discMax: 200, holdDays: 7, gamesOff: ['steam'], gamesOffNames: ['Steam'] } };
+      // «Пригласи друга» в демо: ссылка и пустая статистика; переводы и вывод — только на настоящем сайте.
+      case 'GET ref/offer': return { offer: null };
+      case 'GET ref': {
+        if (!me) fail('Войдите в аккаунт.');
+        const code = 'DEMO' + String(me.id).slice(-4);
+        return { on: true, code, link: `${location.origin}/?ref=${code}`, shortLink: `${location.origin}/r/${code}`, pct: 5, friendPct: 5, friendMax: 200,
+          holdDays: 7, gamesOff: ['Steam'], balance: 0, hold: 0, earned: 0, paidOut: 0, stats: { clicks: 0, friends: 0, buyers: 0 },
+          friends: [], holdList: [], history: [], invitedBy: null, blogger: false };
+      }
+      case 'POST ref/transfer': case 'POST ref/withdraw': fail('В демо-версии переводы недоступны.');
       case 'GET balance': {
         if (!me) fail('Войдите в аккаунт.');
         return { balance: me.balance || 0, history: (s.btx || []).filter(t => t.userId === me.id).reverse().slice(0, 30) };
@@ -306,7 +317,13 @@ window.API = (function () {
     isDemo: detect,
     config: () => call('GET', 'config'),
     catalog: async () => (await detect()) ? getCatalog() : real('GET', 'catalog'),
-    checkPromo: (code, amount) => call('POST', 'promo/check', { code, amount }),
+    checkPromo: (code, amount, gameId) => call('POST', 'promo/check', { code, amount, gameId }),
+    // «Пригласи друга»: скидка, которая ждёт покупателя; кабинет пригласившего; перевод на баланс сайта; вывод (блогеры).
+    refOffer: () => call('GET', 'ref/offer'),
+    ref: () => call('GET', 'ref'),
+    refTransfer: b => call('POST', 'ref/transfer', b),
+    refWithdraw: b => call('POST', 'ref/withdraw', b),
+    refCancelWithdrawal: id => call('POST', `ref/withdrawals/${encodeURIComponent(id)}/cancel`, {}),
     me: () => call('GET', 'me'),
     login: b => call('POST', 'auth/login', b),
     register: b => call('POST', 'auth/register', b),
@@ -356,6 +373,11 @@ window.API = (function () {
       userDetail: id => call('GET', `admin/users/${encodeURIComponent(id)}`),
       updateUser: (id, b) => call('POST', `admin/users/${encodeURIComponent(id)}`, b),
       userBalance: (id, b) => call('POST', `admin/users/${encodeURIComponent(id)}/balance`, b),
+      userRef: (id, b) => call('POST', `admin/users/${encodeURIComponent(id)}/ref`, b),
+      ref: () => call('GET', 'admin/ref'),
+      refLoss: pct => call('GET', `admin/ref/loss?${new URLSearchParams({ pct })}`),
+      refSettings: b => call('POST', 'admin/ref/settings', b),
+      refWithdrawal: (id, b) => call('POST', `admin/ref/withdrawals/${encodeURIComponent(id)}`, b),
       endUserSessions: id => call('POST', `admin/users/${encodeURIComponent(id)}/sessions/end`, {}),
       // Вход в админку по коду из приложения-аутентификатора.
       tfa: () => call('GET', 'admin/2fa'),

@@ -29,9 +29,22 @@
     'review.hide': 'отзыв скрыт/показан', 'review.delete': 'удалён отзыв', 'review.reply.delete': 'удалён ответ на отзыв',
     'request.clear': 'заявки очищены', 'request.delete': 'удалена заявка', 'broadcast': 'рассылка',
     'suppliers.auto': 'автозакуп вкл/выкл', 'suppliers.markup': 'наценка', 'suppliers.settings': 'настройки поставщика',
+    'ref.settings': 'рефералы: условия', 'ref.payout': 'рефералы: выплата', 'ref.reject': 'рефералы: отказ в выводе', 'user.ref': 'рефералы: пользователь',
   };
   // Операции по балансу покупателя
-  const TXL = { topup: 'Пополнение', order: 'Оплата заказа', refund: 'Возврат за заказ', admin: 'Изменение админом' };
+  const TXL = { topup: 'Пополнение', order: 'Оплата заказа', refund: 'Возврат за заказ', admin: 'Изменение админом', referral: 'С реферального баланса' };
+  // «Пригласи друга»: операции по реферальному балансу, статусы заявок на вывод, отметки «похоже на самого себя».
+  const RTXL = { reward: 'Начисление', reversal: 'Отмена начисления', transfer: 'На баланс сайта', withdraw: 'Заявка на вывод', withdraw_back: 'Возврат по заявке', admin: 'Изменение админом' };
+  const WDL = { pending: 'Ждёт выплаты', paid: 'Выплачено', rejected: 'Отклонено', canceled: 'Отменил сам' };
+  const WDC = { pending: 'adm-p', paid: 'ok', rejected: 'bad', canceled: '' };
+  const FLAGL = { same_browser: 'тот же браузер', same_ip: 'тот же IP' };
+  const VIAL = { link: 'по ссылке', code: 'по коду' };
+  const flagPill = f => f ? `<span class="adm-pill bad" title="При регистрации друга совпал ${f === 'same_browser' ? 'браузер' : 'IP-адрес'} с пригласившим — возможно, это он сам">${FLAGL[f] || f}</span>` : '';
+  const flagsCell = f => !f || !(f.browser || f.ip) ? '<span class="mut">—</span>'
+    : [f.browser ? `<span class="adm-pill bad">браузер: ${f.browser}</span>` : '', f.ip ? `<span class="adm-pill bad">IP: ${f.ip}</span>` : ''].join(' ');
+  const newKey = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+  // Ключ начисления — «заказ:N»: N > 1, если заказ вернули и он снова стал выполненным. Ключ заявки или правки — как есть.
+  const refLabel = h => ['reward', 'reversal'].includes(h.kind) ? h.ref.replace(/:(\d+)$/, (m, n) => n === '1' ? '' : ` (${n}-е начисление)`) : h.ref.startsWith('adm-') ? '' : h.ref;
   // Смена статуса: при отмене заказа, оплаченного с баланса, сервер возвращает деньги на баланс.
   // Отмена, пока идёт закупка у поставщика или после того, как покупатель открыл код, — только после подтверждения.
   const setOrderStatus = async (id, st) => {
@@ -200,6 +213,8 @@
     if (rEl) { rEl.textContent = s.gameRequests || 0; rEl.hidden = !(s.gameRequests > 0); }
     const rvEl = $('#rvCnt');
     if (rvEl) { rvEl.textContent = s.unrepliedReviews || 0; rvEl.hidden = !(s.unrepliedReviews > 0); }
+    const refEl = $('#refCnt');
+    if (refEl) { refEl.textContent = s.refWithdrawals || 0; refEl.hidden = !(s.refWithdrawals > 0); }
     const top = (s.topGames || []).map(g => `<li><span>${esc(gamesMap[g.gameId]?.name || g.gameId)}</span><b>${rub(g.s)}</b></li>`).join('') || '<li class="mut">Пока нет оплат</li>';
     $('#stats').innerHTML = `
       <div class="kpi"><small>Выручка</small><b>${rub(s.revenue)}</b><span>сегодня ${rub(s.revenueToday)}${s.balances || s.topupsToday ? `<br>на балансах ${rub(s.balances)} у ${s.balanceUsers} · пополнено сегодня ${rub(s.topupsToday)}` : ''}</span></div>
@@ -257,7 +272,7 @@
     if (tab === 'orders') {
       const { orders } = await API.admin.orders($('#statusFilter').value, q);
       box.innerHTML = `<div class="adm-table ord-table">${orders.length ? `<table><thead><tr><th>Заказ</th><th>Товар</th><th>Куда</th><th>Покупатель</th><th>Сумма</th><th>Создан</th><th>Код</th><th>Поставщик</th><th>Статус</th></tr></thead><tbody>${orders.map(o => `
-        <tr><td class="mono">${esc(o.id)}${o.promoCode ? `<small>🏷 ${esc(o.promoCode)} (−${rub(o.discount)})</small>` : ''}</td>
+        <tr><td class="mono">${esc(o.id)}${o.promoCode ? `<small>🏷 ${esc(o.promoCode)} (−${rub(o.discount)})</small>` : ''}${o.refUser ? `<small title="Покупатель пришёл по приглашению: пригласившему начислится процент">🎁 приглашён #${o.refUser}${o.refDisc ? ` (−${rub(o.refDisc)})` : ''}</small>` : ''}</td>
           <td><div class="gm">${gamesMap[o.gameId] ? `<img src="${esc(gIcon(gamesMap[o.gameId]))}" alt="">` : ''}<span>${esc(o.title)}</span></div></td>
           <td class="acc"><span class="mono">${esc(o.account)}</span></td>
           <td class="who"><button type="button" class="user-link" data-uid="${o.userId}">${esc(o.userName || '—')}</button><small>${esc(o.userEmail || 'id ' + o.userId)}</small></td>
@@ -655,6 +670,139 @@
       return;
     }
 
+    if (tab === 'ref') {
+      let d;
+      try { d = await API.admin.ref(); }
+      catch (e) { box.innerHTML = `<p class="empty">${esc(e.message === 'Нет такого метода.' ? 'В демо-режиме рефералы недоступны.' : e.message)}</p>`; return; }
+      if (tab !== 'ref') return;
+      const st = d.settings, t = d.totals;
+      const pending = d.withdrawals.filter(w => w.status === 'pending');
+      const done = d.withdrawals.filter(w => w.status !== 'pending');
+      const gameName = id => gamesMap[id]?.name || id;
+      const wdRow = w => `<tr>
+          <td class="mono">${esc(w.id)}<small>${when(w.createdAt)}</small></td>
+          <td class="who"><button type="button" class="user-link" data-uid="${w.userId}">${esc(w.userName)}</button><small>#${w.userId}${w.userEmail ? ' · ' + esc(w.userEmail) : ''}${w.blogger ? '' : ' · <b class="neg">не блогер</b>'}</small></td>
+          <td class="num">${rub(w.amount)}</td>
+          <td><b>${esc(w.method)}</b><small class="wd-det">${esc(w.details)}</small></td>
+          <td>${w.flags.friends ? `${w.flags.friends} ${plural(w.flags.friends, 'друг', 'друга', 'друзей')}` : '<span class="mut">нет друзей</span>'}<div style="margin-top:3px">${flagsCell(w.flags)}</div></td>
+          <td>${w.status === 'pending'
+            ? `<div class="wd-act"><button type="button" class="adm-btn adm-btn-sm adm-btn-accent" data-wd-paid="${esc(w.id)}">Выплачено</button><button type="button" class="adm-btn adm-btn-sm adm-btn-danger" data-wd-reject="${esc(w.id)}">Отклонить</button></div>`
+            : `<span class="adm-pill ${WDC[w.status]}">${WDL[w.status] || w.status}</span><small>${when(w.decidedAt)}${w.decidedBy ? ' · ' + esc(w.decidedBy) : ''}</small>${w.note ? `<small>${esc(w.note)}</small>` : ''}`}</td>
+        </tr>`;
+      const wdTable = list => `<div class="adm-table"><table><thead><tr><th>Заявка</th><th>Пользователь</th><th class="num">Сумма</th><th>Куда</th><th>Проверка</th><th>Решение</th></tr></thead><tbody>${list.map(wdRow).join('')}</tbody></table></div>`;
+      const lossText = l => !l.total ? 'Себестоимость товаров пока неизвестна — откройте «Поставщики», чтобы загрузить цены.'
+        : !l.losing ? `При ${pct(l.pct)} пригласившему начисление меньше прибыли на всех ${l.total} товарах с известной себестоимостью.`
+        : `При ${pct(l.pct)} пригласившему начисление больше прибыли на ${l.losing} из ${l.total} товаров: ${l.examples.map(x => `${esc(x.game)} — ${esc(x.title)} (прибыль ${rub(x.profit)}, начисление ${rub(x.reward)})`).join('; ')}${l.losing > l.examples.length ? ' и др.' : ''}.`;
+      box.innerHTML = `
+        <div class="adm-panel">
+          <div class="sup-kv ref-kv">
+            <div><small>Пришли по приглашению</small><b>${t.friends}</b><span>купили: ${t.buyers}</span></div>
+            <div><small>Начислено пригласившим</small><b>${rub(t.earned)}</b><span>в ожидании ${rub(t.hold)}</span></div>
+            <div><small>На реферальных балансах</small><b>${rub(t.balances)}</b><span>переведено на баланс сайта ${rub(t.transferred)}</span></div>
+            <div><small>Скидки друзьям</small><b>${rub(t.discounts)}</b><span>выплачено блогерам ${rub(t.paidOut)}</span></div>
+          </div>
+        </div>
+        <div class="adm-panel">
+          <div class="sup-head"><h3>Заявки на вывод</h3>${pending.length ? `<span class="adm-pill adm-p">ждут: ${pending.length}</span>` : ''}</div>
+          ${pending.length ? wdTable(pending) : '<p class="mut">Новых заявок нет.</p>'}
+          <p class="sup-note">Деньги переводите вручную по реквизитам из заявки, затем нажмите «Выплачено». При отказе сумма вернётся на реферальный баланс, причину увидит пользователь. «Проверка» — сколько друзей пришли с того же браузера или IP, что и он сам: так часто выглядит приглашение самого себя.</p>
+          ${done.length ? `<details class="ref-done"><summary>Обработанные заявки (${done.length})</summary>${wdTable(done)}</details>` : ''}
+        </div>
+        <form class="adm-panel" id="refSet" novalidate>
+          <div class="sup-head"><h3>Условия программы</h3><span class="adm-sp"></span><button type="submit" class="adm-btn adm-btn-accent adm-btn-sm">Сохранить</button></div>
+          <button type="button" class="sup-sw" id="refOn" aria-pressed="${st.on}"><span class="tgl${st.on ? ' on' : ''}"></span><span>${st.on ? 'Программа работает' : 'Программа выключена: ссылки не действуют, скидок и новых начислений нет'}</span></button>
+          <div class="sup-set ref-set">
+            <label><span>Пригласившему, % с покупки</span><input type="number" step="0.5" min="0" max="50" id="rsPct" value="${st.pct}"></label>
+            <label><span>Скидка другу на первую покупку, %</span><input type="number" step="0.5" min="0" max="50" id="rsDisc" value="${st.discPct}"></label>
+            <label><span>Скидка другу не больше, ₽</span><input type="number" step="10" min="0" id="rsDiscMax" value="${st.discMax}"></label>
+            <label><span>Ожидание начисления, дней</span><input type="number" step="1" min="0" max="90" id="rsHold" value="${st.holdDays}"></label>
+            <label><span>Вывод для блогеров от, $</span><input type="number" step="1" min="1" id="rsMin" value="${st.minUsd}"></label>
+            <label><span>Это по курсу</span><input type="text" disabled value="${rub(st.minRub)} (курс ${Number(st.usdRate).toLocaleString('ru-RU', { maximumFractionDigits: 2 })} ₽)"></label>
+          </div>
+          <p class="sup-note${d.loss.losing ? ' bad' : ''}" id="rsLoss">${lossText(d.loss)}</p>
+          <div class="ref-games">
+            <span>Без программы (ни скидки, ни начислений):</span>
+            <div id="rsGames">${st.gamesOff.map(id => `<span class="adm-pill" data-g="${esc(id)}">${esc(gameName(id))} <button type="button" data-g-del="${esc(id)}" aria-label="Убрать">×</button></span>`).join('')}</div>
+            <select id="rsGameAdd"><option value="">+ Добавить игру</option>${fullCatalog.games.filter(g => !g.partner && !st.gamesOff.includes(g.id)).map(g => `<option value="${esc(g.id)}">${esc(g.name)}</option>`).join('')}</select>
+          </div>
+          <div class="ref-methods">
+            <span>Способы вывода для блогеров:</span>
+            <div id="rsMethods">${st.methods.map(m => `<div class="ref-m" data-mid="${esc(m.id)}"><input type="text" class="rm-name" value="${esc(m.name)}" placeholder="Название, например СБП" maxlength="40"><input type="text" class="rm-hint" value="${esc(m.hint || '')}" placeholder="Что указать: номер телефона и банк…" maxlength="120"><button type="button" class="adm-btn adm-btn-sm" data-m-del aria-label="Убрать способ">×</button></div>`).join('')}</div>
+            <button type="button" class="adm-btn adm-btn-sm" id="rsMethodAdd">+ Способ вывода</button>
+          </div>
+        </form>
+        <div class="adm-panel">
+          <div class="sup-head"><h3>Пригласившие</h3><small class="mut">блогеры — сверху</small></div>
+          ${d.referrers.length ? `<div class="adm-table"><table><thead><tr><th>Пользователь</th><th>Код</th><th class="num">Условия</th><th class="num">Переходы</th><th class="num">Друзья</th><th class="num">Купили</th><th class="num">Начислено</th><th class="num">Баланс</th><th class="num">Выплачено</th><th>Проверка</th></tr></thead><tbody>${d.referrers.map(r => `
+            <tr class="clickable" data-open-user="${r.id}">
+              <td><b>${esc(r.name)}</b> ${r.blogger ? '<span class="adm-pill adm-p">блогер</span>' : ''}${r.off ? ' <span class="adm-pill bad">выключен</span>' : ''}${r.banned ? ' <span class="adm-pill bad">ЧС</span>' : ''}<small>#${r.id}${r.email ? ' · ' + esc(r.email) : ''}</small></td>
+              <td class="mono">${esc(r.code || '—')}</td>
+              <td class="num">${pct(r.pct ?? st.pct)}<small>другу ${pct(r.discPct ?? st.discPct)} до ${rub(r.discMax ?? st.discMax)}</small></td>
+              <td class="num">${r.clicks}</td>
+              <td class="num">${r.friends}</td>
+              <td class="num">${r.buyers}</td>
+              <td class="num">${rub(r.earned)}${r.hold ? `<small>ждёт ${rub(r.hold)}</small>` : ''}</td>
+              <td class="num${r.balance < 0 ? ' neg' : ''}">${rub(r.balance)}</td>
+              <td class="num">${r.paid ? rub(r.paid) : '—'}</td>
+              <td>${flagsCell(r.flags)}</td>
+            </tr>`).join('')}</tbody></table></div>` : '<p class="mut">Пока никто никого не пригласил.</p>'}
+        </div>`;
+      box.querySelectorAll('[data-uid]').forEach(b => (b.onclick = e => { e.stopPropagation(); openUserModal(b.dataset.uid); }));
+      box.querySelectorAll('[data-open-user]').forEach(tr => (tr.onclick = () => openUserModal(tr.dataset.openUser)));
+      // Заявки: «Выплачено» — после перевода денег; «Отклонить» — с причиной, сумма вернётся на реферальный баланс.
+      box.querySelectorAll('[data-wd-paid]').forEach(b => (b.onclick = async () => {
+        const w = pending.find(x => x.id === b.dataset.wdPaid);
+        const note = prompt(`Заявка ${w.id}: ${rub(w.amount)} → ${w.method}, ${w.details}\nПолучатель: ${w.userName} (#${w.userId})\n\nОтметить выплаченной? Сначала переведите деньги.\nКомментарий для пользователя (необязательно), например номер перевода:`, '');
+        if (note === null) return;
+        b.disabled = true;
+        try { await API.admin.refWithdrawal(w.id, { action: 'paid', note }); toast(`${w.id}: выплачено`); stats(); renderTab(); }
+        catch (e) { toast(e.message); renderTab(); }
+      }));
+      box.querySelectorAll('[data-wd-reject]').forEach(b => (b.onclick = async () => {
+        const w = pending.find(x => x.id === b.dataset.wdReject);
+        const note = prompt(`Отклонить заявку ${w.id} на ${rub(w.amount)}?\nСумма вернётся на реферальный баланс ${w.userName}.\n\nПричина — её увидит пользователь:`, '');
+        if (note === null) return;
+        if (note.trim().length < 3) return toast('Напишите причину — её увидит пользователь');
+        b.disabled = true;
+        try { await API.admin.refWithdrawal(w.id, { action: 'reject', note }); toast(`${w.id}: отклонено, ${rub(w.amount)} вернулись на реферальный баланс`); stats(); renderTab(); }
+        catch (e) { toast(e.message); renderTab(); }
+      }));
+      // Условия: выключатель, игры без программы, способы вывода, пересчёт «в минус» при смене процента.
+      let on = st.on;
+      const gamesOff = [...st.gamesOff];
+      $('#refOn').onclick = () => {
+        on = !on;
+        $('#refOn').setAttribute('aria-pressed', on);
+        $('#refOn').innerHTML = `<span class="tgl${on ? ' on' : ''}"></span><span>${on ? 'Программа работает' : 'Программа выключена: ссылки не действуют, скидок и новых начислений нет'}</span>`;
+      };
+      const drawGames = () => {
+        $('#rsGames').innerHTML = gamesOff.map(id => `<span class="adm-pill" data-g="${esc(id)}">${esc(gameName(id))} <button type="button" data-g-del="${esc(id)}" aria-label="Убрать">×</button></span>`).join('') || '<span class="mut">все игры участвуют</span>';
+        $('#rsGameAdd').innerHTML = `<option value="">+ Добавить игру</option>${fullCatalog.games.filter(g => !g.partner && !gamesOff.includes(g.id)).map(g => `<option value="${esc(g.id)}">${esc(g.name)}</option>`).join('')}`;
+      };
+      $('#rsGames').onclick = e => { const b = e.target.closest('[data-g-del]'); if (!b) return; gamesOff.splice(gamesOff.indexOf(b.dataset.gDel), 1); drawGames(); };
+      $('#rsGameAdd').onchange = e => { if (e.target.value) { gamesOff.push(e.target.value); drawGames(); } };
+      $('#rsMethodAdd').onclick = () => {
+        $('#rsMethods').insertAdjacentHTML('beforeend', '<div class="ref-m" data-mid=""><input type="text" class="rm-name" placeholder="Название, например USDT" maxlength="40"><input type="text" class="rm-hint" placeholder="Что указать: адрес кошелька, сеть…" maxlength="120"><button type="button" class="adm-btn adm-btn-sm" data-m-del aria-label="Убрать способ">×</button></div>');
+        $('#rsMethods .ref-m:last-child .rm-name').focus();
+      };
+      $('#rsMethods').onclick = e => { if (e.target.closest('[data-m-del]')) e.target.closest('.ref-m').remove(); };
+      let lossT;
+      $('#rsPct').oninput = () => {
+        clearTimeout(lossT);
+        lossT = setTimeout(async () => {
+          try { const l = await API.admin.refLoss($('#rsPct').value); $('#rsLoss').innerHTML = lossText(l); $('#rsLoss').classList.toggle('bad', l.losing > 0); } catch (e) {}
+        }, 300);
+      };
+      $('#refSet').onsubmit = async e => {
+        e.preventDefault();
+        const methods = $$('#rsMethods .ref-m').map(r => ({ id: r.dataset.mid, name: r.querySelector('.rm-name').value, hint: r.querySelector('.rm-hint').value })).filter(m => m.name.trim());
+        const body = { on, pct: $('#rsPct').value, discPct: $('#rsDisc').value, discMax: $('#rsDiscMax').value, holdDays: $('#rsHold').value, minUsd: $('#rsMin').value, gamesOff, methods };
+        if (!on && st.on && !confirm('Выключить программу? Ссылки перестанут действовать, друзья не получат скидку, новых начислений не будет. Уже начисленное останется на балансах.')) return;
+        try { await API.admin.refSettings(body); toast('Условия сохранены'); renderTab(); } catch (ex) { toast(ex.message); }
+      };
+      return;
+    }
+
     if (tab === 'broadcast') {
       const info = await API.admin.broadcastCount();
       box.innerHTML = `
@@ -845,6 +993,7 @@
               <td class="mono">${rub(t.balanceAfter)}</td></tr>`).join('')}</tbody></table></div>`
             : '<p class="mut" style="margin-top:8px">Операций по балансу не было.</p>'}
         </div>
+        ${refBoxHtml(u)}
         <h3 style="font-size:15px;margin-top:12px">История заказов (${u.orders.length})</h3>
         <div class="u-orders">${u.orders.length ? `<table><thead><tr><th>Заказ</th><th>Товар</th><th>Аккаунт</th><th>Сумма</th><th>Дата</th><th>Статус</th></tr></thead><tbody>${u.orders.map(o => `
           <tr>
@@ -896,6 +1045,7 @@
           openUserModal(u.id); stats(); renderTab();
         } catch (e) { toast(e.message); }
       };
+      bindRefBox(u);
       body.querySelectorAll('[data-ust]').forEach(sel => (sel.onchange = async () => {
         try { const r = await setOrderStatus(sel.dataset.ust, sel.value); sel.className = 'stsel s-' + sel.value; statusToast(sel.dataset.ust, sel.value, r); stats(); renderTab(); if (r && r.refunded) openUserModal(u.id); }
         catch (e) { toast(e.message); openUserModal(u.id); }
@@ -903,6 +1053,101 @@
     } catch (e) {
       body.innerHTML = `<button type="button" class="icon-btn x" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button><p class="empty">${esc(e.message)}</p>`;
     }
+  }
+
+  // ───────── Карточка пользователя: «Пригласи друга» ─────────
+  // Блогер (может выводить деньги), свой код, процент и скидка его друзьям, выключение, отвязка, правка реферального баланса.
+  function refBoxHtml(u) {
+    const r = u.ref, df = r.defaults;
+    return `<div class="u-box ref-box" style="margin-bottom:12px">
+      <h4>Пригласи друга: <span class="u-h-val${r.balance < 0 ? ' neg' : ''}">${rub(r.balance)}</span>${r.hold ? ` <span class="mut" style="text-transform:none;letter-spacing:0">+ ${rub(r.hold)} в ожидании</span>` : ''}</h4>
+      <p>${r.code ? `Код <b class="mono">${esc(r.code)}</b> · <a href="${esc(r.link)}" target="_blank" rel="noopener" class="kpi-link">ссылка</a> · переходов: <b>${r.clicks}</b> · друзей: <b>${r.friends.length}</b>` : '<span class="mut">Код появится, когда пользователь откроет «Пригласи друга» — или задайте его ниже.</span>'}</p>
+      ${r.invitedBy ? `<p style="margin-top:6px">Пришёл от <button type="button" class="user-link kpi-link" data-ref-uid="${r.invitedBy.id}">${esc(r.invitedBy.name)} #${r.invitedBy.id}</button> ${VIAL[r.invitedBy.via] || ''} ${when(r.invitedBy.at)} ${flagPill(r.invitedBy.flag)} <button type="button" class="adm-btn adm-btn-sm" id="urUnbind" title="Пригласивший больше не будет получать процент с покупок этого пользователя">Отвязать</button></p>` : ''}
+      <div class="ref-tg">
+        <button type="button" class="sup-sw" id="urBlogger" aria-pressed="${r.blogger}"><span class="tgl${r.blogger ? ' on' : ''}"></span><span>Блогер: может выводить деньги</span></button>
+        <button type="button" class="sup-sw" id="urOff" aria-pressed="${r.off}"><span class="tgl${r.off ? ' on' : ''}"></span><span>Программа выключена для него</span></button>
+      </div>
+      <div class="sup-set ref-uset">
+        <label><span>Код</span><input type="text" id="urCode" value="${esc(r.code || '')}" maxlength="24" placeholder="например, ALISA"></label>
+        <label><span>Ему, % (пусто — ${pct(df.pct)})</span><input type="number" step="0.5" min="0" max="50" id="urPct" value="${r.pct ?? ''}" placeholder="${df.pct}"></label>
+        <label><span>Скидка друзьям, % (пусто — ${pct(df.discPct)})</span><input type="number" step="0.5" min="0" max="50" id="urDisc" value="${r.discPct ?? ''}" placeholder="${df.discPct}"></label>
+        <label><span>Скидка не больше, ₽ (пусто — ${df.discMax})</span><input type="number" step="10" min="0" id="urDiscMax" value="${r.discMax ?? ''}" placeholder="${df.discMax}"></label>
+      </div>
+      <p class="sup-note bad" id="urLoss" hidden></p>
+      <div style="display:flex;justify-content:flex-end;margin-top:8px"><button type="button" class="adm-btn adm-btn-accent adm-btn-sm" id="urSave">Сохранить условия</button></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+        <input type="text" id="urAdjAmt" inputmode="decimal" placeholder="+500 или −200" style="width:140px;flex:none">
+        <input type="text" id="urAdjNote" placeholder="Причина — её увидит пользователь" maxlength="200" style="flex:1;min-width:180px">
+        <button type="button" class="adm-btn adm-btn-sm" id="urAdjGo">Изменить реферальный баланс</button>
+      </div>
+      ${r.friends.length ? `<div class="u-orders" style="max-height:220px;margin-top:12px"><table><thead><tr><th>Друг</th><th>Пришёл</th><th>Проверка</th><th>Покупок</th><th>На сумму</th><th>Начислено</th></tr></thead><tbody>${r.friends.map(f => `
+        <tr><td><button type="button" class="user-link" data-ref-uid="${f.id}">${esc(f.name)}</button> <span class="mut">#${f.id}</span></td>
+          <td>${when(f.at)}<br><span class="mut">${VIAL[f.via] || ''}</span></td><td>${flagPill(f.flag) || '<span class="mut">—</span>'}</td>
+          <td class="mono">${f.buys}</td><td class="mono">${rub(f.spent)}</td><td class="mono"><b>${rub(f.earned)}</b></td></tr>`).join('')}</tbody></table></div>` : ''}
+      ${r.history.length ? `<div class="u-orders" style="max-height:200px;margin-top:10px"><table><thead><tr><th>Дата</th><th>Операция</th><th>Сумма</th><th>Остаток</th></tr></thead><tbody>${r.history.map(h => `
+        <tr><td>${when(h.at)}</td>
+          <td>${esc(RTXL[h.kind] || h.kind)}${h.friend ? ` <span class="mut">${esc(h.friend)}</span>` : ''}${h.ref && refLabel(h) ? ` <span class="mono">${esc(refLabel(h))}</span>` : ''}${h.note ? `<br><span class="mut">${esc(h.note)}</span>` : ''}</td>
+          <td class="mono"><b${h.amount > 0 ? ' style="color:var(--ok)"' : ''}>${h.amount > 0 ? '+' : '−'}${rub(Math.abs(h.amount))}</b></td>
+          <td class="mono">${rub(h.balanceAfter)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+      ${r.withdrawals.length ? `<p style="margin-top:10px">Заявки на вывод: ${r.withdrawals.map(w => `<span class="adm-pill ${WDC[w.status]}" title="${esc(w.method)} · ${esc(w.details)}${w.note ? ' · ' + esc(w.note) : ''}">${esc(w.id)} · ${rub(w.amount)} · ${WDL[w.status] || w.status}</span>`).join(' ')}</p>` : ''}
+    </div>`;
+  }
+  let refAdjPending = null;
+  function bindRefBox(u) {
+    const r = u.ref;
+    const save = async (b, msg) => {
+      try { await API.admin.userRef(u.id, b); toast(msg); openUserModal(u.id); if (tab === 'ref') renderTab(); }
+      catch (e) { toast(e.message); }
+    };
+    $$('#userModalBody [data-ref-uid]').forEach(b => (b.onclick = () => openUserModal(b.dataset.refUid)));
+    if ($('#urUnbind')) $('#urUnbind').onclick = () => {
+      if (confirm(`Отвязать ${u.name} от ${r.invitedBy.name}? Пригласивший перестанет получать процент с его будущих покупок.`)) save({ unbind: true }, 'Отвязан от пригласившего');
+    };
+    $('#urBlogger').onclick = () => {
+      if (confirm(r.blogger ? `Убрать статус блогера у ${u.name}? Выводить деньги он больше не сможет, только переводить на баланс сайта.` : `Сделать ${u.name} блогером? Он сможет выводить реферальный баланс деньгами.`)) save({ blogger: !r.blogger }, r.blogger ? 'Больше не блогер' : 'Теперь блогер');
+    };
+    $('#urOff').onclick = () => {
+      if (confirm(r.off ? `Включить программу для ${u.name} снова?` : `Выключить программу для ${u.name}? Его ссылка перестанет давать скидку, начисления будут ждать, переводы и вывод — недоступны.`)) save({ off: !r.off }, r.off ? 'Программа включена' : 'Программа выключена');
+    };
+    // Процент выше обычного: показываем, на скольких товарах начисление больше прибыли.
+    let lossT;
+    const lossCheck = () => {
+      clearTimeout(lossT);
+      const v = Number($('#urPct').value);
+      if (!$('#urPct').value || !(v > r.defaults.pct)) { $('#urLoss').hidden = true; return; }
+      lossT = setTimeout(async () => {
+        try {
+          const l = await API.admin.refLoss(v);
+          $('#urLoss').textContent = !l.total ? 'Себестоимость товаров неизвестна — проверить, уйдут ли товары в минус, не получится.'
+            : l.losing ? `При ${pct(v)} начисление больше прибыли на ${l.losing} из ${l.total} товаров — например, ${l.examples.slice(0, 3).map(x => `${x.game} — ${x.title}: прибыль ${rub(x.profit)}, начисление ${rub(x.reward)}`).join('; ')}.`
+            : `При ${pct(v)} все ${l.total} товаров с известной себестоимостью остаются в плюсе.`;
+          $('#urLoss').classList.toggle('bad', l.losing > 0);
+          $('#urLoss').hidden = false;
+        } catch (e) {}
+      }, 300);
+    };
+    $('#urPct').oninput = lossCheck;
+    lossCheck();
+    $('#urSave').onclick = () => save({ code: $('#urCode').value, pct: $('#urPct').value, discPct: $('#urDisc').value, discMax: $('#urDiscMax').value }, 'Условия сохранены');
+    $('#urAdjGo').onclick = async e => {
+      const btn = e.currentTarget;
+      if (btn.disabled) return;
+      const raw = $('#urAdjAmt').value.trim(), note = $('#urAdjNote').value.trim();
+      const n = Math.round(Number(raw.replace(/[\s ]/g, '').replace(/[−–—]/g, '-').replace(',', '.')));
+      if (!n) return toast('Укажите сумму: например 500 или −200');
+      if (note.length < 3) return toast('Напишите причину — её увидит пользователь');
+      if (!confirm(`${n > 0 ? 'Начислить' : 'Списать'} ${rub(Math.abs(n))} ${n > 0 ? 'на реферальный баланс' : 'с реферального баланса'} ${u.name}?`)) return;
+      const sig = `${u.id}|${n}|${note}`;
+      if (!refAdjPending || refAdjPending.sig !== sig) refAdjPending = { sig, key: newKey() };
+      btn.disabled = true;
+      try {
+        const res = await API.admin.userRef(u.id, { adjust: { amount: n, note, reqKey: refAdjPending.key } });
+        refAdjPending = null;
+        toast(`Реферальный баланс ${u.name}: ${rub(res.refBalance)}`);
+        openUserModal(u.id); stats();
+        if (tab === 'ref') renderTab();
+      } catch (ex) { toast(ex.message); btn.disabled = false; }
+    };
   }
 
   // ───────── Товары игры (из каталога и ручные) и ручные игры ─────────

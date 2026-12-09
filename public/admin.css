@@ -292,3 +292,36 @@ body.adm{min-height:100vh}
   .ord-table th:last-child,.ord-table td:last-child{position:static;box-shadow:none}
   .adm-top{position:static}
 }
+
+/* ───────── Пригласи друга ───────── */
+.ref-kv{grid-template-columns:repeat(4,minmax(0,1fr))}
+.wd-act{display:flex;gap:6px;flex-wrap:wrap}
+.adm-table td small.wd-det{color:var(--ink-2);max-width:260px;overflow-wrap:anywhere}
+.ref-done{margin-top:14px}
+.ref-done summary{cursor:pointer;font-weight:600;font-size:13.5px;color:var(--lime-2);margin-bottom:10px}
+.ref-set{grid-template-columns:repeat(3,minmax(0,1fr))}
+.ref-set input:disabled{color:var(--muted);background:var(--chip)}
+.ref-games,.ref-methods{margin-top:14px;display:flex;flex-direction:column;gap:8px;font-size:13.5px}
+.ref-games>span,.ref-methods>span{font-size:12px;color:var(--muted)}
+#rsGames{display:flex;flex-wrap:wrap;gap:6px}
+#rsGames .adm-pill{font-size:12.5px;padding:4px 6px 4px 10px;display:inline-flex;align-items:center;gap:4px}
+#rsGames .adm-pill button{width:18px;height:18px;border-radius:50%;line-height:1;color:var(--muted)}
+#rsGames .adm-pill button:hover{background:var(--chip-hover);color:var(--danger)}
+.ref-games select{align-self:flex-start;height:36px;border-radius:10px;border:1px solid var(--line);background:var(--bg);padding:0 10px;font:inherit;font-size:13px;color:var(--ink);max-width:100%}
+.ref-m{display:grid;grid-template-columns:minmax(0,.7fr) minmax(0,1.3fr) auto;gap:8px}
+.ref-m input{height:38px;border-radius:10px;border:1px solid var(--line);background:var(--bg);padding:0 10px;font-size:13.5px;color:var(--ink);min-width:0}
+.ref-methods>.adm-btn{align-self:flex-start}
+.ref-box .u-h-val{color:var(--ink);font-size:14px;text-transform:none;letter-spacing:0}
+.ref-box .u-h-val.neg{color:var(--danger)}
+.ref-tg{display:flex;flex-wrap:wrap;gap:4px 22px;margin-top:12px}
+.ref-tg .sup-sw{margin-bottom:6px}
+.ref-uset{grid-template-columns:repeat(4,minmax(0,1fr))}
+.ref-uset input{background:var(--surface)}
+.ref-box .sup-note{margin-top:8px}
+@media (max-width:960px){
+  .ref-kv,.ref-set,.ref-uset{grid-template-columns:1fr 1fr}
+}
+@media (max-width:540px){
+  .ref-m{grid-template-columns:1fr auto}
+  .ref-m .rm-hint{grid-column:1/2}
+}

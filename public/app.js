@@ -3,6 +3,7 @@
   const $$ = s => [...document.querySelectorAll(s)];
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const rub = n => Number(n).toLocaleString('ru-RU') + ' ₽';
+  const fmtPct = n => String(Number(n)).replace('.', ',') + '%';
   const icon = g => g.iconUrl || 'assets/games/' + g.icon;
   const store = {
     get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
@@ -68,8 +69,32 @@
   const FEE_NAME = { SBP: 'СБП', CARD: 'оплаты картой', CRYPTO: 'оплаты в USDT' };
   // Пределы пополнения баланса (null — пополнение недоступно).
   let topupLimits = { min: 100, max: 50000 };
+  // «Пригласи друга»: общие условия (null — программа выключена) и скидка, которая ждёт этого покупателя.
+  let refTerms = null, refOffer = null, onRefOffer = null, refUserKey;
+  // Пришли по ссылке приглашения (/?ref=КОД): код уже запомнил сервер, из адреса его убираем, чтобы не разошёлся дальше.
+  let refArrived = false;
+  {
+    const qs = new URLSearchParams(location.search);
+    if (qs.has('ref')) {
+      refArrived = true; qs.delete('ref');
+      history.replaceState(null, '', location.pathname + (qs.toString() ? '?' + qs : '') + location.hash);
+    }
+  }
+  const loadRefOffer = () => API.refOffer().then(r => { refOffer = r.offer || null; }, () => { refOffer = null; }).then(() => {
+    onRefOffer?.();
+    if (refArrived) { refArrived = false; showRefBar(); }
+  });
+  function showRefBar() {
+    if (!refOffer || refOffer.bound) return;
+    const off = refOffer.gamesOff.map(id => byId[id]?.name).filter(Boolean);
+    $('#refBarText').textContent = `Друг пригласил вас в Vaigame: скидка ${fmtPct(refOffer.pct)} на первую покупку, до ${rub(refOffer.max)}. Она применится сама при оформлении${off.length ? `, кроме ${off.join(', ')}` : ''}.`;
+    $('#refBar').hidden = false;
+  }
+  $('#refBarX').onclick = () => ($('#refBar').hidden = true);
   API.config().then(c => {
     if (c && 'topup' in c) topupLimits = c.topup;
+    refTerms = c?.ref || null;
+    $$('[data-ref-link]').forEach(a => (a.hidden = !refTerms));
     if (c && Array.isArray(c.payFees)) { payFees = c.payFees.filter(p => PAY_TEXT[p.method]); onPayFees?.(); }
     if (c && c.supportBot) {
       supportBot = c.supportBot;
@@ -377,6 +402,9 @@
     document.body.classList.toggle('authed', !!user);
     syncGrHint();
     onBalance?.();
+    // Вошли, вышли или сменили аккаунт: привязка к пригласившему и скидка могли измениться.
+    const key = user ? user.id : 0;
+    if (key !== refUserKey) { refUserKey = key; loadRefOffer(); }
   }
   const openAccount = () => (user ? (location.hash = '#/account') : openAuth());
   $('#meBtn').onclick = openAccount;
@@ -508,7 +536,7 @@
     user.balance = n;
     renderUser();
   }
-  const TX_NAME = { topup: 'Пополнение', order: 'Оплата заказа', refund: 'Возврат за заказ' };
+  const TX_NAME = { topup: 'Пополнение', order: 'Оплата заказа', refund: 'Возврат за заказ', referral: 'С реферального баланса' };
   const txHtml = t => {
     const name = t.kind === 'admin' ? (t.amount > 0 ? 'Начисление' : 'Списание') : TX_NAME[t.kind] || 'Операция';
     const sub = [t.kind === 'admin' ? t.note : t.title, fmtDate(t.at)].filter(Boolean).join(' · ');
@@ -644,6 +672,7 @@
       <p class="sub-t">${esc(order.title)}<br>Получатель: <b>${esc(order.account)}</b></p>
       <div class="pay-sum">${rub(order.amount)}</div>
       ${order.fee ? `<p class="pay-fee">${rub(order.amount - order.fee)} + комиссия ${esc(FEE_NAME[order.payMethod] || 'платёжной системы')} ${rub(order.fee)}</p>` : ''}
+      ${order.refDisc ? `<p class="pay-fee">Скидка друга ${rub(order.refDisc)} уже учтена.</p>` : ''}
       <div class="pay-box">Заказ <b>${esc(order.id)}</b>. ${g?.recordWarning ? 'После оплаты код появится в разделе «Мои покупки».' : 'После оплаты заказ сразу уйдёт в выдачу, статус будет в разделе «Мои покупки».'}</div>
       ${payMethods ? `<p class="pay-via">${payViaText(order.payMethod || (payMethods.length === 1 ? payMethods[0] : null))}</p>` : ''}
       ${g?.recordWarning ? `<p class="rec-note"><svg class="i"><use href="#i-rec"/></svg><span>Код выдаётся в «Моих покупках». Перед открытием кода обязательно включите запись экрана — без видеозаписи претензии «код уже активирован» не принимаются. После открытия кода возврат невозможен.</span></p>` : ''}
@@ -784,7 +813,7 @@
             <div class="row"><span>Товар</span><b id="sItem">—</b></div>
             ${custom ? `<div class="row" id="sRateRow" hidden><span>Курс</span><b id="sRate">—</b></div>
             <div class="row" id="sSvcRow" hidden><span>Наценка сервиса</span><b id="sSvc">—</b></div>` : ''}
-            <div class="row" id="sDiscRow" hidden><span>Скидка</span><b id="sDisc" style="color:var(--ok)">—</b></div>
+            <div class="row" id="sDiscRow" hidden><span id="sDiscLbl">Скидка</span><b id="sDisc" style="color:var(--ok)">—</b></div>
             <div class="row"><span id="sFeeLbl">Комиссия</span><b id="sFee">0 ₽</b></div>
           </div>
           ${custom ? '' : '<p class="pack-desc" id="gPackDesc" hidden></p>'}
@@ -792,6 +821,7 @@
           <div class="pay-pick" id="gPay" hidden></div>
           <div class="promo-row"><input id="gPromo" placeholder="Промокод" autocomplete="off" maxlength="24"><button type="button" id="gPromoBtn">Применить</button></div>
           <p class="note" id="gPromoMsg" hidden style="margin-top:6px"></p>
+          <p class="note ref-note" id="gRefNote" hidden></p>
           <div class="sum"><span>К оплате</span><b id="sTotal">—</b></div>
           <p class="note bal-note" id="gBalNote" hidden></p>
           <p class="err" id="gErr" hidden></p>
@@ -877,16 +907,30 @@
         $('#gPackDesc').textContent = pkg.desc || '';
       }
       let finalTotal = rawTotal;
+      // Скидка друга: по ссылке приглашения — сама, по коду в поле промокода — как промокод. С промокодом магазина не складывается.
+      const refHere = refOffer && !refOffer.gamesOff.includes(g.id) ? refOffer : null;
+      const isRef = appliedPromo?.kind === 'ref';
       if (appliedPromo && rawTotal > 0) {
         const disc = appliedPromo.type === 'percent'
-          ? Math.min(rawTotal - 1, Math.round(rawTotal * appliedPromo.value / 100))
+          ? Math.min(rawTotal - 1, appliedPromo.max ?? Infinity, Math.round(rawTotal * appliedPromo.value / 100))
           : Math.min(rawTotal - 1, appliedPromo.value);
         finalTotal = Math.max(1, rawTotal - Math.max(0, disc));
         $('#sDiscRow').hidden = false;
-        $('#sDisc').textContent = `−${rub(Math.max(0, disc))} (${appliedPromo.code})`;
+        $('#sDiscLbl').textContent = isRef ? 'Скидка друга' : 'Скидка';
+        $('#sDisc').textContent = `−${rub(Math.max(0, disc))} (${isRef ? fmtPct(appliedPromo.value) : appliedPromo.code})`;
+      } else if (refHere && rawTotal > 1) {
+        const disc = Math.max(0, Math.min(rawTotal - 1, refHere.max, Math.round(rawTotal * refHere.pct / 100)));
+        finalTotal = rawTotal - disc;
+        $('#sDiscRow').hidden = !disc;
+        $('#sDiscLbl').textContent = 'Скидка друга';
+        $('#sDisc').textContent = `−${rub(disc)} (${fmtPct(refHere.pct)})`;
       } else {
         $('#sDiscRow').hidden = true;
       }
+      const refNote = $('#gRefNote');
+      refNote.textContent = refOffer && !refHere && !isRef ? `Скидка друга на ${g.name} не действует — она останется на следующую покупку.`
+        : refHere && appliedPromo && !isRef ? 'Промокод и скидка друга не складываются. Скидка друга останется на следующую покупку.' : '';
+      refNote.hidden = !refNote.textContent;
       // Комиссия платёжной системы — сверху, после скидки (так же считает сервер). С баланса — без комиссии.
       renderPayPick(finalTotal);
       const pm = payFees.find(p => p.method === payPick) || null;
@@ -918,9 +962,9 @@
       const msg = $('#gPromoMsg');
       if (!code) { appliedPromo = null; msg.hidden = true; update(); return; }
       try {
-        const r = await API.checkPromo(code, baseTotal());
+        const r = await API.checkPromo(code, baseTotal(), g.id);
         appliedPromo = r;
-        msg.textContent = `Промокод ${r.code} применён (−${rub(r.discount)})`;
+        msg.textContent = r.kind === 'ref' ? `Код друга ${r.code} применён: скидка ${fmtPct(r.value)}, до ${rub(r.max)}` : `Промокод ${r.code} применён (−${rub(r.discount)})`;
         msg.style.color = 'var(--ok)';
         msg.hidden = false;
       } catch (ex) {
@@ -1011,6 +1055,7 @@
     };
     onPayFees = () => { if (document.body.contains(accInput)) update(); };
     onBalance = onPayFees;
+    onRefOffer = onPayFees;
     if (custom) {
       renderRegion();
       $('#gRegion')?.addEventListener('click', e => {
@@ -1173,14 +1218,15 @@
         toast(`Оплата по заказу ${failedId} не завершена. Можно попробовать снова.`);
       }
     }
-    let orders = [], profile = null, provs = {}, bal = null;
-    const [ro, rp, rv, rb] = await Promise.allSettled([API.orders(), API.profile(), API.providers(), API.balance()]);
+    let orders = [], profile = null, provs = {}, bal = null, ref = null;
+    const [ro, rp, rv, rb, rr] = await Promise.allSettled([API.orders(), API.profile(), API.providers(), API.balance(), API.ref()]);
     // Пока грузили, сеанс оказался завершён (401): страницу уже перерисовал обработчик выхода.
     if (!user) return;
     if (ro.status === 'fulfilled') orders = ro.value.orders; else toast(ro.reason.message);
     if (rp.status === 'fulfilled') profile = rp.value;
     if (rv.status === 'fulfilled') provs = rv.value;
     if (rb.status === 'fulfilled') { bal = rb.value; setBalance(bal.balance); }
+    if (rr.status === 'fulfilled' && (rr.value.on || rr.value.balance || rr.value.hold)) ref = rr.value;
     refreshOrdersDot(orders);
     const linkedMap = Object.fromEntries((profile?.identities || []).map(i => [i.provider, i]));
     const methodsCount = (profile?.identities || []).length + (profile?.hasPassword ? 1 : 0);
@@ -1203,6 +1249,13 @@
         </div>
         ${bal.history.length ? `<ul class="bal-hist">${bal.history.slice(0, 3).map(txHtml).join('')}</ul>` : '<p>Операций пока нет.</p>'}
       </section>` : ''}
+      ${ref ? `<a class="acc-ref" href="#/invite">
+        <span class="acc-ref-ic"><svg class="i"><use href="#i-gift"/></svg></span>
+        <div><b>Пригласи друга</b><small>${ref.stats.friends
+          ? `${ref.stats.friends} ${plural(ref.stats.friends, 'друг', 'друга', 'друзей')} · заработано ${rub(ref.earned)}${ref.hold ? `, ${rub(ref.hold)} в ожидании` : ''}`
+          : `Друзьям — скидка ${fmtPct(ref.friendPct)}, вам — ${fmtPct(ref.pct)} с их покупок`}</small></div>
+        <span class="acc-ref-go">${ref.balance ? `<b>${signedRub(ref.balance)}</b>` : ''}<svg class="i"><use href="#i-arrow"/></svg></span>
+      </a>` : ''}
       ${profile ? `<section class="sec" style="margin-top:36px">
         <h2 class="h2">Способы входа</h2>
         <p class="sec-sub">Привяжите несколько — тогда войдёте в этот же профиль любым из них.</p>
@@ -1494,6 +1547,195 @@
     };
   }
 
+  // ───────── Пригласи друга ─────────
+  const REF_TX = { reward: 'Покупка друга', reversal: 'Заказ друга вернули', transfer: 'Перевод на баланс сайта', withdraw: 'Заявка на вывод',
+    withdraw_back: 'Возврат по заявке', admin: 'Корректировка' };
+  const WD_ST = { pending: 'На проверке', paid: 'Выплачено', rejected: 'Отклонено', canceled: 'Отменено' };
+  const signedRub = n => (n < 0 ? '−' : '') + rub(Math.abs(n));
+  const dayMonth = s => s ? new Date(s.replace(' ', 'T') + (/Z|\+/.test(s) ? '' : 'Z')).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' }) : '';
+  const daysText = n => `${n} ${plural(n, 'день', 'дня', 'дней')}`;
+  const refKey = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+  // Условия: у вошедшего — его личные (у блогера процент и скидка друзьям могут быть свои), у гостя — общие.
+  const refTermsOf = d => d ? { pct: d.pct, discPct: d.friendPct, discMax: d.friendMax, holdDays: d.holdDays, off: d.gamesOff }
+    : { pct: refTerms.pct, discPct: refTerms.discPct, discMax: refTerms.discMax, holdDays: refTerms.holdDays, off: refTerms.gamesOffNames || [] };
+  function invHeroHtml(t, d) {
+    return `<section class="inv-hero">
+        <div class="pg-eyebrow"><svg class="i"><use href="#i-gift"/></svg><span>Пригласи друга</span></div>
+        <h1>Друзьям — скидка, вам&nbsp;— ${fmtPct(t.pct)} с&nbsp;их&nbsp;покупок</h1>
+        <p>Отправьте другу свою ссылку. Он получит скидку ${fmtPct(t.discPct)} на первую покупку (до ${rub(t.discMax)}), а вы — ${fmtPct(t.pct)} с каждой его покупки, без срока.</p>
+        ${!d ? '<button class="cta" id="invLogin" type="button">Войти и получить ссылку <svg class="i"><use href="#i-arrow"/></svg></button>'
+          : d.on ? `<div class="inv-link">
+            <label for="invLink">Ваша ссылка</label>
+            <div class="inv-copy"><input id="invLink" readonly value="${esc(d.shortLink)}"><button class="cta" type="button" data-copy-ref="link">Копировать</button></div>
+            <div class="inv-share">
+              <span>Код: <b>${esc(d.code)}</b> <button type="button" data-copy-ref="code">скопировать</button></span>
+              <a href="https://t.me/share/url?url=${encodeURIComponent(d.shortLink)}&text=${encodeURIComponent(`Донат в игры на Vaigame: по моей ссылке скидка ${fmtPct(t.discPct)} на первую покупку`)}" target="_blank" rel="noopener"><svg><use href="#b-telegram"/></svg>Telegram</a>
+              <a href="https://vk.com/share.php?url=${encodeURIComponent(d.shortLink)}" target="_blank" rel="noopener">ВКонтакте</a>
+              ${navigator.share ? '<button type="button" id="invShare">Ещё…</button>' : ''}
+            </div>
+          </div>`
+          : `<p class="inv-off">${refTerms ? 'Программа для вашего аккаунта отключена. Если это ошибка, напишите в поддержку.' : 'Программа «Пригласи друга» сейчас не действует.'}</p>`}
+      </section>`;
+  }
+  function invStepsHtml(t) {
+    return `<section class="sec inv-how">
+        <h2 class="h2">Как это работает</h2>
+        <ol class="inv-steps">
+          <li><i>1</i><b>Поделитесь ссылкой</b><span>Или кодом: друг введёт его в поле «Промокод» при покупке.</span></li>
+          <li><i>2</i><b>Друг покупает со скидкой</b><span>${fmtPct(t.discPct)} на первую покупку, но не больше ${rub(t.discMax)}.</span></li>
+          <li><i>3</i><b>Вы получаете ${fmtPct(t.pct)}</b><span>С каждой покупки друга. Деньги придут на реферальный баланс через ${daysText(t.holdDays)} после выполнения заказа.</span></li>
+        </ol>
+        <ul class="inv-rules">
+          <li>Друг — новый покупатель: у него ещё не было оплаченных заказов на Vaigame.</li>
+          ${t.off.length ? `<li>На ${esc(t.off.join(', '))} скидка и начисления не действуют.</li>` : ''}
+          <li>Промокод и скидка друга не складываются. Если друг оплатил заказ с промокодом, вы всё равно получите свой процент.</li>
+          <li>Если заказ друга вернули, начисление за него отменяется.</li>
+          <li>Реферальный баланс можно перевести на баланс сайта и оплачивать им заказы.</li>
+        </ul>
+        <a class="legal-link inv-legal" href="legal.html#referral" target="_blank">Полные правила программы</a>
+      </section>`;
+  }
+  async function renderInvite() {
+    const v = $('#view-invite');
+    if (!user) {
+      if (!refTerms) { v.innerHTML = `<div class="blank" style="margin-top:32px"><h2 class="h2">Пригласи друга</h2><p style="margin-top:8px">Программа сейчас не действует.</p></div>`; return; }
+      const t = refTermsOf(null);
+      v.innerHTML = invHeroHtml(t, null) + invStepsHtml(t);
+      $('#invLogin').onclick = () => openAuth('Войдите, чтобы получить свою ссылку.', () => route());
+      return;
+    }
+    if (!v.querySelector('.inv-hero')) v.innerHTML = '<p class="note" style="margin-top:32px">Загружаем…</p>';
+    let d;
+    try { d = await API.ref(); } catch (ex) { v.innerHTML = `<div class="blank" style="margin-top:32px">${esc(ex.message)}</div>`; return; }
+    if (!user || v.hidden) return;
+    const t = refTermsOf(d);
+    const canWithdraw = d.blogger && d.on && d.balance >= d.minWithdraw;
+    v.innerHTML = `
+      ${invHeroHtml(t, d)}
+      ${d.invitedBy ? `<p class="inv-from">Вы пришли по приглашению (код ${esc(d.invitedBy.code)}).${d.invitedBy.discountLeft ? ` Скидка ${fmtPct(refOffer?.pct ?? t.discPct)} на первую покупку ждёт вас — применится сама при оформлении.` : ''}</p>` : ''}
+      <div class="inv-grid">
+        <section class="inv-bal">
+          <span>Реферальный баланс</span>
+          <b class="${d.balance < 0 ? 'neg' : ''}">${signedRub(d.balance)}</b>
+          ${d.hold ? `<p>Ещё ${rub(d.hold)} в ожидании: начисления зачисляем через ${daysText(d.holdDays)} после выполнения заказа.</p>` : ''}
+          ${d.balance < 0 ? '<p>Минус появился из-за возврата заказа друга — его покроют следующие начисления.</p>' : ''}
+          <div class="inv-act">
+            <button class="cta" id="invTransfer" type="button"${d.on && d.balance > 0 ? '' : ' disabled'}>На баланс сайта</button>
+            ${d.blogger ? `<button class="btn-line" id="invWithdraw" type="button"${canWithdraw ? '' : ' disabled'}>Вывести</button>` : ''}
+          </div>
+          <small>${[`Всего заработано ${rub(d.earned)}`, d.blogger && d.paidOut ? `выплачено ${rub(d.paidOut)}` : '', d.blogger && d.on && d.balance < d.minWithdraw ? `вывод — от ${rub(d.minWithdraw)}` : ''].filter(Boolean).join(' · ')}</small>
+        </section>
+        <section class="inv-stats">
+          <div><b>${d.stats.clicks.toLocaleString('ru-RU')}</b><span>${plural(d.stats.clicks, 'переход', 'перехода', 'переходов')} по ссылке</span></div>
+          <div><b>${d.stats.friends.toLocaleString('ru-RU')}</b><span>${plural(d.stats.friends, 'друг пришёл', 'друга пришли', 'друзей пришли')}</span></div>
+          <div><b>${d.stats.buyers.toLocaleString('ru-RU')}</b><span>${plural(d.stats.buyers, 'друг купил', 'друга купили', 'друзей купили')}</span></div>
+          <div><b>${rub(d.earned)}</b><span>заработано</span></div>
+        </section>
+      </div>
+      ${d.holdList.length ? `<section class="sec inv-sec">
+        <h2 class="h2">Скоро зачислим</h2>
+        <ul class="bal-hist inv-list">${d.holdList.map(h => `<li><div><b>${esc(h.friend)}</b><small>зачислим ${dayMonth(h.availableAt)}</small></div><em>+${rub(h.amount)}</em></li>`).join('')}</ul>
+      </section>` : ''}
+      ${d.blogger && d.withdrawals.length ? `<section class="sec inv-sec">
+        <h2 class="h2">Заявки на вывод</h2>
+        <div class="inv-wd">${d.withdrawals.map(w => `<div class="inv-wd-row">
+          <div><b>${rub(w.amount)} · ${esc(w.method)}</b><small>${esc(w.id)} · ${fmtDate(w.createdAt)} · ${esc(w.details)}</small>${w.note ? `<small class="wd-note">${w.status === 'rejected' ? 'Причина' : 'Комментарий'}: ${esc(w.note)}</small>` : ''}</div>
+          <span class="st wd-${w.status}">${WD_ST[w.status] || w.status}</span>
+          ${w.status === 'pending' ? `<button type="button" class="btn-line" data-wd-cancel="${esc(w.id)}">Отменить</button>` : ''}
+        </div>`).join('')}</div>
+      </section>` : ''}
+      <section class="sec inv-sec">
+        <h2 class="h2">Друзья</h2>
+        ${d.friends.length ? `<div class="inv-friends">${d.friends.map(f => `<div><b>${esc(f.name)}</b><small>с ${dayMonth(f.joinedAt)}</small><span>${f.buys ? `${f.buys} ${plural(f.buys, 'покупка', 'покупки', 'покупок')} · +${rub(f.earned)}` : 'покупок пока нет'}</span></div>`).join('')}</div>`
+          : '<p class="sec-sub">Пока никого. Друг появится здесь, когда зарегистрируется по вашей ссылке или введёт ваш код при покупке.</p>'}
+      </section>
+      ${d.history.length ? `<section class="sec inv-sec">
+        <h2 class="h2">История</h2>
+        <ul class="bal-hist inv-list">${d.history.map(h => `<li><div><b>${esc(REF_TX[h.kind] || 'Операция')}${h.friend ? ` <span>${esc(h.friend)}</span>` : ''}${h.ref ? ` <span>${esc(h.ref)}</span>` : ''}</b><small>${esc([h.kind === 'admin' || h.kind === 'withdraw_back' ? h.note : '', fmtDate(h.at)].filter(Boolean).join(' · '))}</small></div><em class="${h.amount > 0 ? 'in' : 'out'}">${h.amount > 0 ? '+' : '−'}${rub(Math.abs(h.amount))}</em></li>`).join('')}</ul>
+      </section>` : ''}
+      ${invStepsHtml(t)}`;
+    v.querySelectorAll('[data-copy-ref]').forEach(b => (b.onclick = () => {
+      const link = b.dataset.copyRef === 'link';
+      navigator.clipboard?.writeText(link ? d.shortLink : d.code).then(() => toast(link ? 'Ссылка скопирована' : 'Код скопирован'), () => toast('Не удалось скопировать — выделите вручную'));
+    }));
+    if ($('#invLink')) $('#invLink').onfocus = e => e.target.select();
+    if ($('#invShare')) $('#invShare').onclick = () => navigator.share({ url: d.shortLink, text: `Донат в игры на Vaigame: по моей ссылке скидка ${fmtPct(t.discPct)} на первую покупку` }).catch(() => {});
+    $('#invTransfer').onclick = () => showRefTransfer(d);
+    if ($('#invWithdraw')) $('#invWithdraw').onclick = () => showRefWithdraw(d);
+    v.querySelectorAll('[data-wd-cancel]').forEach(b => (b.onclick = async () => {
+      if (!confirm('Отменить заявку? Сумма вернётся на реферальный баланс.')) return;
+      b.disabled = true;
+      try { await API.refCancelWithdrawal(b.dataset.wdCancel); toast('Заявка отменена, сумма вернулась на реферальный баланс'); } catch (ex) { toast(ex.message); }
+      renderInvite();
+    }));
+  }
+  // Перевод на баланс сайта: только в эту сторону. Ключ повтора не даст перевести дважды при двойном нажатии.
+  function showRefTransfer(d) {
+    const key = refKey();
+    $('#payBody').innerHTML = `
+      <button type="button" class="icon-btn x" data-close aria-label="Закрыть"><svg class="i"><use href="#i-x"/></svg></button>
+      <h2>На баланс сайта</h2>
+      <p class="sub-t">Балансом сайта можно оплачивать заказы без комиссии. Перевод в одну сторону: вернуть деньги на реферальный баланс не получится.</p>
+      <label class="field"><span>Сумма, до ${rub(d.balance)}</span><input id="rtAmount" inputmode="numeric" autocomplete="off" value="${d.balance}"></label>
+      <p class="err" id="rtErr" hidden></p>
+      <button class="cta" id="rtGo" type="button"></button>`;
+    $('#payModal').hidden = false;
+    const val = () => parseInt($('#rtAmount').value.replace(/\D/g, ''), 10) || 0;
+    const sync = () => { const a = val(); $('#rtGo').textContent = `Перевести ${rub(a)}`; $('#rtGo').disabled = !(a >= 1 && a <= d.balance); $('#rtErr').hidden = true; };
+    $('#rtAmount').addEventListener('input', sync);
+    $('#rtAmount').addEventListener('keydown', e => { if (e.key === 'Enter' && !$('#rtGo').disabled) $('#rtGo').click(); });
+    $('#rtGo').onclick = async () => {
+      const btn = $('#rtGo'); btn.disabled = true;
+      try {
+        const r = await API.refTransfer({ amount: val(), reqKey: key });
+        setBalance(r.balance);
+        $('#payModal').hidden = true;
+        toast(`Готово: ${rub(val())} на балансе сайта`);
+        renderInvite();
+      } catch (ex) { $('#rtErr').textContent = ex.message; $('#rtErr').hidden = false; btn.disabled = false; }
+    };
+    sync();
+    setTimeout(() => $('#rtAmount').select(), 30);
+  }
+  // Заявка блогера на вывод: сумма сразу уходит с реферального баланса, выплачивает администратор вручную.
+  function showRefWithdraw(d) {
+    const key = refKey();
+    let method = d.methods[0]?.id || '';
+    const hintOf = id => d.methods.find(m => m.id === id)?.hint || 'Реквизиты для перевода';
+    $('#payBody').innerHTML = `
+      <button type="button" class="icon-btn x" data-close aria-label="Закрыть"><svg class="i"><use href="#i-x"/></svg></button>
+      <h2>Вывод денег</h2>
+      <p class="sub-t">Доступно ${rub(d.balance)}. Вывод — от ${rub(d.minWithdraw)} (это $${d.minUsd} по текущему курсу).</p>
+      <label class="field"><span>Сумма</span><input id="rwAmount" inputmode="numeric" autocomplete="off" value="${d.balance}"></label>
+      ${d.methods.length > 1 ? `<div class="bal-pay" id="rwMethod">${d.methods.map(m => `<button type="button" data-m="${esc(m.id)}"${m.id === method ? ' class="on"' : ''}>${esc(m.name)}</button>`).join('')}</div>` : ''}
+      <label class="field"><span id="rwDetLbl">${esc(d.methods.length === 1 ? `${d.methods[0].name}: ${hintOf(method).toLowerCase()}` : hintOf(method))}</span><input id="rwDetails" autocomplete="off" maxlength="300"></label>
+      <p class="note">Сумма сразу спишется с реферального баланса и будет ждать выплаты. Деньги переводим вручную; если заявку отклоним, сумма вернётся.</p>
+      <p class="err" id="rwErr" hidden></p>
+      <button class="cta" id="rwGo" type="button">Отправить заявку</button>`;
+    $('#payModal').hidden = false;
+    if ($('#rwMethod')) $('#rwMethod').onclick = e => {
+      const b = e.target.closest('[data-m]'); if (!b) return;
+      method = b.dataset.m;
+      $$('#rwMethod button').forEach(x => x.classList.toggle('on', x === b));
+      $('#rwDetLbl').textContent = hintOf(method);
+    };
+    $('#rwGo').onclick = async () => {
+      const amount = parseInt($('#rwAmount').value.replace(/\D/g, ''), 10) || 0, err = $('#rwErr');
+      err.hidden = true;
+      if (amount < d.minWithdraw) { err.textContent = `Вывод — от ${rub(d.minWithdraw)}.`; err.hidden = false; return; }
+      if (amount > d.balance) { err.textContent = `Доступно ${rub(d.balance)}.`; err.hidden = false; return; }
+      if ($('#rwDetails').value.trim().length < 5) { err.textContent = 'Укажите реквизиты для перевода.'; err.hidden = false; $('#rwDetails').focus(); return; }
+      const btn = $('#rwGo'); btn.disabled = true;
+      try {
+        await API.refWithdraw({ amount, method, details: $('#rwDetails').value, reqKey: key });
+        $('#payModal').hidden = true;
+        toast('Заявка отправлена. Статус — на этой странице');
+        renderInvite();
+      } catch (ex) { err.textContent = ex.message; err.hidden = false; btn.disabled = false; }
+    };
+    setTimeout(() => $('#rwDetails').focus(), 30);
+  }
+
   // ───────── Роутинг ─────────
   function route() {
     takeTopupReturn();
@@ -1503,19 +1745,21 @@
       openAuth('Войдите заново, и сразу откроется админка.', () => location.replace('admin.html'));
     }
     const m = h.match(/^#\/game\/([\w-]+)/);
-    const view = m && byId[m[1]] && !byId[m[1]].partner ? 'game' : h.startsWith('#/account') ? 'account' : h.startsWith('#/reviews') ? 'reviews' : 'home';
+    const view = m && byId[m[1]] && !byId[m[1]].partner ? 'game' : h.startsWith('#/account') ? 'account' : h.startsWith('#/reviews') ? 'reviews' : h.startsWith('#/invite') ? 'invite' : 'home';
     $('#view-home').hidden = view !== 'home';
     $('#view-game').hidden = view !== 'game';
     $('#view-account').hidden = view !== 'account';
     $('#view-reviews').hidden = view !== 'reviews';
+    $('#view-invite').hidden = view !== 'invite';
     if (view === 'reviews') renderReviews();
+    if (view === 'invite') renderInvite();
     $$('#nav a[data-nav]').forEach(a => a.classList.toggle('active', a.dataset.nav === view));
     if (view !== 'account') clearTimeout(accPoll);
     if (view === 'game') renderGame(byId[m[1]]);
     if (view === 'account') renderAccount();
     sug.hidden = true; q.blur();
     if (view !== 'home' || h === '#/') window.scrollTo(0, 0);
-    document.title = view === 'game' ? `${byId[m[1]].name}: ${byId[m[1]].cur} — купить в Vaigame` : view === 'account' ? 'Мои покупки — Vaigame' : view === 'reviews' ? 'Отзывы покупателей — Vaigame' : 'Vaigame — донат в игры';
+    document.title = view === 'game' ? `${byId[m[1]].name}: ${byId[m[1]].cur} — купить в Vaigame` : view === 'account' ? 'Мои покупки — Vaigame' : view === 'reviews' ? 'Отзывы покупателей — Vaigame' : view === 'invite' ? 'Пригласи друга — Vaigame' : 'Vaigame — донат в игры';
   }
   // Смена имени в профиле — своё окно вместо системного prompt().
   function showNameEdit() {
@@ -1555,7 +1799,7 @@
     $('#payModal').hidden = true;
     renderUser(); refreshOrdersDot();
     toast('Сеанс завершён. Войдите снова.');
-    if (location.hash.startsWith('#/account')) route();
+    if (location.hash.startsWith('#/account') || location.hash.startsWith('#/invite')) route();
   });
 
   try { user = (await API.me()).user; } catch (e) {}

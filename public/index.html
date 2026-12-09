@@ -11,9 +11,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Unbounded:wght@500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=1796721057">
-<link rel="stylesheet" href="po.css?v=1796721057">
-<script src="theme.js?v=1796721057"></script>
+<link rel="stylesheet" href="styles.css?v=1796836907">
+<link rel="stylesheet" href="po.css?v=1796836907">
+<script src="theme.js?v=1796836907"></script>
 </head>
 <body>
 
@@ -59,6 +59,7 @@
     <a href="#/" data-scroll="games"><svg class="i"><use href="#i-grid"/></svg><span class="lbl">Каталог игр</span></a>
     <a href="#/account" data-nav="account"><svg class="i"><use href="#i-bag"/></svg><span class="lbl">Мои покупки</span></a>
     <a href="#/reviews" data-nav="reviews"><svg class="i"><use href="#i-star"/></svg><span class="lbl">Отзывы</span></a>
+    <a href="#/invite" data-nav="invite" data-ref-link><svg class="i"><use href="#i-gift"/></svg><span class="lbl">Пригласи друга</span></a>
   </nav>
   <div class="side-label">Недавние</div>
   <div class="recent" id="recent"></div>
@@ -108,6 +109,8 @@
       <button class="sq" id="userBtn" title="Аккаунт" aria-label="Аккаунт"><svg class="i"><use href="#i-user"/></svg><span class="n" id="ordersDot" hidden></span></button>
     </div>
   </header>
+
+  <div class="ref-bar" id="refBar" hidden role="status"><svg class="i"><use href="#i-gift"/></svg><span id="refBarText"></span><button type="button" class="icon-btn" id="refBarX" aria-label="Закрыть"><svg class="i"><use href="#i-x"/></svg></button></div>
 
   <!-- ───────── Главная ───────── -->
   <div id="view-home">
@@ -253,6 +256,9 @@
   <!-- ───────── Все отзывы ───────── -->
   <div id="view-reviews" hidden></div>
 
+  <!-- ───────── Пригласи друга ───────── -->
+  <div id="view-invite" hidden></div>
+
 </div>
 
 <footer>
@@ -262,7 +268,7 @@
       <p>Донат в игры и сервисы: пополнение по ID, подарочные коды и подписки.</p>
       <div class="pays" id="pays"><span>СБП</span></div>
     </div>
-    <div><h4>Магазин</h4><a href="#/" data-scroll="games">Каталог игр</a><a href="#/game/steam">Пополнение Steam</a><a href="#/account">Мои покупки</a><a href="https://gptsubs.com" target="_blank" rel="noopener">GPT Subs (нейросети) ↗</a></div>
+    <div><h4>Магазин</h4><a href="#/" data-scroll="games">Каталог игр</a><a href="#/game/steam">Пополнение Steam</a><a href="#/account">Мои покупки</a><a href="#/invite" data-ref-link>Пригласи друга</a><a href="https://gptsubs.com" target="_blank" rel="noopener">GPT Subs (нейросети) ↗</a></div>
     <div><h4>Документы</h4><a href="legal.html#offer">Публичная оферта</a><a href="legal.html#privacy">Политика конфиденциальности</a><a href="legal.html#cookies">Политика cookie</a><a href="legal.html#refund">Возврат средств</a></div>
     <div><h4>Поддержка</h4><a href="https://t.me/vaigame_bot?start=support" target="_blank" rel="noopener" data-support-link>Бот поддержки в Telegram</a><a href="#/" data-scroll="faq">Частые вопросы</a><a href="https://gptsubs.com" target="_blank" rel="noopener">Наш проект: gptsubs.com ↗</a></div>
   </div>
@@ -309,8 +315,8 @@
 
 <div class="toast" id="toast" hidden></div>
 
-<script src="api.js?v=1796721057"></script>
-<script src="po.js?v=1796721057"></script>
-<script src="app.js?v=1796721057"></script>
+<script src="api.js?v=1796836907"></script>
+<script src="po.js?v=1796836907"></script>
+<script src="app.js?v=1796836907"></script>
 </body>
 </html>

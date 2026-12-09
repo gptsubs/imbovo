@@ -125,8 +125,8 @@ const FRESH_MS = 3600e3;
 function createSession(req, res, userId, via) {
   const token = crypto.randomBytes(32).toString('base64url');
   const now = Date.now();
-  db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at, id, created_at, seen_at, ip, ua, via) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(sha(token), userId, now + SESSION_DAYS * 864e5, crypto.randomBytes(8).toString('hex'), now, now, clientIp(req), uaOf(req), via || null);
+  db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at, id, created_at, seen_at, ip, ua, via, dev) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(sha(token), userId, now + SESSION_DAYS * 864e5, crypto.randomBytes(8).toString('hex'), now, now, clientIp(req), uaOf(req), via || null, devOf(req, res));
   setCookie(res, SID, token, SESSION_DAYS * 86400);
   if (SID !== 'sid' && parseCookies(req).sid) setCookie(res, 'sid', '', 0);
   const u = db.prepare('SELECT is_admin FROM users WHERE id = ?').get(userId);
@@ -179,6 +179,18 @@ function secLog(userId, event, req, details) {
   } catch (e) { console.error('secLog:', e.message); }
 }
 // Свежий сеанс: вход не раньше часа назад, с той же сети и того же браузера.
+// Метка браузера: случайная cookie на 2 года, пишется в сеансы. По ней видно, что «друг» зарегистрировался
+// в том же браузере, где входил пригласивший (приглашение самого себя).
+const DEV_COOKIE = 'vg_dev';
+function devOf(req, res) {
+  if (req._dev) return req._dev;
+  let d = parseCookies(req)[DEV_COOKIE];
+  if (!/^[\w-]{16,40}$/.test(d || '')) {
+    d = crypto.randomBytes(16).toString('base64url');
+    if (res) setCookie(res, DEV_COOKIE, d, 2 * 365 * 86400);
+  }
+  return (req._dev = d);
+}
 const isFresh = user => Date.now() - (user.sess.createdAt || 0) < FRESH_MS
   && netOf(user.sess.loginIp || '') === netOf(user.sess.ip) && user.sess.loginUa === user.sess.ua;
 function elevate(user, req) {
@@ -519,7 +531,7 @@ setInterval(() => {
 const ORDER_STATUS_RU = { pending: 'Ждёт оплаты', paid: 'Оплачен', processing: 'Выдаётся', done: 'Выполнен', canceled: 'Отменён', refunded: 'Возврат' };
 const publicOrder = o => o && ({
   id: o.id, gameId: o.game_id, title: o.title, account: o.account, amount: o.amount,
-  fee: o.pay_fee || 0, payMethod: o.pay_method || null,
+  fee: o.pay_fee || 0, payMethod: o.pay_method || null, refDisc: o.ref_disc || 0,
   status: o.status, createdAt: o.created_at, statusAt: o.updated_at || o.created_at,
   // Код отдаётся клиенту только после того, как он сам его открыл (POST /api/orders/:id/reveal).
   hasCode: !!o.code, codeRevealedAt: o.code_revealed_at || null,
@@ -531,13 +543,20 @@ const recordWarningFor = gameId => {
   const ov = db.prepare('SELECT record_warning FROM catalog_overrides WHERE game_id = ?').get(gameId);
   return ov && ov.record_warning != null ? !!ov.record_warning : !!base?.recordWarning;
 };
-const setStatus = (id, status, paymentId) => db.prepare(
-  `UPDATE orders SET status = ?, payment_id = COALESCE(?, payment_id), updated_at = datetime('now') WHERE id = ?`
-).run(status, paymentId ?? null, id);
+// После каждой смены статуса — сверка начисления пригласившему (refTouch: сразу после текущей транзакции).
+const setStatus = (id, status, paymentId) => {
+  const r = db.prepare(`UPDATE orders SET status = ?, payment_id = COALESCE(?, payment_id), updated_at = datetime('now') WHERE id = ?`)
+    .run(status, paymentId ?? null, id);
+  refTouch(id);
+  return r;
+};
 // Сменить статус, только если заказ всё ещё в одном из ожидаемых: отмена админом не перезапишется выдачей.
-const moveStatus = (id, from, to) => db.prepare(
-  `UPDATE orders SET status = ?, updated_at = datetime('now') WHERE id = ? AND status IN (${from.map(() => '?').join(', ')})`
-).run(to, id, ...from).changes > 0;
+const moveStatus = (id, from, to) => {
+  const ok = db.prepare(`UPDATE orders SET status = ?, updated_at = datetime('now') WHERE id = ? AND status IN (${from.map(() => '?').join(', ')})`)
+    .run(to, id, ...from).changes > 0;
+  if (ok) refTouch(id);
+  return ok;
+};
 
 // После оплаты: в тестовом режиме имитируем выдачу; в боевом (manual) — оставляем на ручную выдачу и шлём алерт админу в ТГ.
 function onOrderPaid(orderId, paymentId) {
@@ -613,6 +632,290 @@ function changeOrderStatus(o, next) {
     balanceMove(o.user_id, -charged.amount, 'refund', o.id);
     return -charged.amount;
   });
+}
+
+// ───────── Программа «Пригласи друга» ─────────
+// Друг приходит по ссылке /?ref=КОД (или /r/КОД) либо вводит код в поле промокода и получает разовую скидку на покупку.
+// Пригласивший получает процент с каждой покупки друга — навсегда и только за прямых друзей (без «друзей друзей»).
+// Начисление появляется, когда заказ выполнен: N дней оно «ждёт» (заказ могут вернуть), потом зачисляется
+// на реферальный баланс. Его можно перевести на баланс сайта (только в эту сторону), а блогеры выводят деньги заявкой.
+// Игры из списка исключений (по умолчанию Steam) в программе не участвуют: ни скидки, ни начислений.
+const REF_COOKIE = 'vg_ref';
+const REF_DEF = { pct: 5, discPct: 5, discMax: 200, holdDays: 7, minUsd: 10 };
+const REF_METHODS_DEF = [{ id: 'sbp', name: 'СБП', hint: 'Номер телефона и банк получателя' }];
+const REF_ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // без похожих I/1, O/0
+const REF_BOT_UA = /bot|crawl|spider|preview|facebookexternalhit|whatsapp|vkshare|slack|skype|embed|curl|wget|python|headless/i;
+const normCode = s => String(s || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 24);
+
+function refCfg() {
+  const num = (k, def, min, max) => { const raw = getSetting(k), v = Number(raw); return raw != null && raw !== '' && Number.isFinite(v) && v >= min && v <= max ? v : def; };
+  const list = (k, def) => { const v = parseJson(getSetting(k), null); return Array.isArray(v) ? v : def; };
+  return {
+    on: getSetting('ref_on', '1') === '1',
+    pct: num('ref_pct', REF_DEF.pct, 0, 50),
+    discPct: num('ref_disc_pct', REF_DEF.discPct, 0, 50),
+    discMax: num('ref_disc_max', REF_DEF.discMax, 0, 100_000),
+    holdDays: num('ref_hold_days', REF_DEF.holdDays, 0, 90),
+    minUsd: num('ref_min_usd', REF_DEF.minUsd, 1, 10_000),
+    gamesOff: list('ref_games_off', ['steam']),
+    methods: list('ref_payout_methods', REF_METHODS_DEF),
+  };
+}
+// Минимальный вывод: $N в рублях по текущему курсу (тот же, что для закупок у поставщика).
+const refMinRub = cfg => Math.ceil(cfg.minUsd * usdRate());
+const refGameNames = cfg => cfg.gamesOff.map(id => getBaseGame(id)?.name || id);
+
+const refOwner = code => code ? db.prepare('SELECT id, name, is_banned, ref_off, ref_code, ref_pct, ref_disc_pct, ref_disc_max FROM users WHERE ref_code = ?').get(code) : null;
+const refUserRow = id => id ? db.prepare('SELECT id, name, is_banned, ref_off, ref_code, ref_pct, ref_disc_pct, ref_disc_max FROM users WHERE id = ?').get(id) : null;
+const refActive = u => !!u && !u.is_banned && !u.ref_off;
+const refCodeTaken = code => !!db.prepare('SELECT 1 FROM users WHERE ref_code = ?').get(code) || !!db.prepare('SELECT 1 FROM promos WHERE code = ?').get(code);
+// Был ли у покупателя хоть один оплаченный заказ (в т.ч. потом возвращённый) — тогда он уже не «новый».
+const hasPaidOrders = userId => !!db.prepare(`SELECT 1 FROM orders WHERE user_id = ? AND status IN ('paid', 'processing', 'done', 'refunded') LIMIT 1`).get(userId);
+// Скидка друга — на один заказ: занята оплаченным заказом с этой скидкой или неоплаченным, пока жив его счёт.
+const refDiscUsed = userId => !!db.prepare(`SELECT 1 FROM orders WHERE user_id = ? AND ref_disc > 0
+  AND (status IN ('paid', 'processing', 'done') OR (status = 'pending' AND created_at > datetime('now', '-30 minutes'))) LIMIT 1`).get(userId);
+// «Иван Петров» → «Ив***»: друзей пригласивший видит без полных имён.
+const maskName = s => { const t = String(s || '').trim(); return t ? (t.length > 3 ? t.slice(0, 2) : t.slice(0, 1)) + '***' : 'Друг'; };
+
+// Код приглашения создаётся при первом обращении: 6 символов, не совпадает с промокодами.
+function refCodeOf(userId) {
+  const cur = db.prepare('SELECT ref_code FROM users WHERE id = ?').get(userId)?.ref_code;
+  if (cur) return cur;
+  for (let i = 0; i < 30; i++) {
+    const code = Array.from(crypto.randomBytes(6), b => REF_ABC[b % REF_ABC.length]).join('');
+    if (refCodeTaken(code)) continue;
+    try {
+      db.prepare('UPDATE users SET ref_code = ? WHERE id = ? AND ref_code IS NULL').run(code, userId);
+      return db.prepare('SELECT ref_code FROM users WHERE id = ?').get(userId)?.ref_code;
+    } catch { /* тот же код только что занял другой — пробуем следующий */ }
+  }
+  throw httpError(500, 'Не удалось создать код приглашения. Попробуйте ещё раз.');
+}
+
+// Привязать покупателя к пригласившему: один раз, только пока у него нет оплаченных заказов, себя — нельзя.
+// Тот же браузер или IP, что у пригласившего, не запрещаем (общий компьютер, один Wi-Fi), а отмечаем для админа.
+function refBind(userId, owner, via, req, res) {
+  if (!refCfg().on || !refActive(owner) || owner.id === userId || hasPaidOrders(userId)) return false;
+  const dev = devOf(req, res), ip = clientIp(req);
+  const flag = db.prepare('SELECT 1 FROM sessions WHERE user_id = ? AND dev = ? LIMIT 1').get(owner.id, dev) ? 'same_browser'
+    : ip && db.prepare('SELECT 1 FROM sessions WHERE user_id = ? AND (ip = ? OR seen_ip = ?) LIMIT 1').get(owner.id, ip, ip) ? 'same_ip' : null;
+  const r = db.prepare(`UPDATE users SET ref_by = ?, ref_at = datetime('now'), ref_via = ?, ref_flag = ? WHERE id = ? AND ref_by IS NULL`)
+    .run(owner.id, via, flag, userId);
+  if (r.changes && res) setCookie(res, REF_COOKIE, '', 0);
+  return r.changes > 0;
+}
+// Новый аккаунт после перехода по ссылке приглашения (cookie держится 30 дней).
+function refBindFromCookie(userId, req, res) {
+  const owner = refOwner(normCode(parseCookies(req)[REF_COOKIE]));
+  return owner ? refBind(userId, owner, 'link', req, res) : false;
+}
+// Переход по ссылке приглашения: запоминаем код в cookie и считаем переход (повтор из того же браузера и боты — не считаем).
+function refVisit(req, res, raw) {
+  try {
+    const code = normCode(raw);
+    if (!code || !refCfg().on || REF_BOT_UA.test(uaOf(req))) return;
+    const owner = refOwner(code);
+    if (!refActive(owner) || normCode(parseCookies(req)[REF_COOKIE]) === code) return;
+    if (currentUser(req, null)?.id === owner.id) return;
+    setCookie(res, REF_COOKIE, code, 30 * 86400);
+    db.prepare(`INSERT INTO ref_clicks (user_id, day, n) VALUES (?, date('now'), 1) ON CONFLICT(user_id, day) DO UPDATE SET n = n + 1`).run(owner.id);
+  } catch (e) { console.error('ref visit:', e.message); }
+}
+
+// Какая скидка ждёт покупателя по приглашению (для «Ваш заказ»): гость — по cookie, вошедший — по привязке или cookie.
+function refOfferFor(req, user) {
+  const cfg = refCfg();
+  if (!cfg.on) return null;
+  let owner = null, bound = false;
+  if (user) {
+    const me = db.prepare('SELECT ref_by FROM users WHERE id = ?').get(user.id);
+    if (me?.ref_by) { owner = refUserRow(me.ref_by); bound = true; }
+  }
+  if (!bound) {
+    owner = refOwner(normCode(parseCookies(req)[REF_COOKIE]));
+    if (owner && user && (owner.id === user.id || hasPaidOrders(user.id))) return null;
+  }
+  if (!refActive(owner) || (user && refDiscUsed(user.id))) return null;
+  return { code: owner.ref_code, pct: owner.ref_disc_pct ?? cfg.discPct, max: owner.ref_disc_max ?? cfg.discMax, gamesOff: cfg.gamesOff, bound };
+}
+const refDiscount = (amount, pct, max) => Math.max(0, Math.min(amount - 1, max, Math.round(amount * pct / 100)));
+
+// Код приглашения, введённый в поле промокода: проверка без привязки (привязка — при оформлении заказа).
+function refCheckTyped(user, owner, gameId, amount) {
+  const cfg = refCfg();
+  if (!cfg.on || !refActive(owner)) throw httpError(400, 'Этот код приглашения сейчас не действует.');
+  if (cfg.gamesOff.includes(gameId)) throw httpError(400, `На «${getBaseGame(gameId)?.name || 'этот товар'}» скидка по приглашению не действует.`);
+  let pct = owner.ref_disc_pct ?? cfg.discPct, max = owner.ref_disc_max ?? cfg.discMax;
+  if (user) {
+    if (owner.id === user.id) throw httpError(400, 'Это ваш код приглашения — отправьте его друзьям.');
+    const me = db.prepare('SELECT ref_by FROM users WHERE id = ?').get(user.id);
+    if (me.ref_by && me.ref_by !== owner.id) throw httpError(400, 'Вы уже пришли по приглашению другого человека — второй код не применяется.');
+    if (!me.ref_by && hasPaidOrders(user.id)) throw httpError(400, 'Код друга действует только для новых покупателей — до первой оплаченной покупки.');
+    if (refDiscUsed(user.id)) throw httpError(400, 'Скидка по приглашению уже использована.');
+  }
+  const discount = refDiscount(amount, pct, max);
+  return { valid: true, kind: 'ref', code: owner.ref_code, type: 'percent', value: pct, max, discount, finalAmount: Math.max(1, amount - discount) };
+}
+
+// Оформление заказа: привязка по коду из поля промокода или по ссылке, разовая скидка, кому начислить процент.
+// typed — владелец введённого кода: ошибки по нему показываем покупателю; по ссылке всё проверяется молча.
+function refForOrder(req, res, user, game, typed) {
+  const cfg = refCfg(), none = { refUser: null, pct: 0, max: 0 };
+  if (!cfg.on) { if (typed) throw httpError(400, 'Программа «Пригласи друга» сейчас не действует.'); return none; }
+  const off = cfg.gamesOff.includes(game.id);
+  if (typed) {
+    refCheckTyped(user, typed, game.id, 2);
+    refBind(user.id, typed, 'code', req, res);
+  } else if (!db.prepare('SELECT ref_by FROM users WHERE id = ?').get(user.id)?.ref_by) {
+    refBindFromCookie(user.id, req, res);
+  }
+  const owner = refUserRow(db.prepare('SELECT ref_by FROM users WHERE id = ?').get(user.id)?.ref_by);
+  if (off || !refActive(owner)) return none;
+  if (refDiscUsed(user.id)) return { refUser: owner.id, pct: 0, max: 0 };
+  return { refUser: owner.id, pct: owner.ref_disc_pct ?? cfg.discPct, max: owner.ref_disc_max ?? cfg.discMax };
+}
+
+// Только внутри inTx. В минус реферальный баланс уходит только при отмене начисления (заказ вернули после вывода)
+// и при ручной правке админом; такой минус гасится следующими начислениями.
+function refMove(userId, delta, kind, ref, note = null, adminId = null, allowNegative = false) {
+  const r = delta < 0 && !allowNegative
+    ? db.prepare('UPDATE users SET ref_balance = ref_balance + ? WHERE id = ? AND ref_balance + ? >= 0').run(delta, userId, delta)
+    : db.prepare('UPDATE users SET ref_balance = ref_balance + ? WHERE id = ?').run(delta, userId);
+  if (!r.changes) throw httpError(400, delta < 0 ? 'На реферальном балансе не хватает денег.' : 'Пользователь не найден.');
+  const after = db.prepare('SELECT ref_balance FROM users WHERE id = ?').get(userId).ref_balance;
+  db.prepare('INSERT INTO ref_tx (user_id, amount, balance_after, kind, ref, note, admin_id) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(userId, delta, after, kind, ref ?? null, note ?? null, adminId ?? null);
+  return after;
+}
+
+// Сверка начисления по заказу с его статусом. Вызывается после каждой смены статуса (refTouch) и раз в 10 минут (refSweep).
+// Выполнен — начисление «ждёт» N дней; отменён или возвращён — начисление снимается (уже зачисленное — списывается).
+function refSync(orderId) {
+  const o = db.prepare('SELECT id, user_id, status, amount, pay_fee, ref_user FROM orders WHERE id = ?').get(orderId);
+  if (!o?.ref_user) return;
+  const rw = db.prepare('SELECT * FROM ref_rewards WHERE order_id = ?').get(o.id);
+  if (o.status === 'done') {
+    if (rw && rw.state !== 'reversed') return;
+    const cfg = refCfg(), r = refUserRow(o.ref_user);
+    const base = Math.max(0, o.amount - (o.pay_fee || 0));
+    const pct = r?.ref_pct ?? cfg.pct;
+    const amount = Math.round(base * pct / 100);
+    // Пригласившего заблокировали или выключили ему программу — заказ отмечаем, но не начисляем (и потом не доначисляем).
+    const skip = !r ? 'пригласивший не найден' : r.is_banned ? 'пригласивший заблокирован' : r.ref_off ? 'программа выключена для пригласившего' : amount <= 0 ? 'начисление 0 ₽' : null;
+    const hold = `+${cfg.holdDays} days`;
+    inTx(() => {
+      if (rw) {
+        db.prepare(`UPDATE ref_rewards SET state = ?, gen = gen + 1, base = ?, pct = ?, amount = ?, note = ?, created_at = datetime('now'),
+            available_at = datetime('now', ?), released_at = NULL, reversed_at = NULL WHERE order_id = ? AND state = 'reversed' AND gen = ?`)
+          .run(skip ? 'skipped' : 'hold', base, pct, skip ? 0 : amount, skip, hold, o.id, rw.gen);
+      } else {
+        db.prepare(`INSERT OR IGNORE INTO ref_rewards (order_id, referrer_id, friend_id, base, pct, amount, state, note, available_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now', ?))`)
+          .run(o.id, o.ref_user, o.user_id, base, pct, skip ? 0 : amount, skip ? 'skipped' : 'hold', skip, hold);
+      }
+    });
+    if (!skip && !cfg.holdDays) refRelease(o.ref_user);
+  } else if (['canceled', 'refunded'].includes(o.status) && rw && ['hold', 'available'].includes(rw.state)) {
+    inTx(() => {
+      const u = db.prepare(`UPDATE ref_rewards SET state = 'reversed', reversed_at = datetime('now') WHERE order_id = ? AND state = ? AND gen = ?`)
+        .run(o.id, rw.state, rw.gen);
+      if (u.changes && rw.state === 'available') refMove(rw.referrer_id, -rw.amount, 'reversal', `${o.id}:${rw.gen}`, null, null, true);
+    });
+  }
+}
+// Сверка — сразу после текущей транзакции смены статуса, отдельно от неё: сбой в программе не откатит статус заказа.
+const refQueue = new Set();
+function refTouch(orderId) {
+  if (!orderId) return;
+  refQueue.add(orderId);
+  if (refQueue.size > 1) return;
+  setImmediate(() => {
+    for (const id of [...refQueue]) {
+      refQueue.delete(id);
+      try { refSync(id); } catch (e) { console.error('ref sync', id, e.message); }
+    }
+  });
+}
+// Ожидание прошло, заказ всё ещё выполнен — зачисляем. Пока программа выключена для пригласившего (или он в ЧС), начисления ждут.
+function refRelease(onlyUserId = null) {
+  const due = db.prepare(`SELECT r.* FROM ref_rewards r JOIN orders o ON o.id = r.order_id JOIN users u ON u.id = r.referrer_id
+    WHERE r.state = 'hold' AND r.available_at <= datetime('now') AND o.status = 'done' AND u.ref_off = 0 AND u.is_banned = 0
+    ${onlyUserId ? 'AND r.referrer_id = ?' : ''} ORDER BY r.available_at LIMIT 500`).all(...(onlyUserId ? [onlyUserId] : []));
+  for (const r of due) {
+    try {
+      inTx(() => {
+        const u = db.prepare(`UPDATE ref_rewards SET state = 'available', released_at = datetime('now') WHERE order_id = ? AND state = 'hold' AND gen = ?`).run(r.order_id, r.gen);
+        if (u.changes) refMove(r.referrer_id, r.amount, 'reward', `${r.order_id}:${r.gen}`);
+      });
+    } catch (e) { console.error('ref release', r.order_id, e.message); }
+  }
+}
+// Страховка: переходы статусов, которые не дошли до сверки (сервер перезапустили между шагами), и зачисление после ожидания.
+function refSweep() {
+  const ids = db.prepare(`SELECT o.id FROM orders o LEFT JOIN ref_rewards r ON r.order_id = o.id
+    WHERE o.ref_user IS NOT NULL AND ((o.status = 'done' AND (r.order_id IS NULL OR r.state = 'reversed'))
+      OR (o.status IN ('canceled', 'refunded') AND r.state IN ('hold', 'available'))) LIMIT 500`).all();
+  for (const { id } of ids) { try { refSync(id); } catch (e) { console.error('ref sweep', id, e.message); } }
+  refRelease();
+}
+
+// Сообщение всем админам: лично тем, у кого привязан Telegram, и в чат поддержки.
+function tellAdmins(text) {
+  console.log('[REF]', text);
+  if (!TG_TOKEN) return;
+  const chats = new Set(db.prepare(`SELECT i.subject FROM identities i JOIN users u ON u.id = i.user_id WHERE i.provider = 'telegram' AND u.is_admin = 1`).all().map(r => r.subject));
+  if (TG_SUPPORT_CHAT) chats.add(TG_SUPPORT_CHAT);
+  for (const chat_id of chats) tgCall('sendMessage', { chat_id, text }).catch(e => console.error('tg ref notify:', e.message));
+}
+// Сообщение пользователю в Telegram, если он его привязал.
+function tellUser(userId, html) {
+  if (!TG_TOKEN) return;
+  const chat = db.prepare(`SELECT subject FROM identities WHERE user_id = ? AND provider = 'telegram'`).get(userId)?.subject;
+  if (chat) tgCall('sendMessage', { chat_id: chat, text: html, parse_mode: 'HTML' }).catch(e => console.error('tg ref user:', e.message));
+}
+
+const REF_TX_RU = { reward: 'Начисление за покупку друга', reversal: 'Отмена начисления: заказ вернули', transfer: 'Перевод на баланс сайта',
+  withdraw: 'Вывод', withdraw_back: 'Вывод не состоялся', admin: 'Изменение админом' };
+const WD_STATUS_RU = { pending: 'На проверке', paid: 'Выплачено', rejected: 'Отклонено', canceled: 'Отменено' };
+const publicWithdrawal = w => w && ({ id: w.id, amount: w.amount, method: w.method, details: w.details, status: w.status, note: w.note || null, createdAt: w.created_at, decidedAt: w.decided_at || null });
+// История реферального баланса: у начислений — от какого друга (пользователю — без полного имени и номера заказа),
+// у вывода — номер заявки. Админ видит всё.
+function refHistory(userId, limit = 30, admin = false) {
+  return db.prepare(`SELECT t.*, f.name friend_name, f.id friend_id FROM ref_tx t
+      LEFT JOIN ref_rewards r ON t.kind IN ('reward', 'reversal') AND r.order_id = substr(t.ref, 1, instr(t.ref, ':') - 1)
+      LEFT JOIN users f ON f.id = r.friend_id
+    WHERE t.user_id = ? ORDER BY t.id DESC LIMIT ?`).all(userId, limit)
+    .map(t => ({ amount: t.amount, balanceAfter: t.balance_after, kind: t.kind,
+      ref: admin || t.kind.startsWith('withdraw') ? (t.kind === 'transfer' ? null : t.ref) : null,
+      friend: t.friend_name != null ? (admin ? `${t.friend_name} #${t.friend_id}` : maskName(t.friend_name)) : null,
+      note: t.note || null, at: t.created_at }));
+}
+const refBalances = userId => {
+  const u = db.prepare('SELECT ref_balance, balance FROM users WHERE id = ?').get(userId);
+  return { refBalance: u.ref_balance, balance: u.balance };
+};
+
+// Товары, на которых процент пригласившему больше прибыли магазина (по последней известной себестоимости у поставщика).
+// Прибыль считается так же, как в «Поставщиках»: цена + комиссия способа оплаты, минус доля платёжки и себестоимость.
+function refLossLots(pct) {
+  const cfg = refCfg(), rate = usdRate();
+  const opt = payOptions()[0] || null;
+  const cust = opt ? opt.fee : 0, shop = shopFeeFor(opt?.method);
+  const net = price => (price + payFeeRub(price, cust)) * (1 - shop / 100);
+  let total = 0;
+  const losing = [];
+  for (const g of getEffectiveCatalog({ includeHidden: false }).games) {
+    if (g.partner || g.custom || cfg.gamesOff.includes(g.id)) continue;
+    for (const p of g.packages) {
+      const cost = supCosts.get(`${g.id}/${p.id}`);
+      if (!(cost > 0)) continue;
+      total++;
+      const profit = Math.round(net(p.price) - cost * rate), reward = Math.round(p.price * pct / 100);
+      if (reward > profit) losing.push({ game: g.name, title: p.title, price: p.price, profit, reward });
+    }
+  }
+  losing.sort((a, b) => (a.profit - a.reward) - (b.profit - b.reward));
+  return { pct, total, losing: losing.length, examples: losing.slice(0, 6) };
 }
 
 async function yookassa(method, urlPath, body) {
@@ -1497,6 +1800,7 @@ function finishProvider(req, res, provider, info) {
 function signInWith(req, res, provider, { subject, email, name }) {
   subject = String(subject);
   let userId = db.prepare('SELECT user_id FROM identities WHERE provider = ? AND subject = ?').get(provider, subject)?.user_id;
+  let created = false;
   if (!userId) {
     email = email ? String(email).trim().toLowerCase() : null;
     const byEmail = email && db.prepare('SELECT id, email_verified FROM users WHERE email = ?').get(email);
@@ -1514,12 +1818,15 @@ function signInWith(req, res, provider, { subject, email, name }) {
       const fallback = { google: 'Игрок', discord: 'Игрок', steam: 'Steam-игрок', telegram: 'Игрок' }[provider];
       userId = Number(db.prepare(`INSERT INTO users (email, name, consent_at, email_verified) VALUES (?, ?, datetime('now'), ?)`)
         .run(email, String(name || fallback).trim().slice(0, 40) || fallback, email ? 1 : 0).lastInsertRowid);
+      created = true;
     }
     db.prepare('INSERT INTO identities (provider, subject, user_id) VALUES (?, ?, ?)').run(provider, subject, userId);
   }
   const existingUser = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
   if (existingUser?.is_banned) throw httpError(403, `Аккаунт заблокирован${existingUser.ban_reason ? ': ' + existingUser.ban_reason : '.'}`);
   createSession(req, res, userId, provider);
+  // Новый аккаунт после перехода по ссылке приглашения — сразу привязываем к пригласившему.
+  if (created) refBindFromCookie(userId, req, res);
   return publicUser(existingUser);
 }
 
@@ -1603,15 +1910,133 @@ function reviewFilter(url) {
 const ORDER_STATUSES = ['pending', 'paid', 'processing', 'done', 'canceled', 'refunded'];
 const routes = {
   'GET /api/health': () => ({ ok: true, paymentMode: PAYMENT_MODE }),
-  'GET /api/config': () => ({ paymentMode: PAYMENT_MODE, fulfillmentMode: FULFILLMENT_MODE, supportBot: TG_TOKEN ? TG_BOT_USERNAME : null, payMethods, payFees: payOptions(),
-    topup: PAYMENT_MODE === 'yookassa' ? null : { min: TOPUP_MIN, max: TOPUP_MAX } }),
+  'GET /api/config': () => {
+    const rc = refCfg();
+    return { paymentMode: PAYMENT_MODE, fulfillmentMode: FULFILLMENT_MODE, supportBot: TG_TOKEN ? TG_BOT_USERNAME : null, payMethods, payFees: payOptions(),
+      topup: PAYMENT_MODE === 'yookassa' ? null : { min: TOPUP_MIN, max: TOPUP_MAX },
+      ref: rc.on ? { pct: rc.pct, discPct: rc.discPct, discMax: rc.discMax, holdDays: rc.holdDays, gamesOff: rc.gamesOff, gamesOffNames: refGameNames(rc) } : null };
+  },
   'GET /api/catalog': () => getEffectiveCatalog({ includeHidden: false }),
-  'POST /api/promo/check': ({ req, body }) => {
+  'POST /api/promo/check': ({ req, body, user }) => {
     // Промокоды не перебрать: не больше 20 проверок в минуту с одного IP.
     if (rateLimited(req, 'promo', 20)) throw tooMany();
     const amount = Math.round(Number(body.amount || 0));
     if (amount <= 0) throw httpError(400, 'Некорректная сумма.');
+    // Код приглашения друга вводят в то же поле. Промокоды магазина важнее: коды приглашений с ними не совпадают.
+    const code = normCode(body.code);
+    if (code && !db.prepare('SELECT 1 FROM promos WHERE code = ?').get(code)) {
+      const owner = refOwner(code);
+      if (owner) return refCheckTyped(user, owner, String(body.gameId || ''), amount);
+    }
     return { valid: true, ...evaluatePromo(body.code, amount) };
+  },
+
+  // ───── Пригласи друга ─────
+  // Скидка по приглашению, которая ждёт покупателя (по cookie ссылки или по привязке) — для блока «Ваш заказ».
+  'GET /api/ref/offer': ({ req, user }) => ({ offer: refOfferFor(req, user) }),
+
+  // Кабинет пригласившего: ссылка, условия, переходы и друзья, реферальный баланс, история, заявки на вывод.
+  'GET /api/ref': ({ user }) => {
+    requireUser(user);
+    refRelease(user.id);
+    const cfg = refCfg();
+    const me = db.prepare('SELECT id, ref_balance, ref_blogger, ref_off, ref_pct, ref_disc_pct, ref_disc_max, ref_by FROM users WHERE id = ?').get(user.id);
+    const code = refCodeOf(user.id);
+    const one = (sql, ...a) => db.prepare(sql).get(...a);
+    const sums = one(`SELECT COALESCE(SUM(CASE WHEN state = 'hold' THEN amount END), 0) hold,
+        COALESCE(SUM(CASE WHEN state IN ('hold', 'available') THEN amount END), 0) earned,
+        COUNT(DISTINCT CASE WHEN state IN ('hold', 'available') THEN friend_id END) buyers
+      FROM ref_rewards WHERE referrer_id = ?`, me.id);
+    const friends = db.prepare(`SELECT u.id, u.name, u.ref_at,
+        (SELECT COUNT(*) FROM ref_rewards r WHERE r.friend_id = u.id AND r.referrer_id = ? AND r.state IN ('hold', 'available')) buys,
+        (SELECT COALESCE(SUM(r.amount), 0) FROM ref_rewards r WHERE r.friend_id = u.id AND r.referrer_id = ? AND r.state IN ('hold', 'available')) earned
+      FROM users u WHERE u.ref_by = ? ORDER BY u.ref_at DESC LIMIT 50`).all(me.id, me.id, me.id);
+    const holdList = db.prepare(`SELECT r.amount, r.available_at, f.name FROM ref_rewards r JOIN users f ON f.id = r.friend_id
+      WHERE r.referrer_id = ? AND r.state = 'hold' ORDER BY r.available_at LIMIT 20`).all(me.id);
+    const inviter = me.ref_by ? refUserRow(me.ref_by) : null;
+    return {
+      on: cfg.on && !me.ref_off,
+      code, link: `${PUBLIC_URL}/?ref=${code}`, shortLink: `${PUBLIC_URL}/r/${code}`,
+      pct: me.ref_pct ?? cfg.pct, friendPct: me.ref_disc_pct ?? cfg.discPct, friendMax: me.ref_disc_max ?? cfg.discMax,
+      holdDays: cfg.holdDays, gamesOff: refGameNames(cfg),
+      balance: me.ref_balance, hold: sums.hold, earned: sums.earned,
+      paidOut: one(`SELECT COALESCE(SUM(amount), 0) s FROM ref_withdrawals WHERE user_id = ? AND status = 'paid'`, me.id).s,
+      stats: {
+        clicks: one('SELECT COALESCE(SUM(n), 0) n FROM ref_clicks WHERE user_id = ?', me.id).n,
+        friends: one('SELECT COUNT(*) n FROM users WHERE ref_by = ?', me.id).n,
+        buyers: sums.buyers,
+      },
+      friends: friends.map(f => ({ name: maskName(f.name), joinedAt: f.ref_at, buys: f.buys, earned: f.earned })),
+      holdList: holdList.map(h => ({ amount: h.amount, friend: maskName(h.name), availableAt: h.available_at })),
+      history: refHistory(me.id, 30),
+      invitedBy: inviter?.ref_code ? { code: inviter.ref_code, discountLeft: !refDiscUsed(me.id) && refActive(inviter) } : null,
+      blogger: !!me.ref_blogger,
+      ...(me.ref_blogger ? {
+        minWithdraw: refMinRub(cfg), minUsd: cfg.minUsd,
+        methods: cfg.methods.map(m => ({ id: m.id, name: m.name, hint: m.hint || '' })),
+        withdrawals: db.prepare('SELECT * FROM ref_withdrawals WHERE user_id = ? ORDER BY created_at DESC LIMIT 20').all(me.id).map(publicWithdrawal),
+      } : {}),
+    };
+  },
+
+  // Перевод с реферального баланса на баланс сайта — только в эту сторону. Ключ повтора не даст перевести дважды.
+  'POST /api/ref/transfer': ({ req, user, body }) => {
+    requireUser(user);
+    if (rateLimited(req, 'ref', 20)) throw tooMany();
+    if (!/^[\w-]{8,64}$/.test(String(body.reqKey || ''))) throw httpError(400, 'Обновите страницу и попробуйте ещё раз.');
+    const key = `rt-${user.id}-${body.reqKey}`;
+    if (db.prepare(`SELECT 1 FROM ref_tx WHERE kind = 'transfer' AND ref = ?`).get(key)) return { ...refBalances(user.id), repeated: true };
+    const me = db.prepare('SELECT ref_balance, ref_off FROM users WHERE id = ?').get(user.id);
+    if (me.ref_off) throw httpError(403, 'Реферальная программа для вашего аккаунта отключена. Напишите в поддержку.');
+    const amount = Math.round(Number(body.amount));
+    if (!(amount >= 1)) throw httpError(400, 'Укажите сумму.');
+    if (amount > me.ref_balance) throw httpError(400, `Доступно для перевода ${Math.max(0, me.ref_balance).toLocaleString('ru-RU')} ₽.`);
+    inTx(() => {
+      refMove(user.id, -amount, 'transfer', key);
+      balanceMove(user.id, amount, 'referral', key);
+    });
+    return refBalances(user.id);
+  },
+
+  // Заявка блогера на вывод: сумма сразу списывается с реферального баланса (замораживается), выплачивает админ вручную.
+  'POST /api/ref/withdraw': ({ req, user, body }) => {
+    requireUser(user);
+    if (rateLimited(req, 'ref', 20)) throw tooMany();
+    const me = db.prepare('SELECT id, name, ref_balance, ref_off, ref_blogger FROM users WHERE id = ?').get(user.id);
+    if (!me.ref_blogger) throw httpError(403, 'Вывод денег доступен партнёрам-блогерам. Реферальный баланс можно перевести на баланс сайта.');
+    if (me.ref_off) throw httpError(403, 'Реферальная программа для вашего аккаунта отключена. Напишите в поддержку.');
+    const key = /^[\w-]{8,64}$/.test(String(body.reqKey || '')) ? String(body.reqKey) : null;
+    const prev = key && db.prepare('SELECT * FROM ref_withdrawals WHERE user_id = ? AND req_key = ?').get(me.id, key);
+    if (prev) return { withdrawal: publicWithdrawal(prev), ...refBalances(me.id), repeated: true };
+    if (db.prepare(`SELECT 1 FROM ref_withdrawals WHERE user_id = ? AND status = 'pending'`).get(me.id)) throw httpError(409, 'У вас уже есть заявка на вывод — дождитесь, пока её обработают.');
+    const cfg = refCfg(), min = refMinRub(cfg);
+    const amount = Math.round(Number(body.amount));
+    if (!(amount >= min)) throw httpError(400, `Вывод — от ${min.toLocaleString('ru-RU')} ₽ (это $${cfg.minUsd} по текущему курсу).`);
+    if (amount > me.ref_balance) throw httpError(400, `Доступно для вывода ${Math.max(0, me.ref_balance).toLocaleString('ru-RU')} ₽.`);
+    const m = cfg.methods.find(x => x.id === body.method);
+    if (!m) throw httpError(400, 'Выберите, куда вывести деньги.');
+    const details = String(body.details || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+    if (details.length < 5) throw httpError(400, `Укажите реквизиты${m.hint ? ': ' + m.hint.toLowerCase() : ''}.`);
+    const id = 'RW-' + crypto.randomBytes(4).toString('hex').toUpperCase();
+    inTx(() => {
+      db.prepare('INSERT INTO ref_withdrawals (id, user_id, amount, method, details, req_key) VALUES (?, ?, ?, ?, ?, ?)').run(id, me.id, amount, m.name, details, key);
+      refMove(me.id, -amount, 'withdraw', id);
+    });
+    tellAdmins(`💸 Заявка на вывод ${id}: ${amount.toLocaleString('ru-RU')} ₽ · ${me.name} (#${me.id}) · ${m.name}. Проверьте и выплатите: ${PUBLIC_URL}/admin.html → «Рефералы».`);
+    return { withdrawal: publicWithdrawal(db.prepare('SELECT * FROM ref_withdrawals WHERE id = ?').get(id)), ...refBalances(me.id) };
+  },
+
+  // Блогер передумал: заявку, которую ещё не обработали, можно отменить — сумма вернётся на реферальный баланс.
+  'POST /api/ref/withdrawals/:id/cancel': ({ user, params }) => {
+    requireUser(user);
+    const w = db.prepare('SELECT * FROM ref_withdrawals WHERE id = ? AND user_id = ?').get(params.id, user.id);
+    if (!w) throw httpError(404, 'Заявка не найдена.');
+    inTx(() => {
+      const u = db.prepare(`UPDATE ref_withdrawals SET status = 'canceled', decided_at = datetime('now'), decided_by = 'покупатель' WHERE id = ? AND status = 'pending'`).run(w.id);
+      if (!u.changes) throw httpError(409, 'Заявку уже обработали — обновите страницу.');
+      refMove(w.user_id, w.amount, 'withdraw_back', w.id, 'Заявку отменили');
+    });
+    return refBalances(user.id);
   },
 
   // ───── Быстрый вход ─────
@@ -1764,6 +2189,8 @@ const routes = {
       balances: one('SELECT COALESCE(SUM(balance),0) s FROM users').s,
       balanceUsers: one('SELECT COUNT(*) n FROM users WHERE balance > 0').n,
       topupsToday: one(`SELECT COALESCE(SUM(amount),0) s FROM topups WHERE status = 'paid' AND paid_at >= date('now')`).s,
+      refWithdrawals: one(`SELECT COUNT(*) n FROM ref_withdrawals WHERE status = 'pending'`).n,
+      refBalances: one('SELECT COALESCE(SUM(ref_balance),0) s FROM users WHERE ref_balance > 0').s,
       byStatus: Object.fromEntries(db.prepare('SELECT status, COUNT(*) n FROM orders GROUP BY status').all().map(r => [r.status, r.n])),
       topGames: db.prepare(`SELECT game_id gameId, COUNT(*) n, SUM(amount) s FROM orders WHERE status IN ('paid','processing','done') GROUP BY game_id ORDER BY s DESC LIMIT 5`).all(),
     };
@@ -1781,7 +2208,7 @@ const routes = {
     const rows = (status === 'queue' || status === 'supfail' ? db.prepare(sql).all() : db.prepare(sql).all(status, status))
       .filter(o => !q || [o.id, o.account, o.title, o.email || '', o.name || '', o.promo_code || ''].join(' ').toLowerCase().includes(q))
       .slice(0, 200);
-    return { orders: rows.map(o => ({ ...publicOrder(o), ...adminOrderCode(o), ...adminOrderSup(o), userId: o.user_id, userName: o.name, userEmail: o.email, paymentId: o.payment_id, promoCode: o.promo_code || null, discount: o.discount || 0, updatedAt: o.updated_at })) };
+    return { orders: rows.map(o => ({ ...publicOrder(o), ...adminOrderCode(o), ...adminOrderSup(o), userId: o.user_id, userName: o.name, userEmail: o.email, paymentId: o.payment_id, promoCode: o.promo_code || null, discount: o.discount || 0, refUser: o.ref_user || null, refDisc: o.ref_disc || 0, updatedAt: o.updated_at })) };
   },
 
   'POST /api/admin/orders': ({ user, body }) => {
@@ -1850,6 +2277,7 @@ const routes = {
     }
     if (['pending', 'canceled', 'refunded'].includes(o.status)) throw httpError(400, 'Код можно выдать только оплаченному заказу.');
     db.prepare(`UPDATE orders SET code = ?, code_set_at = datetime('now'), status = 'done', updated_at = datetime('now') WHERE id = ?`).run(code, o.id);
+    refTouch(o.id);
     logAdmin(user, 'order.code', o.id, o.code ? 'код заменён' : 'код выдан');
     if (o.status !== 'done' || !o.code) notifyCustomerOrderStatus({ ...o, code }, 'done').catch(e => console.error('tg code notify:', e.message));
     return { ok: true };
@@ -1889,8 +2317,29 @@ const routes = {
     const paidOrders = orders.filter(o => ['paid', 'processing', 'done'].includes(o.status));
     const spent = paidOrders.reduce((s, o) => s + o.amount, 0);
     const activeSessions = db.prepare('SELECT COUNT(*) n FROM sessions WHERE user_id = ? AND expires_at > ?').get(u.id, Date.now()).n;
+    refRelease(u.id);
+    const inviter = u.ref_by ? db.prepare('SELECT id, name, ref_code FROM users WHERE id = ?').get(u.ref_by) : null;
+    const friends = db.prepare(`SELECT f.id, f.name, f.ref_at, f.ref_via, f.ref_flag,
+        (SELECT COUNT(*) FROM ref_rewards r WHERE r.friend_id = f.id AND r.referrer_id = ? AND r.state IN ('hold', 'available')) buys,
+        (SELECT COALESCE(SUM(r.base), 0) FROM ref_rewards r WHERE r.friend_id = f.id AND r.referrer_id = ? AND r.state IN ('hold', 'available')) spent,
+        (SELECT COALESCE(SUM(r.amount), 0) FROM ref_rewards r WHERE r.friend_id = f.id AND r.referrer_id = ? AND r.state IN ('hold', 'available')) earned
+      FROM users f WHERE f.ref_by = ? ORDER BY f.ref_at DESC LIMIT 200`).all(u.id, u.id, u.id, u.id);
+    const rcfg = refCfg();
+    const ref = {
+      code: u.ref_code || null, link: u.ref_code ? `${PUBLIC_URL}/r/${u.ref_code}` : null,
+      blogger: !!u.ref_blogger, off: !!u.ref_off, pct: u.ref_pct, discPct: u.ref_disc_pct, discMax: u.ref_disc_max,
+      defaults: { pct: rcfg.pct, discPct: rcfg.discPct, discMax: rcfg.discMax },
+      balance: u.ref_balance,
+      hold: db.prepare(`SELECT COALESCE(SUM(amount), 0) s FROM ref_rewards WHERE referrer_id = ? AND state = 'hold'`).get(u.id).s,
+      clicks: db.prepare('SELECT COALESCE(SUM(n), 0) n FROM ref_clicks WHERE user_id = ?').get(u.id).n,
+      invitedBy: inviter ? { id: inviter.id, name: inviter.name, code: inviter.ref_code, at: u.ref_at, via: u.ref_via, flag: u.ref_flag } : null,
+      friends: friends.map(f => ({ id: f.id, name: f.name, at: f.ref_at, via: f.ref_via, flag: f.ref_flag, buys: f.buys, spent: f.spent, earned: f.earned })),
+      history: refHistory(u.id, 50, true),
+      withdrawals: db.prepare('SELECT * FROM ref_withdrawals WHERE user_id = ? ORDER BY created_at DESC LIMIT 20').all(u.id).map(publicWithdrawal),
+    };
     return {
       user: {
+        ref,
         ...publicUser(u),
         hasPassword: !!u.pass_hash,
         consentAt: u.consent_at,
@@ -2319,12 +2768,180 @@ const routes = {
     if (type === 'fixed' && !(value >= 1 && value <= 100_000)) throw httpError(400, 'Скидка от 1 до 100 000 ₽.');
     const minAmount = Math.max(0, Math.round(Number(body.minAmount || 0)));
     const maxUses = body.maxUses ? Math.max(1, Math.round(Number(body.maxUses))) : null;
+    if (db.prepare('SELECT 1 FROM users WHERE ref_code = ?').get(code)) throw httpError(409, `${code} — это код приглашения покупателя. Выберите другой промокод.`);
     db.prepare(`INSERT INTO promos (code, type, value, min_amount, max_uses, active, created_by)
       VALUES (?, ?, ?, ?, ?, 1, ?)
       ON CONFLICT(code) DO UPDATE SET type = excluded.type, value = excluded.value, min_amount = excluded.min_amount, max_uses = excluded.max_uses, active = 1`)
       .run(code, type, value, minAmount, maxUses, user.name || user.email);
     logAdmin(user, 'promo.create', code, `${type === 'percent' ? value + '%' : value + ' ₽'}${minAmount ? ', от ' + minAmount + ' ₽' : ''}${maxUses ? ', лимит ' + maxUses : ''}`);
     return { ok: true };
+  },
+
+  // ───── Пригласи друга: условия, заявки на вывод, пригласившие ─────
+  'GET /api/admin/ref': ({ user }) => {
+    requireAdmin(user);
+    refRelease();
+    const cfg = refCfg(), one = sql => db.prepare(sql).get();
+    const flagged = db.prepare(`SELECT ref_by uid, SUM(CASE WHEN ref_flag = 'same_browser' THEN 1 ELSE 0 END) browser,
+        SUM(CASE WHEN ref_flag = 'same_ip' THEN 1 ELSE 0 END) ip, COUNT(*) friends
+      FROM users WHERE ref_by IS NOT NULL GROUP BY ref_by`).all();
+    const fl = new Map(flagged.map(f => [f.uid, f]));
+    const wd = db.prepare(`SELECT w.*, u.name, u.email, u.ref_balance, u.ref_blogger FROM ref_withdrawals w JOIN users u ON u.id = w.user_id
+      ORDER BY (w.status = 'pending') DESC, w.created_at DESC LIMIT 100`).all();
+    const referrers = db.prepare(`SELECT u.id, u.name, u.email, u.ref_code, u.ref_blogger, u.ref_off, u.ref_pct, u.ref_disc_pct, u.ref_disc_max, u.ref_balance, u.is_banned,
+        (SELECT COUNT(*) FROM users f WHERE f.ref_by = u.id) friends,
+        (SELECT COUNT(DISTINCT r.friend_id) FROM ref_rewards r WHERE r.referrer_id = u.id AND r.state IN ('hold', 'available')) buyers,
+        (SELECT COALESCE(SUM(r.amount), 0) FROM ref_rewards r WHERE r.referrer_id = u.id AND r.state IN ('hold', 'available')) earned,
+        (SELECT COALESCE(SUM(r.amount), 0) FROM ref_rewards r WHERE r.referrer_id = u.id AND r.state = 'hold') hold,
+        (SELECT COALESCE(SUM(c.n), 0) FROM ref_clicks c WHERE c.user_id = u.id) clicks,
+        (SELECT COALESCE(SUM(w.amount), 0) FROM ref_withdrawals w WHERE w.user_id = u.id AND w.status = 'paid') paid
+      FROM users u
+      WHERE u.ref_blogger = 1 OR u.ref_balance != 0 OR EXISTS (SELECT 1 FROM users f WHERE f.ref_by = u.id) OR EXISTS (SELECT 1 FROM ref_clicks c WHERE c.user_id = u.id)
+      ORDER BY u.ref_blogger DESC, earned DESC, friends DESC LIMIT 300`).all();
+    return {
+      settings: { ...cfg, minRub: refMinRub(cfg), usdRate: usdRate() },
+      loss: refLossLots(cfg.pct),
+      totals: {
+        friends: one('SELECT COUNT(*) n FROM users WHERE ref_by IS NOT NULL').n,
+        buyers: one(`SELECT COUNT(DISTINCT friend_id) n FROM ref_rewards WHERE state IN ('hold', 'available')`).n,
+        hold: one(`SELECT COALESCE(SUM(amount), 0) s FROM ref_rewards WHERE state = 'hold'`).s,
+        balances: one('SELECT COALESCE(SUM(ref_balance), 0) s FROM users WHERE ref_balance > 0').s,
+        earned: one(`SELECT COALESCE(SUM(amount), 0) s FROM ref_rewards WHERE state IN ('hold', 'available')`).s,
+        discounts: one(`SELECT COALESCE(SUM(ref_disc), 0) s FROM orders WHERE ref_disc > 0 AND status IN ('paid', 'processing', 'done')`).s,
+        paidOut: one(`SELECT COALESCE(SUM(amount), 0) s FROM ref_withdrawals WHERE status = 'paid'`).s,
+        transferred: one(`SELECT COALESCE(-SUM(amount), 0) s FROM ref_tx WHERE kind = 'transfer'`).s,
+      },
+      withdrawals: wd.map(w => ({ ...publicWithdrawal(w), userId: w.user_id, userName: w.name, userEmail: w.email, refBalance: w.ref_balance,
+        blogger: !!w.ref_blogger, decidedBy: w.decided_by || null, flags: fl.get(w.user_id) || { friends: 0, browser: 0, ip: 0 } })),
+      referrers: referrers.map(r => ({ id: r.id, name: r.name, email: r.email, code: r.ref_code, blogger: !!r.ref_blogger, off: !!r.ref_off, banned: !!r.is_banned,
+        pct: r.ref_pct, discPct: r.ref_disc_pct, discMax: r.ref_disc_max, balance: r.ref_balance, friends: r.friends, buyers: r.buyers, earned: r.earned,
+        hold: r.hold, clicks: r.clicks, paid: r.paid, flags: fl.get(r.id) || { friends: 0, browser: 0, ip: 0 } })),
+    };
+  },
+
+  // Сколько товаров уйдут в минус при таком проценте пригласившему (для настроек блогера выше обычного).
+  'GET /api/admin/ref/loss': ({ user, url }) => {
+    requireAdmin(user);
+    const pct = Number(url.searchParams.get('pct'));
+    if (!(pct >= 0 && pct <= 50)) throw httpError(400, 'Процент: от 0 до 50.');
+    return refLossLots(pct);
+  },
+
+  'POST /api/admin/ref/settings': ({ user, body }) => {
+    requireAdmin(user);
+    const num = (v, min, max, label) => {
+      const n = Number(String(v ?? '').replace(',', '.'));
+      if (!(Number.isFinite(n) && n >= min && n <= max)) throw httpError(400, `${label}: от ${min} до ${max}.`);
+      return n;
+    };
+    const vals = {
+      ref_on: body.on ? '1' : '0',
+      ref_pct: String(num(body.pct, 0, 50, 'Процент пригласившему')),
+      ref_disc_pct: String(num(body.discPct, 0, 50, 'Скидка другу, %')),
+      ref_disc_max: String(Math.round(num(body.discMax, 0, 100_000, 'Скидка другу, не больше ₽'))),
+      ref_hold_days: String(Math.round(num(body.holdDays, 0, 90, 'Ожидание, дней'))),
+      ref_min_usd: String(num(body.minUsd, 1, 10_000, 'Минимальный вывод, $')),
+    };
+    const ids = new Set(allBaseGames().map(g => g.id));
+    const gamesOff = [...new Set((Array.isArray(body.gamesOff) ? body.gamesOff : []).map(String).filter(id => ids.has(id)))];
+    const methods = (Array.isArray(body.methods) ? body.methods : []).map(m => ({
+      id: String(m.id || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 24) || 'm' + crypto.randomBytes(3).toString('hex'),
+      name: String(m.name || '').replace(/\s+/g, ' ').trim().slice(0, 40), hint: String(m.hint || '').replace(/\s+/g, ' ').trim().slice(0, 120),
+    })).filter(m => m.name);
+    if (!methods.length) throw httpError(400, 'Нужен хотя бы один способ вывода.');
+    if (new Set(methods.map(m => m.id)).size !== methods.length) throw httpError(400, 'У способов вывода повторяются коды.');
+    const prev = refCfg();
+    for (const [k, v] of Object.entries(vals)) setSetting(k, v);
+    setSetting('ref_games_off', JSON.stringify(gamesOff));
+    setSetting('ref_payout_methods', JSON.stringify(methods));
+    const now = refCfg();
+    const diff = [
+      prev.on !== now.on && (now.on ? 'программа включена' : 'программа выключена'),
+      prev.pct !== now.pct && `пригласившему ${prev.pct}% → ${now.pct}%`,
+      (prev.discPct !== now.discPct || prev.discMax !== now.discMax) && `скидка другу ${now.discPct}% до ${now.discMax} ₽`,
+      prev.holdDays !== now.holdDays && `ожидание ${now.holdDays} дн.`,
+      prev.minUsd !== now.minUsd && `вывод от $${now.minUsd}`,
+      prev.gamesOff.join() !== now.gamesOff.join() && `без программы: ${refGameNames(now).join(', ') || 'нет'}`,
+      JSON.stringify(prev.methods) !== JSON.stringify(now.methods) && `способы вывода: ${now.methods.map(m => m.name).join(', ')}`,
+    ].filter(Boolean);
+    if (diff.length) logAdmin(user, 'ref.settings', 'Пригласи друга', diff.join('; '));
+    return { ok: true };
+  },
+
+  // Заявка на вывод: «Выплачено» (деньги перевели вручную) или «Отклонить» (сумма вернётся на реферальный баланс).
+  'POST /api/admin/ref/withdrawals/:id': ({ user, params, body }) => {
+    requireAdmin(user);
+    const w = db.prepare('SELECT * FROM ref_withdrawals WHERE id = ?').get(params.id);
+    if (!w) throw httpError(404, 'Заявка не найдена.');
+    if (w.status !== 'pending') throw httpError(409, `Заявка уже в статусе «${WD_STATUS_RU[w.status] || w.status}».`);
+    const note = String(body.note || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+    const sum = `${w.amount.toLocaleString('ru-RU')} ₽`;
+    if (body.action === 'paid') {
+      const u = db.prepare(`UPDATE ref_withdrawals SET status = 'paid', note = ?, decided_at = datetime('now'), decided_by = ? WHERE id = ? AND status = 'pending'`)
+        .run(note || null, user.name, w.id);
+      if (!u.changes) throw httpError(409, 'Заявку уже обработали — обновите страницу.');
+      logAdmin(user, 'ref.payout', w.id, `выплачено ${sum} → #${w.user_id} · ${w.method}${note ? ' · ' + note : ''}`);
+      tellUser(w.user_id, `💸 <b>Вывод ${escHtml(w.id)} выплачен</b>\n<blockquote>${escHtml(sum)} · ${escHtml(w.method)}${note ? '\n' + escHtml(note) : ''}</blockquote>`);
+    } else if (body.action === 'reject') {
+      if (note.length < 3) throw httpError(400, 'Напишите причину — её увидит пользователь.');
+      inTx(() => {
+        const u = db.prepare(`UPDATE ref_withdrawals SET status = 'rejected', note = ?, decided_at = datetime('now'), decided_by = ? WHERE id = ? AND status = 'pending'`)
+          .run(note, user.name, w.id);
+        if (!u.changes) throw httpError(409, 'Заявку уже обработали — обновите страницу.');
+        refMove(w.user_id, w.amount, 'withdraw_back', w.id, note, user.id);
+      });
+      logAdmin(user, 'ref.reject', w.id, `отклонено ${sum} (#${w.user_id}): ${note}`);
+      tellUser(w.user_id, `↩️ <b>Вывод ${escHtml(w.id)} отклонён</b>\n<blockquote>${escHtml(sum)} вернулись на реферальный баланс.\nПричина: ${escHtml(note)}</blockquote>`);
+    } else throw httpError(400, 'Неизвестное действие.');
+    return { ok: true };
+  },
+
+  // Настройки программы у одного пользователя: блогер, свой код и процент, скидка его друзьям, выключение, отвязка, правка баланса.
+  'POST /api/admin/users/:id/ref': ({ user, params, body }) => {
+    requireAdmin(user);
+    const uid = Number(params.id);
+    const u = db.prepare('SELECT * FROM users WHERE id = ?').get(uid);
+    if (!u) throw httpError(404, 'Пользователь не найден.');
+    const changes = [];
+    const optNum = (v, min, max, label) => {
+      if (v === null || v === '') return null;
+      const n = Number(String(v).replace(',', '.'));
+      if (!(Number.isFinite(n) && n >= min && n <= max)) throw httpError(400, `${label}: от ${min} до ${max} или пусто (как у всех).`);
+      return n;
+    };
+    const set = (col, val, text) => { db.prepare(`UPDATE users SET ${col} = ? WHERE id = ?`).run(val, uid); changes.push(text); };
+    if (typeof body.blogger === 'boolean' && body.blogger !== !!u.ref_blogger) set('ref_blogger', body.blogger ? 1 : 0, body.blogger ? 'блогер: вывод разрешён' : 'не блогер');
+    if (typeof body.off === 'boolean' && body.off !== !!u.ref_off) set('ref_off', body.off ? 1 : 0, body.off ? 'программа выключена' : 'программа включена');
+    if ('pct' in body) { const v = optNum(body.pct, 0, 50, 'Процент'); if (v !== u.ref_pct) set('ref_pct', v, `процент: ${v ?? 'общий'}`); }
+    if ('discPct' in body) { const v = optNum(body.discPct, 0, 50, 'Скидка друзьям, %'); if (v !== u.ref_disc_pct) set('ref_disc_pct', v, `скидка друзьям: ${v ?? 'общая'}%`); }
+    if ('discMax' in body) { const v = optNum(body.discMax, 0, 100_000, 'Скидка друзьям, до ₽'); if (v !== u.ref_disc_max) set('ref_disc_max', v == null ? null : Math.round(v), `скидка друзьям до ${v ?? 'общей суммы'} ₽`); }
+    if (typeof body.code === 'string') {
+      const code = normCode(body.code);
+      if (code !== u.ref_code) {
+        if (!/^[A-Z0-9_-]{3,24}$/.test(code)) throw httpError(400, 'Код: от 3 до 24 символов — латиница, цифры, _ и -.');
+        if (refCodeTaken(code)) throw httpError(409, `Код ${code} уже занят (промокодом или другим пользователем).`);
+        set('ref_code', code, `код ${u.ref_code || '—'} → ${code}`);
+      }
+    }
+    if (body.unbind === true && u.ref_by) {
+      db.prepare('UPDATE users SET ref_by = NULL, ref_at = NULL, ref_via = NULL, ref_flag = NULL WHERE id = ?').run(uid);
+      changes.push(`отвязан от пригласившего #${u.ref_by}`);
+    }
+    let balance;
+    if (body.adjust) {
+      const delta = Math.round(Number(String(body.adjust.amount ?? '').replace(/[\s−–]/g, m => (m.trim() ? '-' : ''))));
+      if (!delta || Math.abs(delta) > 1_000_000) throw httpError(400, 'Укажите сумму в рублях: 500 — начислить, −500 — списать.');
+      const note = String(body.adjust.note || '').trim().slice(0, 200);
+      if (note.length < 3) throw httpError(400, 'Напишите причину — её увидит пользователь в истории.');
+      const key = /^[\w-]{8,40}$/.test(String(body.adjust.reqKey || '')) ? 'adm-' + body.adjust.reqKey : null;
+      balance = inTx(() => key && db.prepare(`SELECT 1 FROM ref_tx WHERE kind = 'admin' AND ref = ?`).get(key) ? null : refMove(uid, delta, 'admin', key, note, user.id, true));
+      if (balance !== null) {
+        changes.push(`реферальный баланс ${delta > 0 ? '+' : ''}${delta} ₽ → ${balance} ₽ · ${note}`);
+        if (delta > 0) notifyAdmins(`${user.name} начислил ${delta.toLocaleString('ru-RU')} ₽ на реферальный баланс #${uid} (${u.name}): ${note}`);
+      }
+    }
+    if (changes.length) logAdmin(user, 'user.ref', `#${uid} (${u.name})`, changes.join(', '));
+    return { ok: true, refBalance: db.prepare('SELECT ref_balance FROM users WHERE id = ?').get(uid).ref_balance };
   },
 
   'GET /api/admin/broadcast/count': ({ user }) => {
@@ -2581,6 +3198,7 @@ const routes = {
     const { lastInsertRowid } = db.prepare('INSERT INTO users (email, name, pass_hash, consent_at) VALUES (?, ?, ?, datetime(\'now\'))')
       .run(email, name, hashPassword(password));
     createSession(req, res, Number(lastInsertRowid), 'password');
+    refBindFromCookie(Number(lastInsertRowid), req, res);
     return { user: publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(Number(lastInsertRowid))) };
   },
 
@@ -2661,7 +3279,7 @@ const routes = {
     return { order: publicOrder(db.prepare('SELECT * FROM orders WHERE id = ?').get(o.id)) };
   },
 
-  'POST /api/orders': ({ req, user, body }) => {
+  'POST /api/orders': ({ req, res, user, body }) => {
     requireUser(user);
     if (rateLimited(req, 'order', 20)) throw tooMany();
     // Повтор того же нажатия (двойной клик, обрыв связи) возвращает уже созданный заказ, а не создаёт второй.
@@ -2717,14 +3335,22 @@ const routes = {
       amount = pkg.price;
       packageId = pkg.id;
     }
-    let promoCode = null, discount = 0;
-    if (body.promoCode) {
-      const pr = evaluatePromo(body.promoCode, amount);
-      if (pr) {
-        promoCode = pr.code;
-        discount = pr.discount;
-        amount = pr.finalAmount;
-      }
+    // В поле промокода может быть и код приглашения друга. Промокод и скидка по приглашению не складываются:
+    // с промокодом действует он, а пригласивший всё равно получает свой процент.
+    const typedCode = normCode(body.promoCode);
+    const isPromo = !!typedCode && !!db.prepare('SELECT 1 FROM promos WHERE code = ?').get(typedCode);
+    const typedRef = typedCode && !isPromo ? refOwner(typedCode) : null;
+    if (typedCode && !isPromo && !typedRef) throw httpError(400, 'Промокод не найден или неактивен.');
+    const ref = refForOrder(req, res, user, game, typedRef);
+    let promoCode = null, discount = 0, refDisc = 0;
+    if (isPromo) {
+      const pr = evaluatePromo(typedCode, amount);
+      promoCode = pr.code;
+      discount = pr.discount;
+      amount = pr.finalAmount;
+    } else if (ref.pct > 0) {
+      refDisc = discount = refDiscount(amount, ref.pct, ref.max);
+      amount -= refDisc;
     }
     // Комиссия платёжной системы — за счёт покупателя, по выбранному способу оплаты. С баланса — без комиссии.
     const fromBalance = body.payMethod === 'BALANCE';
@@ -2738,8 +3364,8 @@ const routes = {
     }
     const id = 'VG-' + crypto.randomBytes(4).toString('hex').toUpperCase();
     inTx(() => {
-      db.prepare('INSERT INTO orders (id, user_id, game_id, package_id, title, account, amount, promo_code, discount, account_data, pay_method, pay_fee, req_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        .run(id, user.id, game.id, packageId, title, account, amount, promoCode, discount, JSON.stringify(data), fromBalance ? 'BALANCE' : opt?.method || null, payFee, reqKey);
+      db.prepare('INSERT INTO orders (id, user_id, game_id, package_id, title, account, amount, promo_code, discount, account_data, pay_method, pay_fee, req_key, ref_user, ref_disc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(id, user.id, game.id, packageId, title, account, amount, promoCode, discount, JSON.stringify(data), fromBalance ? 'BALANCE' : opt?.method || null, payFee, reqKey, ref.refUser, refDisc);
       // С баланса заказ оплачивается сразу и в той же транзакции: либо списали и создали, либо ничего.
       if (fromBalance) balanceMove(user.id, -amount, 'order', id);
     });
@@ -3022,6 +3648,10 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   if (!url.pathname.startsWith('/api/')) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method Not Allowed');
+    // Ссылка приглашения: короткая /r/КОД ведёт на главную с ?ref=КОД; там код запоминается в cookie на 30 дней.
+    const short = url.pathname.match(/^\/r\/([A-Za-z0-9_-]{3,24})\/?$/);
+    if (short) { res.writeHead(302, { Location: `/?ref=${encodeURIComponent(short[1].toUpperCase())}`, 'Cache-Control': 'no-store' }); return res.end(); }
+    if (url.searchParams.has('ref') && (url.pathname === '/' || url.pathname === '/index.html')) refVisit(req, res, url.searchParams.get('ref'));
     const up = url.pathname.startsWith('/avatars/') ? [AVATAR_DIR, AVATAR_FILE, 9] : url.pathname.startsWith('/game-icons/') ? [GAME_ICON_DIR, GAME_ICON_FILE, 12] : null;
     if (up) {
       const name = url.pathname.slice(up[2]);
@@ -3088,6 +3718,9 @@ if (process.argv[2] === 'set-tg-webhook') {
   server.listen(PORT, process.env.HOST || undefined, () => console.log(`Vaigame: ${PUBLIC_URL} (порт ${PORT}, оплата: ${PAYMENT_MODE}, выдача: ${FULFILLMENT_MODE}, автозакуп: ${BULKEPIN_KEY ? 'Bulk Epin' : 'нет ключа'})`));
   // Заказ с баланса, по которому деньги уже списаны, а статус не успел стать «Оплачен» (сервер упал между двумя шагами), — доводим.
   for (const { id } of db.prepare(`SELECT id FROM orders o WHERE status = 'pending' AND pay_method = 'BALANCE' AND EXISTS (SELECT 1 FROM balance_tx t WHERE t.kind = 'order' AND t.ref = o.id)`).all()) onOrderPaid(id, 'balance');
+  // «Пригласи друга»: сверка начислений и зачисление после ожидания — при запуске и раз в 10 минут.
+  try { refSweep(); } catch (e) { console.error('ref sweep:', e.message); }
+  setInterval(() => { try { refSweep(); } catch (e) { console.error('ref sweep:', e.message); } }, 10 * 60e3).unref();
   // Страховка от потерянных вебхуков: покупатель оплатил и закрыл вкладку, а уведомление не дошло.
   // Раз в 2 минуты сверяем с платёжкой неоплаченные заказы, по которым за последние 3 часа выставлялся счёт.
   refreshPayMethods();
@@ -3422,6 +4055,86 @@ function migrate() {
       -- Промокод «использован», когда заказ оплачен (раньше считался при создании заказа).
       UPDATE promos SET uses = (SELECT COUNT(*) FROM orders WHERE promo_code = promos.code AND status IN ('paid', 'processing', 'done'));
       PRAGMA user_version = 14;
+      COMMIT;
+    `);
+  }
+  if (version < 15) {
+    // v15: программа «Пригласи друга» — код и пригласивший у пользователя, реферальный баланс с историей,
+    // начисления по заказам друзей (сначала «в ожидании»), заявки блогеров на вывод, переходы по ссылкам.
+    db.exec(`
+      BEGIN;
+      ALTER TABLE users ADD COLUMN ref_code TEXT;                       -- свой код приглашения (заглавные латиница и цифры)
+      ALTER TABLE users ADD COLUMN ref_by INTEGER;                      -- кто пригласил (id), ставится один раз
+      ALTER TABLE users ADD COLUMN ref_at TEXT;
+      ALTER TABLE users ADD COLUMN ref_via TEXT;                        -- link | code
+      ALTER TABLE users ADD COLUMN ref_flag TEXT;                       -- при привязке: same_browser | same_ip (для проверки админом)
+      ALTER TABLE users ADD COLUMN ref_balance INTEGER NOT NULL DEFAULT 0;  -- доступно, ₽; в минус — только если заказ вернули после вывода
+      ALTER TABLE users ADD COLUMN ref_blogger INTEGER NOT NULL DEFAULT 0;  -- блогер: может выводить деньги
+      ALTER TABLE users ADD COLUMN ref_off INTEGER NOT NULL DEFAULT 0;      -- программа выключена для этого пользователя
+      ALTER TABLE users ADD COLUMN ref_pct REAL;                        -- свой процент пригласившему (NULL — общий)
+      ALTER TABLE users ADD COLUMN ref_disc_pct REAL;                   -- своя скидка для приглашённых (NULL — общая)
+      ALTER TABLE users ADD COLUMN ref_disc_max INTEGER;
+      CREATE UNIQUE INDEX IF NOT EXISTS users_ref_code ON users(ref_code) WHERE ref_code IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS users_ref_by ON users(ref_by) WHERE ref_by IS NOT NULL;
+      ALTER TABLE orders ADD COLUMN ref_user INTEGER;                   -- кому начислить процент (пригласивший на момент заказа)
+      ALTER TABLE orders ADD COLUMN ref_disc INTEGER NOT NULL DEFAULT 0;    -- разовая скидка друга, ₽
+      CREATE INDEX IF NOT EXISTS orders_ref_user ON orders(ref_user) WHERE ref_user IS NOT NULL;
+      CREATE TABLE IF NOT EXISTS ref_rewards (
+        order_id TEXT PRIMARY KEY REFERENCES orders(id),
+        referrer_id INTEGER NOT NULL REFERENCES users(id),
+        friend_id INTEGER NOT NULL REFERENCES users(id),
+        base INTEGER NOT NULL,                -- сумма заказа без комиссии платёжной системы, ₽
+        pct REAL NOT NULL,
+        amount INTEGER NOT NULL,              -- начисление, ₽
+        state TEXT NOT NULL,                  -- hold (ждёт) | available (зачислено) | reversed (заказ вернули) | skipped (не начисляется)
+        gen INTEGER NOT NULL DEFAULT 1,       -- номер начисления: заказ вернули, а потом снова выполнили
+        note TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        available_at TEXT NOT NULL,
+        released_at TEXT,
+        reversed_at TEXT
+      );
+      CREATE INDEX IF NOT EXISTS ref_rewards_referrer ON ref_rewards(referrer_id, created_at);
+      CREATE INDEX IF NOT EXISTS ref_rewards_state ON ref_rewards(state, available_at);
+      CREATE TABLE IF NOT EXISTS ref_tx (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        amount INTEGER NOT NULL,              -- +зачисление / −списание, ₽
+        balance_after INTEGER NOT NULL,
+        kind TEXT NOT NULL,                   -- reward | reversal | transfer | withdraw | withdraw_back | admin
+        ref TEXT,                             -- заказ:номер начисления, заявка на вывод RW-…, ключ перевода
+        note TEXT,
+        admin_id INTEGER,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS ref_tx_user ON ref_tx(user_id, id);
+      CREATE UNIQUE INDEX IF NOT EXISTS ref_tx_once ON ref_tx(kind, ref) WHERE ref IS NOT NULL;
+      CREATE TABLE IF NOT EXISTS ref_withdrawals (
+        id TEXT PRIMARY KEY,                  -- RW-…
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        amount INTEGER NOT NULL,
+        method TEXT NOT NULL,
+        details TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',  -- pending | paid | rejected | canceled
+        note TEXT,                            -- комментарий админа: номер перевода или причина отказа
+        req_key TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        decided_at TEXT,
+        decided_by TEXT
+      );
+      CREATE INDEX IF NOT EXISTS ref_withdrawals_status ON ref_withdrawals(status, created_at);
+      CREATE INDEX IF NOT EXISTS ref_withdrawals_user ON ref_withdrawals(user_id, created_at);
+      CREATE UNIQUE INDEX IF NOT EXISTS ref_withdrawals_one_pending ON ref_withdrawals(user_id) WHERE status = 'pending';
+      CREATE UNIQUE INDEX IF NOT EXISTS ref_withdrawals_req ON ref_withdrawals(user_id, req_key) WHERE req_key IS NOT NULL;
+      CREATE TABLE IF NOT EXISTS ref_clicks (
+        user_id INTEGER NOT NULL,
+        day TEXT NOT NULL,
+        n INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (user_id, day)
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS balance_tx_referral ON balance_tx(kind, ref) WHERE kind = 'referral';
+      ALTER TABLE sessions ADD COLUMN dev TEXT;                         -- метка браузера (cookie vg_dev): заметить приглашение самого себя
+      PRAGMA user_version = 15;
       COMMIT;
     `);
   }
