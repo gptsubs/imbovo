@@ -1049,7 +1049,10 @@
     }, ex => {
       // Сервер не принял код приглашения (скидку уже учли в другом заказе и т. п.) — проверяем код заново:
       // под полем появится причина, а сумма в «Ваш заказ» станет верной. Обрыв связи код не сбрасывает.
-      if (appliedPromo?.kind === 'ref' && ex.status >= 400 && ex.status < 500) applyPromo(appliedPromo.code);
+      if (appliedPromo?.kind === 'ref' && ex.status >= 400 && ex.status < 500) applyPromo(appliedPromo.code).then(() => {
+        // Причина уже под полем промокода — под кнопкой её не повторяем.
+        if (!appliedPromo && $('#gPromoMsg').textContent === ex.message) $('#gErr').hidden = true;
+      });
     });
     const buy = async () => {
       if (busy) return;
