@@ -680,9 +680,13 @@ const refActive = u => !!u && !u.is_banned && !u.ref_off;
 const refCodeTaken = code => !!db.prepare('SELECT 1 FROM users WHERE ref_code = ?').get(code) || !!db.prepare('SELECT 1 FROM promos WHERE code = ?').get(code);
 // Был ли у покупателя хоть один оплаченный заказ (в т.ч. потом возвращённый) — тогда он уже не «новый».
 const hasPaidOrders = userId => !!db.prepare(`SELECT 1 FROM orders WHERE user_id = ? AND status IN ('paid', 'processing', 'done', 'refunded') LIMIT 1`).get(userId);
-// Скидка друга — на один заказ: занята оплаченным заказом с этой скидкой или неоплаченным, пока жив его счёт.
-const refDiscUsed = userId => !!db.prepare(`SELECT 1 FROM orders WHERE user_id = ? AND ref_disc > 0
-  AND (status IN ('paid', 'processing', 'done') OR (status = 'pending' AND created_at > datetime('now', '-30 minutes'))) LIMIT 1`).get(userId);
+// Скидка друга — на один заказ: её держит оплаченный заказ с этой скидкой или неоплаченный, пока жив его счёт
+// (30 минут от создания заказа или последней попытки оплаты). Старый неоплаченный заказ оплатить со скидкой
+// не дадим, если она уже ушла в другой заказ (см. POST /api/orders/:id/pay).
+const refDiscHolder = userId => db.prepare(`SELECT id, status FROM orders WHERE user_id = ? AND ref_disc > 0
+  AND (status IN ('paid', 'processing', 'done') OR (status = 'pending' AND (created_at > datetime('now', '-30 minutes') OR pay_at > ?)))
+  ORDER BY status = 'pending' LIMIT 1`).get(userId, Date.now() - 30 * 60e3);
+const refDiscUsed = userId => !!refDiscHolder(userId);
 // «Иван Петров» → «Ив***»: друзей пригласивший видит без полных имён.
 const maskName = s => { const t = String(s || '').trim(); return t ? (t.length > 3 ? t.slice(0, 2) : t.slice(0, 1)) + '***' : 'Друг'; };
 
@@ -707,7 +711,8 @@ function refBind(userId, owner, via, req, res) {
   if (!refCfg().on || !refActive(owner) || owner.id === userId || hasPaidOrders(userId)) return false;
   const seen = (kind, val) => !!val && !!db.prepare('SELECT 1 FROM user_seen WHERE user_id = ? AND kind = ? AND val = ?').get(owner.id, kind, val);
   const flag = seen('dev', devOf(req, res)) ? 'same_browser' : seen('ip', clientIp(req)) ? 'same_ip' : null;
-  const r = db.prepare(`UPDATE users SET ref_by = ?, ref_at = datetime('now'), ref_via = ?, ref_flag = ? WHERE id = ? AND ref_by IS NULL`)
+  // ref_via = 'off' — админ отвязал покупателя: заново он не привязывается.
+  const r = db.prepare(`UPDATE users SET ref_by = ?, ref_at = datetime('now'), ref_via = ?, ref_flag = ? WHERE id = ? AND ref_by IS NULL AND ref_via IS NULL`)
     .run(owner.id, via, flag, userId);
   if (r.changes && res) setCookie(res, REF_COOKIE, '', 0);
   return r.changes > 0;
@@ -736,8 +741,8 @@ function refOfferFor(req, user) {
   if (!cfg.on) return null;
   let owner = null, bound = false;
   if (user) {
-    const me = db.prepare('SELECT ref_by FROM users WHERE id = ?').get(user.id);
-    if (me?.ref_by) { owner = refUserRow(me.ref_by); bound = true; }
+    const me = db.prepare('SELECT ref_by, ref_via FROM users WHERE id = ?').get(user.id);
+    if (me?.ref_by) { owner = refUserRow(me.ref_by); bound = true; } else if (me?.ref_via === 'off') return null;
   }
   if (!bound) {
     owner = refOwner(normCode(parseCookies(req)[REF_COOKIE]));
@@ -748,21 +753,29 @@ function refOfferFor(req, user) {
 }
 const refDiscount = (amount, pct, max) => Math.max(0, Math.min(amount - 1, max, Math.round(amount * pct / 100)));
 
-// Код приглашения, введённый в поле промокода: проверка без привязки (привязка — при оформлении заказа).
+// Можно ли покупателю ввести этот код приглашения (гостю — да, проверим при заказе). Текст ошибки или null.
+function refTypedError(user, owner) {
+  if (!refCfg().on || !refActive(owner)) return 'Этот код приглашения сейчас не действует.';
+  if (!user) return null;
+  if (owner.id === user.id) return 'Это ваш код приглашения — отправьте его друзьям.';
+  const me = db.prepare('SELECT ref_by, ref_via FROM users WHERE id = ?').get(user.id);
+  if (me.ref_by && me.ref_by !== owner.id) return 'Вы уже пришли по приглашению другого человека — второй код не применяется.';
+  if (!me.ref_by && me.ref_via === 'off') return 'Скидка по приглашению для вашего аккаунта недоступна.';
+  if (!me.ref_by && hasPaidOrders(user.id)) return 'Код приглашения действует только до первой оплаченной покупки.';
+  const holder = refDiscHolder(user.id);
+  if (holder) return holder.status === 'pending' ? `Скидка друга уже учтена в заказе ${holder.id} — он ждёт оплаты.` : 'Скидка друга уже использована.';
+  return null;
+}
+// Код приглашения в поле промокода: проверка без привязки (привязка — при оформлении заказа). На играх без программы
+// (Steam) код принимаем без скидки: друг привяжется, а скидка подождёт покупки в другой игре.
 function refCheckTyped(user, owner, gameId, amount) {
-  const cfg = refCfg();
-  if (!cfg.on || !refActive(owner)) throw httpError(400, 'Этот код приглашения сейчас не действует.');
-  if (cfg.gamesOff.includes(gameId)) throw httpError(400, `На «${getBaseGame(gameId)?.name || 'этот товар'}» скидка по приглашению не действует.`);
-  let pct = owner.ref_disc_pct ?? cfg.discPct, max = owner.ref_disc_max ?? cfg.discMax;
-  if (user) {
-    if (owner.id === user.id) throw httpError(400, 'Это ваш код приглашения — отправьте его друзьям.');
-    const me = db.prepare('SELECT ref_by FROM users WHERE id = ?').get(user.id);
-    if (me.ref_by && me.ref_by !== owner.id) throw httpError(400, 'Вы уже пришли по приглашению другого человека — второй код не применяется.');
-    if (!me.ref_by && hasPaidOrders(user.id)) throw httpError(400, 'Код друга действует только для новых покупателей — до первой оплаченной покупки.');
-    if (refDiscUsed(user.id)) throw httpError(400, 'Скидка по приглашению уже использована.');
-  }
-  const discount = refDiscount(amount, pct, max);
-  return { valid: true, kind: 'ref', code: owner.ref_code, type: 'percent', value: pct, max, discount, finalAmount: Math.max(1, amount - discount) };
+  const err = refTypedError(user, owner);
+  if (err) throw httpError(400, err);
+  const cfg = refCfg(), pct = owner.ref_disc_pct ?? cfg.discPct, max = owner.ref_disc_max ?? cfg.discMax;
+  const excluded = cfg.gamesOff.includes(gameId);
+  const discount = excluded ? 0 : refDiscount(amount, pct, max);
+  return { valid: true, kind: 'ref', code: owner.ref_code, type: 'percent', value: pct, max, discount, finalAmount: Math.max(1, amount - discount),
+    excluded, gameName: excluded ? getBaseGame(gameId)?.name || null : null };
 }
 
 // Оформление заказа: привязка по коду из поля промокода или по ссылке, разовая скидка, кому начислить процент.
@@ -772,7 +785,8 @@ function refForOrder(req, res, user, game, typed) {
   if (!cfg.on) { if (typed) throw httpError(400, 'Программа «Пригласи друга» сейчас не действует.'); return none; }
   const off = cfg.gamesOff.includes(game.id);
   if (typed) {
-    refCheckTyped(user, typed, game.id, 2);
+    const err = refTypedError(user, typed);
+    if (err) throw httpError(400, err);
     refBind(user.id, typed, 'code', req, res);
   } else if (!db.prepare('SELECT ref_by FROM users WHERE id = ?').get(user.id)?.ref_by) {
     refBindFromCookie(user.id, req, res);
@@ -887,9 +901,7 @@ function tellUser(userId, html) {
   if (chat) tgCall('sendMessage', { chat_id: chat, text: html, parse_mode: 'HTML' }).catch(e => console.error('tg ref user:', e.message));
 }
 
-const REF_TX_RU = { reward: 'Начисление за покупку друга', reversal: 'Отмена начисления: заказ вернули', transfer: 'Перевод на баланс сайта',
-  withdraw: 'Вывод', withdraw_back: 'Вывод не состоялся', admin: 'Изменение админом' };
-const WD_STATUS_RU = { pending: 'На проверке', paid: 'Выплачено', rejected: 'Отклонено', canceled: 'Отменено' };
+const WD_STATUS_RU = { pending: 'На проверке', processing: 'В работе', paid: 'Выплачено', rejected: 'Отклонено', canceled: 'Отменено' };
 const publicWithdrawal = w => w && ({ id: w.id, amount: w.amount, method: w.method, details: w.details, status: w.status, note: w.note || null, createdAt: w.created_at, decidedAt: w.decided_at || null });
 // История реферального баланса: у начислений — от какого друга (пользователю — без полного имени и номера заказа),
 // у вывода — номер заявки. Админ видит всё.
@@ -2016,18 +2028,18 @@ const routes = {
     requireUser(user);
     if (rateLimited(req, 'ref', 20)) throw tooMany();
     const me = db.prepare('SELECT id, name, ref_balance, ref_off, ref_blogger FROM users WHERE id = ?').get(user.id);
-    if (!me.ref_blogger) throw httpError(403, 'Вывод денег доступен партнёрам-блогерам. Реферальный баланс можно перевести на баланс сайта.');
+    if (!me.ref_blogger) throw httpError(403, 'Вывод доступен только блогерам. Реферальный баланс можно перевести на баланс сайта.');
     if (me.ref_off) throw httpError(403, 'Реферальная программа для вашего аккаунта отключена. Напишите в поддержку.');
     const key = /^[\w-]{8,64}$/.test(String(body.reqKey || '')) ? String(body.reqKey) : null;
     const prev = key && db.prepare('SELECT * FROM ref_withdrawals WHERE user_id = ? AND req_key = ?').get(me.id, key);
     if (prev) return { withdrawal: publicWithdrawal(prev), ...refBalances(me.id), repeated: true };
-    if (db.prepare(`SELECT 1 FROM ref_withdrawals WHERE user_id = ? AND status = 'pending'`).get(me.id)) throw httpError(409, 'У вас уже есть заявка на вывод — дождитесь, пока её обработают.');
+    if (db.prepare(`SELECT 1 FROM ref_withdrawals WHERE user_id = ? AND status IN ('pending', 'processing')`).get(me.id)) throw httpError(409, 'У вас уже есть заявка на вывод — дождитесь, пока её обработают.');
     const cfg = refCfg(), min = refMinRub(cfg);
     const amount = Math.round(Number(body.amount));
     if (!(amount >= min)) throw httpError(400, `Вывод — от ${min.toLocaleString('ru-RU')} ₽ (это $${cfg.minUsd} по текущему курсу).`);
     if (amount > me.ref_balance) throw httpError(400, `Доступно для вывода ${Math.max(0, me.ref_balance).toLocaleString('ru-RU')} ₽.`);
     const m = cfg.methods.find(x => x.id === body.method);
-    if (!m) throw httpError(400, 'Выберите, куда вывести деньги.');
+    if (!m) throw httpError(400, 'Выберите способ вывода.');
     const details = String(body.details || '').replace(/\s+/g, ' ').trim().slice(0, 300);
     if (details.length < 5) throw httpError(400, `Укажите реквизиты${m.hint ? ': ' + m.hint.toLowerCase() : ''}.`);
     const id = 'RW-' + crypto.randomBytes(4).toString('hex').toUpperCase();
@@ -2039,15 +2051,16 @@ const routes = {
     return { withdrawal: publicWithdrawal(db.prepare('SELECT * FROM ref_withdrawals WHERE id = ?').get(id)), ...refBalances(me.id) };
   },
 
-  // Блогер передумал: заявку, которую ещё не обработали, можно отменить — сумма вернётся на реферальный баланс.
+  // Блогер передумал: заявку, которую админ ещё не взял в работу, можно отменить — сумма вернётся на реферальный баланс.
   'POST /api/ref/withdrawals/:id/cancel': ({ user, params }) => {
     requireUser(user);
     const w = db.prepare('SELECT * FROM ref_withdrawals WHERE id = ? AND user_id = ?').get(params.id, user.id);
     if (!w) throw httpError(404, 'Заявка не найдена.');
     inTx(() => {
       const u = db.prepare(`UPDATE ref_withdrawals SET status = 'canceled', decided_at = datetime('now'), decided_by = 'покупатель' WHERE id = ? AND status = 'pending'`).run(w.id);
-      if (!u.changes) throw httpError(409, 'Заявку уже обработали — обновите страницу.');
-      refMove(w.user_id, w.amount, 'withdraw_back', w.id, 'Заявку отменили');
+      if (!u.changes) throw httpError(409, db.prepare('SELECT status FROM ref_withdrawals WHERE id = ?').get(w.id).status === 'processing'
+        ? 'Деньги по заявке уже переводят — отменить её нельзя. Если что-то не так, напишите в поддержку.' : 'Заявку уже обработали — обновите страницу.');
+      refMove(w.user_id, w.amount, 'withdraw_back', w.id, 'Заявка отменена');
     });
     return refBalances(user.id);
   },
@@ -2202,7 +2215,7 @@ const routes = {
       balances: one('SELECT COALESCE(SUM(balance),0) s FROM users').s,
       balanceUsers: one('SELECT COUNT(*) n FROM users WHERE balance > 0').n,
       topupsToday: one(`SELECT COALESCE(SUM(amount),0) s FROM topups WHERE status = 'paid' AND paid_at >= date('now')`).s,
-      refWithdrawals: one(`SELECT COUNT(*) n FROM ref_withdrawals WHERE status = 'pending'`).n,
+      refWithdrawals: one(`SELECT COUNT(*) n FROM ref_withdrawals WHERE status IN ('pending', 'processing')`).n,
       refBalances: one('SELECT COALESCE(SUM(ref_balance),0) s FROM users WHERE ref_balance > 0').s,
       byStatus: Object.fromEntries(db.prepare('SELECT status, COUNT(*) n FROM orders GROUP BY status').all().map(r => [r.status, r.n])),
       topGames: db.prepare(`SELECT game_id gameId, COUNT(*) n, SUM(amount) s FROM orders WHERE status IN ('paid','processing','done') GROUP BY game_id ORDER BY s DESC LIMIT 5`).all(),
@@ -2346,6 +2359,7 @@ const routes = {
       hold: db.prepare(`SELECT COALESCE(SUM(amount), 0) s FROM ref_rewards WHERE referrer_id = ? AND state = 'hold'`).get(u.id).s,
       clicks: db.prepare('SELECT COALESCE(SUM(n), 0) n FROM ref_clicks WHERE user_id = ?').get(u.id).n,
       invitedBy: inviter ? { id: inviter.id, name: inviter.name, code: inviter.ref_code, at: u.ref_at, via: u.ref_via, flag: u.ref_flag } : null,
+      unbound: u.ref_via === 'off',
       friends: friends.map(f => ({ id: f.id, name: f.name, at: f.ref_at, via: f.ref_via, flag: f.ref_flag, buys: f.buys, spent: f.spent, earned: f.earned })),
       history: refHistory(u.id, 50, true),
       withdrawals: db.prepare('SELECT * FROM ref_withdrawals WHERE user_id = ? ORDER BY created_at DESC LIMIT 20').all(u.id).map(publicWithdrawal),
@@ -2800,7 +2814,7 @@ const routes = {
       FROM users WHERE ref_by IS NOT NULL GROUP BY ref_by`).all();
     const fl = new Map(flagged.map(f => [f.uid, f]));
     const wd = db.prepare(`SELECT w.*, u.name, u.email, u.ref_balance, u.ref_blogger FROM ref_withdrawals w JOIN users u ON u.id = w.user_id
-      ORDER BY (w.status = 'pending') DESC, w.created_at DESC LIMIT 100`).all();
+      ORDER BY (w.status IN ('pending', 'processing')) DESC, w.created_at DESC LIMIT 100`).all();
     const referrers = db.prepare(`SELECT u.id, u.name, u.email, u.ref_code, u.ref_blogger, u.ref_off, u.ref_pct, u.ref_disc_pct, u.ref_disc_max, u.ref_balance, u.is_banned,
         (SELECT COUNT(*) FROM users f WHERE f.ref_by = u.id) friends,
         (SELECT COUNT(DISTINCT r.friend_id) FROM ref_rewards r WHERE r.referrer_id = u.id AND r.state IN ('hold', 'available')) buyers,
@@ -2825,7 +2839,7 @@ const routes = {
         transferred: one(`SELECT COALESCE(-SUM(amount), 0) s FROM ref_tx WHERE kind = 'transfer'`).s,
       },
       withdrawals: wd.map(w => ({ ...publicWithdrawal(w), userId: w.user_id, userName: w.name, userEmail: w.email, refBalance: w.ref_balance,
-        blogger: !!w.ref_blogger, decidedBy: w.decided_by || null, flags: fl.get(w.user_id) || { friends: 0, browser: 0, acct: 0, ip: 0 } })),
+        blogger: !!w.ref_blogger, decidedBy: w.decided_by || null, takenBy: w.taken_by || null, takenAt: w.taken_at || null, flags: fl.get(w.user_id) || { friends: 0, browser: 0, acct: 0, ip: 0 } })),
       referrers: referrers.map(r => ({ id: r.id, name: r.name, email: r.email, code: r.ref_code, blogger: !!r.ref_blogger, off: !!r.ref_off, banned: !!r.is_banned,
         pct: r.ref_pct, discPct: r.ref_disc_pct, discMax: r.ref_disc_max, balance: r.ref_balance, friends: r.friends, buyers: r.buyers, earned: r.earned,
         hold: r.hold, clicks: r.clicks, paid: r.paid, flags: fl.get(r.id) || { friends: 0, browser: 0, acct: 0, ip: 0 } })),
@@ -2881,31 +2895,40 @@ const routes = {
     return { ok: true };
   },
 
-  // Заявка на вывод: «Выплачено» (деньги перевели вручную) или «Отклонить» (сумма вернётся на реферальный баланс).
+  // Заявка на вывод: «Взять в работу» (пользователь больше не может её отменить, другой админ видит, кто платит),
+  // затем «Выплачено» — деньги перевели вручную. «Отклонить» — сумма вернётся на реферальный баланс.
   'POST /api/admin/ref/withdrawals/:id': ({ user, params, body }) => {
     requireAdmin(user);
     const w = db.prepare('SELECT * FROM ref_withdrawals WHERE id = ?').get(params.id);
     if (!w) throw httpError(404, 'Заявка не найдена.');
-    if (w.status !== 'pending') throw httpError(409, `Заявка уже в статусе «${WD_STATUS_RU[w.status] || w.status}».`);
+    const need = { take: ['pending'], paid: ['processing'], reject: ['pending', 'processing'] }[body.action];
+    if (!need) throw httpError(400, 'Неизвестное действие.');
+    if (!need.includes(w.status)) throw httpError(409, w.status === 'pending' && body.action === 'paid'
+      ? 'Сначала возьмите заявку в работу.' : `Заявка уже в статусе «${WD_STATUS_RU[w.status] || w.status}» — обновите страницу.`);
     const note = String(body.note || '').replace(/\s+/g, ' ').trim().slice(0, 300);
     const sum = `${w.amount.toLocaleString('ru-RU')} ₽`;
-    if (body.action === 'paid') {
-      const u = db.prepare(`UPDATE ref_withdrawals SET status = 'paid', note = ?, decided_at = datetime('now'), decided_by = ? WHERE id = ? AND status = 'pending'`)
+    const stale = () => httpError(409, 'Заявку только что обработал другой админ — обновите страницу.');
+    if (body.action === 'take') {
+      const u = db.prepare(`UPDATE ref_withdrawals SET status = 'processing', taken_at = datetime('now'), taken_by = ? WHERE id = ? AND status = 'pending'`).run(user.name, w.id);
+      if (!u.changes) throw stale();
+      logAdmin(user, 'ref.take', w.id, `в работе: ${sum} → #${w.user_id} · ${w.method}`);
+    } else if (body.action === 'paid') {
+      const u = db.prepare(`UPDATE ref_withdrawals SET status = 'paid', note = ?, decided_at = datetime('now'), decided_by = ? WHERE id = ? AND status = 'processing'`)
         .run(note || null, user.name, w.id);
-      if (!u.changes) throw httpError(409, 'Заявку уже обработали — обновите страницу.');
+      if (!u.changes) throw stale();
       logAdmin(user, 'ref.payout', w.id, `выплачено ${sum} → #${w.user_id} · ${w.method}${note ? ' · ' + note : ''}`);
-      tellUser(w.user_id, `💸 <b>Вывод ${escHtml(w.id)} выплачен</b>\n<blockquote>${escHtml(sum)} · ${escHtml(w.method)}${note ? '\n' + escHtml(note) : ''}</blockquote>`);
-    } else if (body.action === 'reject') {
+      tellUser(w.user_id, `💸 <b>Заявка ${escHtml(w.id)} выплачена</b>\n<blockquote>${escHtml(sum)} · ${escHtml(w.method)}${note ? '\n' + escHtml(note) : ''}</blockquote>`);
+    } else {
       if (note.length < 3) throw httpError(400, 'Напишите причину — её увидит пользователь.');
       inTx(() => {
-        const u = db.prepare(`UPDATE ref_withdrawals SET status = 'rejected', note = ?, decided_at = datetime('now'), decided_by = ? WHERE id = ? AND status = 'pending'`)
+        const u = db.prepare(`UPDATE ref_withdrawals SET status = 'rejected', note = ?, decided_at = datetime('now'), decided_by = ? WHERE id = ? AND status IN ('pending', 'processing')`)
           .run(note, user.name, w.id);
-        if (!u.changes) throw httpError(409, 'Заявку уже обработали — обновите страницу.');
+        if (!u.changes) throw stale();
         refMove(w.user_id, w.amount, 'withdraw_back', w.id, note, user.id);
       });
       logAdmin(user, 'ref.reject', w.id, `отклонено ${sum} (#${w.user_id}): ${note}`);
-      tellUser(w.user_id, `↩️ <b>Вывод ${escHtml(w.id)} отклонён</b>\n<blockquote>${escHtml(sum)} вернулись на реферальный баланс.\nПричина: ${escHtml(note)}</blockquote>`);
-    } else throw httpError(400, 'Неизвестное действие.');
+      tellUser(w.user_id, `↩️ <b>Заявка ${escHtml(w.id)} отклонена</b>\n<blockquote>${escHtml(sum)} вернулись на реферальный баланс.\nПричина: ${escHtml(note)}</blockquote>`);
+    }
     return { ok: true };
   },
 
@@ -2936,8 +2959,9 @@ const routes = {
         set('ref_code', code, `код ${u.ref_code || '—'} → ${code}`);
       }
     }
+    // Отвязка — насовсем (ref_via = 'off'): иначе покупатель без оплат снова привязался бы по ссылке или коду.
     if (body.unbind === true && u.ref_by) {
-      db.prepare('UPDATE users SET ref_by = NULL, ref_at = NULL, ref_via = NULL, ref_flag = NULL WHERE id = ?').run(uid);
+      db.prepare(`UPDATE users SET ref_by = NULL, ref_at = NULL, ref_via = 'off', ref_flag = NULL WHERE id = ?`).run(uid);
       changes.push(`отвязан от пригласившего #${u.ref_by}`);
     }
     let balance;
@@ -2946,7 +2970,7 @@ const routes = {
       if (!delta || Math.abs(delta) > 1_000_000) throw httpError(400, 'Укажите сумму в рублях: 500 — начислить, −500 — списать.');
       const note = String(body.adjust.note || '').trim().slice(0, 200);
       if (note.length < 3) throw httpError(400, 'Напишите причину — её увидит пользователь в истории.');
-      const key = /^[\w-]{8,40}$/.test(String(body.adjust.reqKey || '')) ? 'adm-' + body.adjust.reqKey : null;
+      const key = /^[\w-]{8,40}$/.test(String(body.adjust.reqKey || '')) ? `adm-${uid}-${body.adjust.reqKey}` : null;
       balance = inTx(() => key && db.prepare(`SELECT 1 FROM ref_tx WHERE kind = 'admin' AND ref = ?`).get(key) ? null : refMove(uid, delta, 'admin', key, note, user.id, true));
       if (balance !== null) {
         changes.push(`реферальный баланс ${delta > 0 ? '+' : ''}${delta} ₽ → ${balance} ₽ · ${note}`);
@@ -3397,6 +3421,9 @@ const routes = {
       onOrderPaid(o.id, 'balance');
       return { order: publicOrder(db.prepare('SELECT * FROM orders WHERE id = ?').get(o.id)), balance: balanceOf(user.id) };
     }
+    // Скидка друга — на один заказ: этот заказ создан со скидкой, а она уже ушла в другой, оплаченный.
+    const other = o.ref_disc > 0 && db.prepare(`SELECT id FROM orders WHERE user_id = ? AND id != ? AND ref_disc > 0 AND status IN ('paid', 'processing', 'done') LIMIT 1`).get(user.id, o.id);
+    if (other) throw httpError(409, `Скидка друга уже использована в заказе ${other.id}. Оформите этот заказ заново — уже без неё.`);
     if (PAYMENT_MODE === 'test') {
       onOrderPaid(o.id, 'test-' + o.id);
       return { order: publicOrder(db.prepare('SELECT * FROM orders WHERE id = ?').get(o.id)) };
@@ -4079,7 +4106,7 @@ function migrate() {
       ALTER TABLE users ADD COLUMN ref_code TEXT;                       -- свой код приглашения (заглавные латиница и цифры)
       ALTER TABLE users ADD COLUMN ref_by INTEGER;                      -- кто пригласил (id), ставится один раз
       ALTER TABLE users ADD COLUMN ref_at TEXT;
-      ALTER TABLE users ADD COLUMN ref_via TEXT;                        -- link | code
+      ALTER TABLE users ADD COLUMN ref_via TEXT;                        -- link | code; off — админ отвязал, заново не привязывается
       ALTER TABLE users ADD COLUMN ref_flag TEXT;                       -- same_browser | same_ip (при привязке), same_account (при покупке) — для проверки админом
       ALTER TABLE users ADD COLUMN ref_balance INTEGER NOT NULL DEFAULT 0;  -- доступно, ₽; в минус — только если заказ вернули после вывода
       ALTER TABLE users ADD COLUMN ref_blogger INTEGER NOT NULL DEFAULT 0;  -- блогер: может выводить деньги
@@ -4128,8 +4155,10 @@ function migrate() {
         amount INTEGER NOT NULL,
         method TEXT NOT NULL,
         details TEXT NOT NULL,
-        status TEXT NOT NULL DEFAULT 'pending',  -- pending | paid | rejected | canceled
+        status TEXT NOT NULL DEFAULT 'pending',  -- pending | processing (админ взял в работу) | paid | rejected | canceled
         note TEXT,                            -- комментарий админа: номер перевода или причина отказа
+        taken_at TEXT,
+        taken_by TEXT,
         req_key TEXT,
         created_at TEXT NOT NULL DEFAULT (datetime('now')),
         decided_at TEXT,
@@ -4137,7 +4166,7 @@ function migrate() {
       );
       CREATE INDEX IF NOT EXISTS ref_withdrawals_status ON ref_withdrawals(status, created_at);
       CREATE INDEX IF NOT EXISTS ref_withdrawals_user ON ref_withdrawals(user_id, created_at);
-      CREATE UNIQUE INDEX IF NOT EXISTS ref_withdrawals_one_pending ON ref_withdrawals(user_id) WHERE status = 'pending';
+      CREATE UNIQUE INDEX IF NOT EXISTS ref_withdrawals_one_open ON ref_withdrawals(user_id) WHERE status IN ('pending', 'processing');
       CREATE UNIQUE INDEX IF NOT EXISTS ref_withdrawals_req ON ref_withdrawals(user_id, req_key) WHERE req_key IS NOT NULL;
       CREATE TABLE IF NOT EXISTS ref_clicks (
         user_id INTEGER NOT NULL,

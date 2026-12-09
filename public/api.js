@@ -77,7 +77,7 @@ window.API = (function () {
           holdDays: 7, gamesOff: ['Steam'], balance: 0, hold: 0, earned: 0, paidOut: 0, stats: { clicks: 0, friends: 0, buyers: 0 },
           friends: [], holdList: [], history: [], invitedBy: null, blogger: false };
       }
-      case 'POST ref/transfer': case 'POST ref/withdraw': fail('В демо-версии переводы недоступны.');
+      case 'POST ref/transfer': case 'POST ref/withdraw': fail('В демоверсии перевод и вывод денег недоступны.');
       case 'GET balance': {
         if (!me) fail('Войдите в аккаунт.');
         return { balance: me.balance || 0, history: (s.btx || []).filter(t => t.userId === me.id).reverse().slice(0, 30) };

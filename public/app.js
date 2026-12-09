@@ -4,6 +4,8 @@
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const rub = n => Number(n).toLocaleString('ru-RU') + ' ₽';
   const fmtPct = n => String(Number(n)).replace('.', ',') + '%';
+  // Ключ повтора запроса: двойное нажатие или повтор после сбоя сети не создаст второй заказ или перевод.
+  const newReqKey = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
   const icon = g => g.iconUrl || 'assets/games/' + g.icon;
   const store = {
     get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
@@ -839,7 +841,6 @@
     // подставляем баланс, если его хватает, иначе первый онлайн-способ.
     let payPick = null, payChosen = false, pickHtml = '', lastShort = 0, busy = false;
     // Ключ повтора: двойной клик или повтор после обрыва связи не создадут второй заказ.
-    const newReqKey = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
     let reqKey = newReqKey();
     const DRAFT = 'vaigame-draft';
     const balNow = () => (user && user.balance) || 0;
@@ -912,7 +913,7 @@
       const isRef = appliedPromo?.kind === 'ref';
       // Упёрлись в потолок скидки друга — пишем «максимум», иначе «−200 ₽ (5%)» на чеке в 6 000 ₽ выглядит как ошибка.
       const refPctLbl = (pct, max) => Math.round(rawTotal * pct / 100) > max ? 'максимум' : fmtPct(pct);
-      if (appliedPromo && rawTotal > 0) {
+      if (appliedPromo && !appliedPromo.excluded && rawTotal > 0) {
         const disc = appliedPromo.type === 'percent'
           ? Math.min(rawTotal - 1, appliedPromo.max ?? Infinity, Math.round(rawTotal * appliedPromo.value / 100))
           : Math.min(rawTotal - 1, appliedPromo.value);
@@ -966,7 +967,9 @@
       try {
         const r = await API.checkPromo(code, baseTotal(), g.id);
         appliedPromo = r;
-        msg.textContent = r.kind === 'ref' ? `Код друга ${r.code} применён: скидка ${fmtPct(r.value)}, до ${rub(r.max)}` : `Промокод ${r.code} применён (−${rub(r.discount)})`;
+        msg.textContent = r.kind !== 'ref' ? `Промокод ${r.code} применён (−${rub(r.discount)})`
+          : r.excluded ? `Код приглашения ${r.code} принят. На ${r.gameName || 'этот товар'} скидка не действует — она подождёт покупки в другой игре.`
+          : `Код приглашения ${r.code} принят: скидка ${fmtPct(r.value)}, до ${rub(r.max)}`;
         msg.style.color = 'var(--ok)';
         msg.hidden = false;
       } catch (ex) {
@@ -1552,11 +1555,10 @@
   // ───────── Пригласи друга ─────────
   const REF_TX = { reward: 'Покупка друга', reversal: 'Заказ друга вернули', transfer: 'Перевод на баланс сайта', withdraw: 'Заявка на вывод',
     withdraw_back: 'Возврат по заявке', admin: 'Корректировка' };
-  const WD_ST = { pending: 'На проверке', paid: 'Выплачено', rejected: 'Отклонено', canceled: 'Отменено' };
+  const WD_ST = { pending: 'На проверке', processing: 'Выплачиваем', paid: 'Выплачено', rejected: 'Отклонено', canceled: 'Отменено' };
   const signedRub = n => (n < 0 ? '−' : '') + rub(Math.abs(n));
   const dayMonth = s => s ? new Date(s.replace(' ', 'T') + (/Z|\+/.test(s) ? '' : 'Z')).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' }) : '';
   const daysText = n => `${n} ${plural(n, 'день', 'дня', 'дней')}`;
-  const refKey = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
   // Условия: у вошедшего — его личные (у блогера процент и скидка друзьям могут быть свои), у гостя — общие.
   const refTermsOf = d => d ? { pct: d.pct, discPct: d.friendPct, discMax: d.friendMax, holdDays: d.holdDays, off: d.gamesOff }
     : { pct: refTerms.pct, discPct: refTerms.discPct, discMax: refTerms.discMax, holdDays: refTerms.holdDays, off: refTerms.gamesOffNames || [] };
@@ -1619,7 +1621,7 @@
         <section class="inv-bal">
           <span>Реферальный баланс</span>
           <b class="${d.balance < 0 ? 'neg' : ''}">${signedRub(d.balance)}</b>
-          ${d.hold ? `<p>Ещё ${rub(d.hold)} в ожидании: начисления зачисляем через ${daysText(d.holdDays)} после выполнения заказа.</p>` : ''}
+          ${d.hold ? `<p>Ещё ${rub(d.hold)} придут позже — через ${daysText(d.holdDays)} после выполнения заказа.</p>` : ''}
           ${d.balance < 0 ? '<p>Минус появился из-за возврата заказа друга — его покроют следующие начисления.</p>' : ''}
           <div class="inv-act">
             <button class="cta" id="invTransfer" type="button"${d.on && d.balance > 0 ? '' : ' disabled'}>На баланс сайта</button>
@@ -1673,7 +1675,7 @@
   }
   // Перевод на баланс сайта: только в эту сторону. Ключ повтора не даст перевести дважды при двойном нажатии.
   function showRefTransfer(d) {
-    const key = refKey();
+    const key = newReqKey();
     $('#payBody').innerHTML = `
       <button type="button" class="icon-btn x" data-close aria-label="Закрыть"><svg class="i"><use href="#i-x"/></svg></button>
       <h2>На баланс сайта</h2>
@@ -1701,7 +1703,7 @@
   }
   // Заявка блогера на вывод: сумма сразу уходит с реферального баланса, выплачивает администратор вручную.
   function showRefWithdraw(d) {
-    const key = refKey();
+    const key = newReqKey();
     let method = d.methods[0]?.id || '';
     const hintOf = id => d.methods.find(m => m.id === id)?.hint || 'Реквизиты для перевода';
     $('#payBody').innerHTML = `
@@ -1711,7 +1713,7 @@
       <label class="field"><span>Сумма</span><input id="rwAmount" inputmode="numeric" autocomplete="off" value="${d.balance}"></label>
       ${d.methods.length > 1 ? `<div class="bal-pay" id="rwMethod">${d.methods.map(m => `<button type="button" data-m="${esc(m.id)}"${m.id === method ? ' class="on"' : ''}>${esc(m.name)}</button>`).join('')}</div>` : ''}
       <label class="field"><span id="rwDetLbl">${esc(d.methods.length === 1 ? `${d.methods[0].name}: ${hintOf(method).toLowerCase()}` : hintOf(method))}</span><input id="rwDetails" autocomplete="off" maxlength="300"></label>
-      <p class="note">Сумма сразу спишется с реферального баланса и будет ждать выплаты. Деньги переводим вручную; если заявку отклоним, сумма вернётся.</p>
+      <p class="note">Сумма сразу спишется с реферального баланса, деньги переводим вручную. Пока заявку не взяли в работу, её можно отменить. Если отклоним — сумма вернётся на баланс.</p>
       <p class="err" id="rwErr" hidden></p>
       <button class="cta" id="rwGo" type="button">Отправить заявку</button>`;
     $('#payModal').hidden = false;
@@ -1731,7 +1733,7 @@
       try {
         await API.refWithdraw({ amount, method, details: $('#rwDetails').value, reqKey: key });
         $('#payModal').hidden = true;
-        toast('Заявка отправлена. Статус — на этой странице');
+        toast('Заявка на вывод отправлена');
         renderInvite();
       } catch (ex) { err.textContent = ex.message; err.hidden = false; btn.disabled = false; }
     };

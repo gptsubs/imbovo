@@ -35,8 +35,8 @@
   const TXL = { topup: 'Пополнение', order: 'Оплата заказа', refund: 'Возврат за заказ', admin: 'Изменение админом', referral: 'С реферального баланса' };
   // «Пригласи друга»: операции по реферальному балансу, статусы заявок на вывод, отметки «похоже на самого себя».
   const RTXL = { reward: 'Начисление', reversal: 'Отмена начисления', transfer: 'На баланс сайта', withdraw: 'Заявка на вывод', withdraw_back: 'Возврат по заявке', admin: 'Изменение админом' };
-  const WDL = { pending: 'Ждёт выплаты', paid: 'Выплачено', rejected: 'Отклонено', canceled: 'Отменил сам' };
-  const WDC = { pending: 'adm-p', paid: 'ok', rejected: 'bad', canceled: '' };
+  const WDL = { pending: 'Новая', processing: 'В работе', paid: 'Выплачено', rejected: 'Отклонено', canceled: 'Отменил пользователь' };
+  const WDC = { pending: 'adm-p', processing: 'adm-p', paid: 'ok', rejected: 'bad', canceled: '' };
   const FLAGL = { same_browser: 'тот же браузер', same_account: 'тот же аккаунт в игре', same_ip: 'тот же IP' };
   const FLAGT = {
     same_browser: 'Друг зарегистрировался в браузере, где входил пригласивший, — возможно, это он сам',
@@ -279,7 +279,7 @@
     if (tab === 'orders') {
       const { orders } = await API.admin.orders($('#statusFilter').value, q);
       box.innerHTML = `<div class="adm-table ord-table">${orders.length ? `<table><thead><tr><th>Заказ</th><th>Товар</th><th>Куда</th><th>Покупатель</th><th>Сумма</th><th>Создан</th><th>Код</th><th>Поставщик</th><th>Статус</th></tr></thead><tbody>${orders.map(o => `
-        <tr><td class="mono">${esc(o.id)}${o.promoCode ? `<small>🏷 ${esc(o.promoCode)} (−${rub(o.discount)})</small>` : ''}${o.refUser ? `<small title="Покупатель пришёл по приглашению: пригласившему начислится процент">🎁 приглашён #${o.refUser}${o.refDisc ? ` (−${rub(o.refDisc)})` : ''}</small>` : ''}</td>
+        <tr><td class="mono">${esc(o.id)}${o.promoCode ? `<small>🏷 ${esc(o.promoCode)} (−${rub(o.discount)})</small>` : ''}${o.refUser ? `<small title="Покупатель пришёл по приглашению: пригласившему начислится процент">🎁 пригласил #${o.refUser}${o.refDisc ? ` · скидка друга −${rub(o.refDisc)}` : ''}</small>` : ''}</td>
           <td><div class="gm">${gamesMap[o.gameId] ? `<img src="${esc(gIcon(gamesMap[o.gameId]))}" alt="">` : ''}<span>${esc(o.title)}</span></div></td>
           <td class="acc"><span class="mono">${esc(o.account)}</span></td>
           <td class="who"><button type="button" class="user-link" data-uid="${o.userId}">${esc(o.userName || '—')}</button><small>${esc(o.userEmail || 'id ' + o.userId)}</small></td>
@@ -683,17 +683,20 @@
       catch (e) { box.innerHTML = `<p class="empty">${esc(e.message === 'Нет такого метода.' ? 'В демо-режиме рефералы недоступны.' : e.message)}</p>`; return; }
       if (tab !== 'ref') return;
       const st = d.settings, t = d.totals;
-      const pending = d.withdrawals.filter(w => w.status === 'pending');
-      const done = d.withdrawals.filter(w => w.status !== 'pending');
+      const isOpen = w => w.status === 'pending' || w.status === 'processing';
+      const pending = d.withdrawals.filter(isOpen);
+      const done = d.withdrawals.filter(w => !isOpen(w));
       const gameName = id => gamesMap[id]?.name || id;
       const wdRow = w => `<tr>
           <td class="mono">${esc(w.id)}<small>${when(w.createdAt)}</small></td>
           <td class="who"><button type="button" class="user-link" data-uid="${w.userId}">${esc(w.userName)}</button><small>#${w.userId}${w.userEmail ? ' · ' + esc(w.userEmail) : ''}${w.blogger ? '' : ' · <b class="neg">не блогер</b>'}</small></td>
-          <td class="num">${rub(w.amount)}${w.status === 'pending' && w.refBalance < 0 ? `<small class="neg" title="После заявки вернули заказ друга, и начисление за него сняли">остаток −${rub(-w.refBalance)}</small>` : ''}</td>
+          <td class="num">${rub(w.amount)}${isOpen(w) && w.refBalance < 0 ? `<small class="neg" title="После заявки вернули заказ друга, и начисление за него сняли">остаток −${rub(-w.refBalance)}</small>` : ''}</td>
           <td><b>${esc(w.method)}</b><small class="wd-det">${esc(w.details)}</small></td>
           <td>${w.flags.friends ? `${w.flags.friends} ${plural(w.flags.friends, 'друг', 'друга', 'друзей')}` : '<span class="mut">нет друзей</span>'}<div style="margin-top:3px">${flagsCell(w.flags)}</div></td>
           <td>${w.status === 'pending'
-            ? `<div class="wd-act"><button type="button" class="adm-btn adm-btn-sm adm-btn-accent" data-wd-paid="${esc(w.id)}">Выплачено</button><button type="button" class="adm-btn adm-btn-sm adm-btn-danger" data-wd-reject="${esc(w.id)}">Отклонить</button></div>`
+            ? `<div class="wd-act"><button type="button" class="adm-btn adm-btn-sm adm-btn-accent" data-wd-take="${esc(w.id)}">Взять в работу</button><button type="button" class="adm-btn adm-btn-sm adm-btn-danger" data-wd-reject="${esc(w.id)}">Отклонить</button></div>`
+            : w.status === 'processing'
+            ? `<div class="wd-act"><button type="button" class="adm-btn adm-btn-sm adm-btn-accent" data-wd-paid="${esc(w.id)}">Выплачено</button><button type="button" class="adm-btn adm-btn-sm adm-btn-danger" data-wd-reject="${esc(w.id)}">Отклонить</button></div><small>в работе: ${esc(w.takenBy || '—')} · ${when(w.takenAt)}</small>`
             : `<span class="adm-pill ${WDC[w.status]}">${WDL[w.status] || w.status}</span><small>${when(w.decidedAt)}${w.decidedBy ? ' · ' + esc(w.decidedBy) : ''}</small>${w.note ? `<small>${esc(w.note)}</small>` : ''}`}</td>
         </tr>`;
       const wdTable = list => `<div class="adm-table"><table><thead><tr><th>Заявка</th><th>Пользователь</th><th class="num">Сумма</th><th>Куда</th><th>Проверка</th><th>Решение</th></tr></thead><tbody>${list.map(wdRow).join('')}</tbody></table></div>`;
@@ -712,25 +715,25 @@
         <div class="adm-panel">
           <div class="sup-head"><h3>Заявки на вывод</h3>${pending.length ? `<span class="adm-pill adm-p">ждут: ${pending.length}</span>` : ''}</div>
           ${pending.length ? wdTable(pending) : '<p class="mut">Новых заявок нет.</p>'}
-          <p class="sup-note">Деньги переводите вручную по реквизитам из заявки, затем нажмите «Выплачено». При отказе сумма вернётся на реферальный баланс, причину увидит пользователь. «Проверка» — сколько друзей пришли с того же браузера или IP, что и он сам: так часто выглядит приглашение самого себя.</p>
+          <p class="sup-note">Нажмите «Взять в работу» — пользователь больше не сможет отменить заявку, а другой админ увидит, что ей занимаетесь вы. Переведите деньги по реквизитам и нажмите «Выплачено». При отказе сумма вернётся на реферальный баланс, причину увидит пользователь. «Проверка» — сколько друзей зарегистрировались в том же браузере или с того же IP, что и пригласивший, или покупали на тот же аккаунт в игре.</p>
           ${done.length ? `<details class="ref-done"><summary>Обработанные заявки (${done.length})</summary>${wdTable(done)}</details>` : ''}
         </div>
         <form class="adm-panel" id="refSet" novalidate>
           <div class="sup-head"><h3>Условия программы</h3><span class="adm-sp"></span><button type="submit" class="adm-btn adm-btn-accent adm-btn-sm">Сохранить</button></div>
-          <button type="button" class="sup-sw" id="refOn" aria-pressed="${st.on}"><span class="tgl${st.on ? ' on' : ''}"></span><span>${st.on ? 'Программа работает' : 'Программа выключена: ссылки не действуют, скидок и новых начислений нет'}</span></button>
+          <button type="button" class="sup-sw" id="refOn"></button>
           <div class="sup-set ref-set">
             <label><span>Пригласившему, % с покупки</span><input type="number" step="0.5" min="0" max="50" id="rsPct" value="${st.pct}"></label>
             <label><span>Скидка другу на первую покупку, %</span><input type="number" step="0.5" min="0" max="50" id="rsDisc" value="${st.discPct}"></label>
             <label><span>Скидка другу не больше, ₽</span><input type="number" step="10" min="0" id="rsDiscMax" value="${st.discMax}"></label>
             <label><span>Ожидание начисления, дней</span><input type="number" step="1" min="0" max="90" id="rsHold" value="${st.holdDays}"></label>
-            <label><span>Вывод для блогеров от, $</span><input type="number" step="1" min="1" id="rsMin" value="${st.minUsd}"></label>
-            <label><span>Это по курсу</span><input type="text" disabled value="${rub(st.minRub)} (курс ${Number(st.usdRate).toLocaleString('ru-RU', { maximumFractionDigits: 2 })} ₽)"></label>
+            <label><span>Минимальный вывод, $</span><input type="number" step="1" min="1" id="rsMin" value="${st.minUsd}"></label>
+            <label><span>Минимальный вывод, ₽</span><input type="text" disabled value="${rub(st.minRub)} (курс ${Number(st.usdRate).toLocaleString('ru-RU', { maximumFractionDigits: 2 })} ₽)"></label>
           </div>
           <p class="sup-note${d.loss.losing ? ' bad' : ''}" id="rsLoss">${lossText(d.loss)}</p>
           <div class="ref-games">
             <span>Без программы (ни скидки, ни начислений):</span>
-            <div id="rsGames">${st.gamesOff.map(id => `<span class="adm-pill" data-g="${esc(id)}">${esc(gameName(id))} <button type="button" data-g-del="${esc(id)}" aria-label="Убрать">×</button></span>`).join('')}</div>
-            <select id="rsGameAdd"><option value="">+ Добавить игру</option>${fullCatalog.games.filter(g => !g.partner && !st.gamesOff.includes(g.id)).map(g => `<option value="${esc(g.id)}">${esc(g.name)}</option>`).join('')}</select>
+            <div id="rsGames"></div>
+            <select id="rsGameAdd"></select>
           </div>
           <div class="ref-methods">
             <span>Способы вывода для блогеров:</span>
@@ -739,7 +742,7 @@
           </div>
         </form>
         <div class="adm-panel">
-          <div class="sup-head"><h3>Пригласившие</h3><small class="mut">блогеры — сверху</small></div>
+          <div class="sup-head"><h3>Пригласившие</h3></div>
           ${d.referrers.length ? `<div class="adm-table"><table><thead><tr><th>Пользователь</th><th>Код</th><th class="num">Условия</th><th class="num">Переходы</th><th class="num">Друзья</th><th class="num">Купили</th><th class="num">Начислено</th><th class="num">Баланс</th><th class="num">Выплачено</th><th>Проверка</th></tr></thead><tbody>${d.referrers.map(r => `
             <tr class="clickable" data-open-user="${r.id}">
               <td><b>${esc(r.name)}</b> ${r.blogger ? '<span class="adm-pill adm-p">блогер</span>' : ''}${r.off ? ' <span class="adm-pill bad">выключен</span>' : ''}${r.banned ? ' <span class="adm-pill bad">ЧС</span>' : ''}<small>#${r.id}${r.email ? ' · ' + esc(r.email) : ''}</small></td>
@@ -756,7 +759,12 @@
         </div>`;
       box.querySelectorAll('[data-uid]').forEach(b => (b.onclick = e => { e.stopPropagation(); openUserModal(b.dataset.uid); }));
       box.querySelectorAll('[data-open-user]').forEach(tr => (tr.onclick = () => openUserModal(tr.dataset.openUser)));
-      // Заявки: «Выплачено» — после перевода денег; «Отклонить» — с причиной, сумма вернётся на реферальный баланс.
+      // Заявки: «Взять в работу» → перевод денег → «Выплачено»; «Отклонить» — с причиной, сумма вернётся на реферальный баланс.
+      box.querySelectorAll('[data-wd-take]').forEach(b => (b.onclick = async () => {
+        b.disabled = true;
+        try { await API.admin.refWithdrawal(b.dataset.wdTake, { action: 'take' }); toast(`${b.dataset.wdTake}: в работе — переведите деньги и нажмите «Выплачено»`); renderTab(); }
+        catch (e) { toast(e.message); renderTab(); }
+      }));
       box.querySelectorAll('[data-wd-paid]').forEach(b => (b.onclick = async () => {
         const w = pending.find(x => x.id === b.dataset.wdPaid);
         const debt = w.refBalance < 0 ? `\n\n⚠ Реферальный баланс сейчас −${rub(-w.refBalance)}: после заявки вернули заказ друга. Возможно, стоит отклонить заявку и попросить подать новую на меньшую сумму.` : '';
@@ -778,15 +786,16 @@
       // Условия: выключатель, игры без программы, способы вывода, пересчёт «в минус» при смене процента.
       let on = st.on;
       const gamesOff = [...st.gamesOff];
-      $('#refOn').onclick = () => {
-        on = !on;
+      const drawOn = () => {
         $('#refOn').setAttribute('aria-pressed', on);
         $('#refOn').innerHTML = `<span class="tgl${on ? ' on' : ''}"></span><span>${on ? 'Программа работает' : 'Программа выключена: ссылки не действуют, скидок и новых начислений нет'}</span>`;
       };
+      $('#refOn').onclick = () => { on = !on; drawOn(); };
       const drawGames = () => {
         $('#rsGames').innerHTML = gamesOff.map(id => `<span class="adm-pill" data-g="${esc(id)}">${esc(gameName(id))} <button type="button" data-g-del="${esc(id)}" aria-label="Убрать">×</button></span>`).join('') || '<span class="mut">все игры участвуют</span>';
         $('#rsGameAdd').innerHTML = `<option value="">+ Добавить игру</option>${fullCatalog.games.filter(g => !g.partner && !gamesOff.includes(g.id)).map(g => `<option value="${esc(g.id)}">${esc(g.name)}</option>`).join('')}`;
       };
+      drawOn(); drawGames();
       $('#rsGames').onclick = e => { const b = e.target.closest('[data-g-del]'); if (!b) return; gamesOff.splice(gamesOff.indexOf(b.dataset.gDel), 1); drawGames(); };
       $('#rsGameAdd').onchange = e => { if (e.target.value) { gamesOff.push(e.target.value); drawGames(); } };
       $('#rsMethodAdd').onclick = () => {
@@ -1071,6 +1080,7 @@
       <h4>Пригласи друга: <span class="u-h-val${r.balance < 0 ? ' neg' : ''}">${rub(r.balance)}</span>${r.hold ? ` <span class="mut" style="text-transform:none;letter-spacing:0">+ ${rub(r.hold)} в ожидании</span>` : ''}</h4>
       <p>${r.code ? `Код <b class="mono">${esc(r.code)}</b> · <a href="${esc(r.link)}" target="_blank" rel="noopener" class="kpi-link">ссылка</a> · переходов: <b>${r.clicks}</b> · друзей: <b>${r.friends.length}</b>` : '<span class="mut">Код появится, когда пользователь откроет «Пригласи друга» — или задайте его ниже.</span>'}</p>
       ${r.invitedBy ? `<p style="margin-top:6px">Пришёл от <button type="button" class="user-link kpi-link" data-ref-uid="${r.invitedBy.id}">${esc(r.invitedBy.name)} #${r.invitedBy.id}</button> ${VIAL[r.invitedBy.via] || ''} ${when(r.invitedBy.at)} ${flagPill(r.invitedBy.flag)} <button type="button" class="adm-btn adm-btn-sm" id="urUnbind" title="Пригласивший больше не будет получать процент с покупок этого пользователя">Отвязать</button></p>` : ''}
+      ${r.unbound ? '<p class="mut" style="margin-top:6px">Отвязан от пригласившего — по ссылкам и кодам больше не привязывается.</p>' : ''}
       <div class="ref-tg">
         <button type="button" class="sup-sw" id="urBlogger" aria-pressed="${r.blogger}"><span class="tgl${r.blogger ? ' on' : ''}"></span><span>Блогер: может выводить деньги</span></button>
         <button type="button" class="sup-sw" id="urOff" aria-pressed="${r.off}"><span class="tgl${r.off ? ' on' : ''}"></span><span>Программа выключена для него</span></button>
@@ -1109,7 +1119,7 @@
     };
     $$('#userModalBody [data-ref-uid]').forEach(b => (b.onclick = () => openUserModal(b.dataset.refUid)));
     if ($('#urUnbind')) $('#urUnbind').onclick = () => {
-      if (confirm(`Отвязать ${u.name} от ${r.invitedBy.name}? Пригласивший перестанет получать процент с его будущих покупок.`)) save({ unbind: true }, 'Отвязан от пригласившего');
+      if (confirm(`Отвязать ${u.name} от ${r.invitedBy.name}? Пригласивший перестанет получать процент с его будущих покупок. Заново привязать покупателя (по ссылке или коду) будет нельзя.`)) save({ unbind: true }, 'Отвязан от пригласившего');
     };
     $('#urBlogger').onclick = () => {
       if (confirm(r.blogger ? `Убрать статус блогера у ${u.name}? Выводить деньги он больше не сможет, только переводить на баланс сайта.` : `Сделать ${u.name} блогером? Он сможет выводить реферальный баланс деньгами.`)) save({ blogger: !r.blogger }, r.blogger ? 'Больше не блогер' : 'Теперь блогер');

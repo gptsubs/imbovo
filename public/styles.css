@@ -831,6 +831,7 @@ footer{margin-top:72px;background:var(--panel);color:var(--panel-ink);border-rad
 .inv-wd-row .wd-note{color:var(--ink-2)}
 .inv-wd-row .btn-line{padding:8px 12px;font-size:13px}
 .st.wd-pending{background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)}
+.st.wd-processing{background:color-mix(in srgb,var(--lime) 14%,transparent);color:var(--lime-2)}
 .st.wd-paid{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
 .st.wd-rejected{background:color-mix(in srgb,var(--danger) 16%,transparent);color:var(--danger)}
 .st.wd-canceled{color:var(--muted)}
