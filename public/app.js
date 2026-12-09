@@ -97,6 +97,8 @@
     if (c && 'topup' in c) topupLimits = c.topup;
     refTerms = c?.ref || null;
     $$('[data-ref-link]').forEach(a => (a.hidden = !refTerms));
+    // Страницу «Пригласи друга» могли открыть раньше, чем пришли условия программы, — перерисуем.
+    if (!$('#view-invite').hidden) renderInvite();
     if (c && Array.isArray(c.payFees)) { payFees = c.payFees.filter(p => PAY_TEXT[p.method]); onPayFees?.(); }
     if (c && c.supportBot) {
       supportBot = c.supportBot;
@@ -654,10 +656,15 @@
       onCreated?.(order);
       setBalance(balance);
       refreshOrdersDot();
+      // Скидка друга — на один заказ: после заказа она могла закончиться, «Ваш заказ» должен это показать.
+      if (refOffer || order.refDisc) loadRefOffer();
       // С баланса заказ оплачен сразу — окно оплаты не нужно.
       if (order.status === 'pending') showPay(order);
       else { paid(order, byId[order.gameId]); $('#payModal').hidden = false; }
-    } catch (ex) { errEl.textContent = ex.message; errEl.hidden = false; }
+    } catch (ex) {
+      errEl.textContent = ex.message; errEl.hidden = false;
+      if (refOffer) loadRefOffer();
+    }
   }
 
   const payViaText = m => m === 'SBP'
@@ -837,6 +844,8 @@
     loadGameReviews(g);
 
     let appliedPromo = null;
+    // Скидка друга, которую покупатель видит в «Ваш заказ»: сервер сверит её и не спишет молча другую сумму.
+    let shownRefDisc = 0;
     // Способ оплаты: 'BALANCE' — с баланса, '' — онлайн без выбора способа. Пока покупатель сам не выбрал (payChosen),
     // подставляем баланс, если его хватает, иначе первый онлайн-способ.
     let payPick = null, payChosen = false, pickHtml = '', lastShort = 0, busy = false;
@@ -921,14 +930,17 @@
         $('#sDiscRow').hidden = false;
         $('#sDiscLbl').textContent = isRef ? 'Скидка друга' : 'Скидка';
         $('#sDisc').textContent = `−${rub(Math.max(0, disc))} (${isRef ? refPctLbl(appliedPromo.value, appliedPromo.max ?? Infinity) : appliedPromo.code})`;
+        shownRefDisc = isRef ? Math.max(0, disc) : 0;
       } else if (refHere && rawTotal > 1) {
         const disc = Math.max(0, Math.min(rawTotal - 1, refHere.max, Math.round(rawTotal * refHere.pct / 100)));
         finalTotal = rawTotal - disc;
         $('#sDiscRow').hidden = !disc;
         $('#sDiscLbl').textContent = 'Скидка друга';
         $('#sDisc').textContent = `−${rub(disc)} (${refPctLbl(refHere.pct, refHere.max)})`;
+        shownRefDisc = disc;
       } else {
         $('#sDiscRow').hidden = true;
+        shownRefDisc = 0;
       }
       const refNote = $('#gRefNote');
       refNote.textContent = refOffer && !refHere && !isRef ? `Скидка друга на ${g.name} не действует — она останется на следующую покупку.`
@@ -1024,6 +1036,7 @@
         account,
         extra: g.extra?.length ? extra : undefined,
         promoCode: appliedPromo ? appliedPromo.code : undefined,
+        refDisc: shownRefDisc || undefined,
         reqKey,
       };
     }, $('#gErr'), () => { reqKey = newReqKey(); });
@@ -1559,6 +1572,7 @@
   const signedRub = n => (n < 0 ? '−' : '') + rub(Math.abs(n));
   const dayMonth = s => s ? new Date(s.replace(' ', 'T') + (/Z|\+/.test(s) ? '' : 'Z')).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' }) : '';
   const daysText = n => `${n} ${plural(n, 'день', 'дня', 'дней')}`;
+  const afterDone = n => n ? `через ${daysText(n)} после выполнения заказа` : 'сразу после выполнения заказа';
   // Условия: у вошедшего — его личные (у блогера процент и скидка друзьям могут быть свои), у гостя — общие.
   const refTermsOf = d => d ? { pct: d.pct, discPct: d.friendPct, discMax: d.friendMax, holdDays: d.holdDays, off: d.gamesOff }
     : { pct: refTerms.pct, discPct: refTerms.discPct, discMax: refTerms.discMax, holdDays: refTerms.holdDays, off: refTerms.gamesOffNames || [] };
@@ -1587,7 +1601,7 @@
         <ol class="inv-steps">
           <li><i>1</i><b>Поделитесь ссылкой</b><span>Или кодом: друг введёт его в поле «Промокод» при покупке.</span></li>
           <li><i>2</i><b>Друг покупает со скидкой</b><span>${fmtPct(t.discPct)} на первую покупку, но не больше ${rub(t.discMax)}.</span></li>
-          <li><i>3</i><b>Вы получаете ${fmtPct(t.pct)}</b><span>С каждой покупки друга. Деньги придут на реферальный баланс через ${daysText(t.holdDays)} после выполнения заказа.</span></li>
+          <li><i>3</i><b>Вы получаете ${fmtPct(t.pct)}</b><span>С каждой покупки друга. Деньги придут на реферальный баланс ${afterDone(t.holdDays)}.</span></li>
         </ol>
         <ul class="inv-rules">
           <li>Друг — новый покупатель: у него ещё не было оплаченных заказов на Vaigame.</li>
@@ -1613,7 +1627,10 @@
     try { d = await API.ref(); } catch (ex) { v.innerHTML = `<div class="blank" style="margin-top:32px">${esc(ex.message)}</div>`; return; }
     if (!user || v.hidden) return;
     const t = refTermsOf(d);
-    const canWithdraw = d.blogger && d.on && d.balance >= d.minWithdraw;
+    // Деньги на реферальном балансе — пользователя: при общем выключении программы их можно перевести и вывести,
+    // нельзя только если программу выключили лично ему (frozen).
+    const openWd = d.blogger && d.withdrawals.some(w => w.status === 'pending' || w.status === 'processing');
+    const canWithdraw = d.blogger && !d.frozen && !openWd && d.balance >= d.minWithdraw;
     v.innerHTML = `
       ${invHeroHtml(t, d)}
       ${d.invitedBy ? `<p class="inv-from">Вы пришли по приглашению (код ${esc(d.invitedBy.code)}).${d.invitedBy.discountLeft ? ` Скидка ${fmtPct(refOffer?.pct ?? t.discPct)} на первую покупку ждёт вас — применится сама при оформлении.` : ''}</p>` : ''}
@@ -1621,13 +1638,14 @@
         <section class="inv-bal">
           <span>Реферальный баланс</span>
           <b class="${d.balance < 0 ? 'neg' : ''}">${signedRub(d.balance)}</b>
-          ${d.hold ? `<p>Ещё ${rub(d.hold)} придут позже — через ${daysText(d.holdDays)} после выполнения заказа.</p>` : ''}
+          ${d.hold ? `<p>Ещё ${rub(d.hold)} придут позже — ${afterDone(d.holdDays)}.</p>` : ''}
           ${d.balance < 0 ? '<p>Минус появился из-за возврата заказа друга — его покроют следующие начисления.</p>' : ''}
           <div class="inv-act">
-            <button class="cta" id="invTransfer" type="button"${d.on && d.balance > 0 ? '' : ' disabled'}>На баланс сайта</button>
+            <button class="cta" id="invTransfer" type="button"${!d.frozen && d.balance > 0 ? '' : ' disabled'}>На баланс сайта</button>
             ${d.blogger ? `<button class="btn-line" id="invWithdraw" type="button"${canWithdraw ? '' : ' disabled'}>Вывести</button>` : ''}
           </div>
-          <small>${[`Всего заработано ${rub(d.earned)}`, d.blogger && d.paidOut ? `выплачено ${rub(d.paidOut)}` : '', d.blogger && d.on && d.balance < d.minWithdraw ? `вывод — от ${rub(d.minWithdraw)}` : ''].filter(Boolean).join(' · ')}</small>
+          <small>${[`Всего заработано ${rub(d.earned)}`, d.blogger && d.paidOut ? `выплачено ${rub(d.paidOut)}` : '',
+            openWd ? 'новый вывод — после того, как обработают заявку' : d.blogger && !d.frozen && d.balance < d.minWithdraw ? `вывод — от ${rub(d.minWithdraw)}` : ''].filter(Boolean).join(' · ')}</small>
         </section>
         <section class="inv-stats">
           <div><b>${d.stats.clicks.toLocaleString('ru-RU')}</b><span>${plural(d.stats.clicks, 'переход', 'перехода', 'переходов')} по ссылке</span></div>

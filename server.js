@@ -1981,6 +1981,7 @@ const routes = {
     const inviter = me.ref_by ? refUserRow(me.ref_by) : null;
     return {
       on: cfg.on && !me.ref_off,
+      frozen: !!me.ref_off,   // программа выключена лично ему: переводить и выводить нельзя (при общем выключении — можно)
       code, link: `${PUBLIC_URL}/?ref=${code}`, shortLink: `${PUBLIC_URL}/r/${code}`,
       pct: me.ref_pct ?? cfg.pct, friendPct: me.ref_disc_pct ?? cfg.discPct, friendMax: me.ref_disc_max ?? cfg.discMax,
       holdDays: cfg.holdDays, gamesOff: refGameNames(cfg),
@@ -1994,7 +1995,7 @@ const routes = {
       friends: friends.map(f => ({ name: maskName(f.name), joinedAt: f.ref_at, buys: f.buys, earned: f.earned })),
       holdList: holdList.map(h => ({ amount: h.amount, friend: maskName(h.name), availableAt: h.available_at })),
       history: refHistory(me.id, 30),
-      invitedBy: inviter?.ref_code ? { code: inviter.ref_code, discountLeft: !refDiscUsed(me.id) && refActive(inviter) } : null,
+      invitedBy: inviter?.ref_code ? { code: inviter.ref_code, discountLeft: cfg.on && !refDiscUsed(me.id) && refActive(inviter) } : null,
       blogger: !!me.ref_blogger,
       ...(me.ref_blogger ? {
         minWithdraw: refMinRub(cfg), minUsd: cfg.minUsd,
@@ -2946,37 +2947,40 @@ const routes = {
       return n;
     };
     const set = (col, val, text) => { db.prepare(`UPDATE users SET ${col} = ? WHERE id = ?`).run(val, uid); changes.push(text); };
-    if (typeof body.blogger === 'boolean' && body.blogger !== !!u.ref_blogger) set('ref_blogger', body.blogger ? 1 : 0, body.blogger ? 'блогер: вывод разрешён' : 'не блогер');
-    if (typeof body.off === 'boolean' && body.off !== !!u.ref_off) set('ref_off', body.off ? 1 : 0, body.off ? 'программа выключена' : 'программа включена');
-    if ('pct' in body) { const v = optNum(body.pct, 0, 50, 'Процент'); if (v !== u.ref_pct) set('ref_pct', v, `процент: ${v ?? 'общий'}`); }
-    if ('discPct' in body) { const v = optNum(body.discPct, 0, 50, 'Скидка друзьям, %'); if (v !== u.ref_disc_pct) set('ref_disc_pct', v, `скидка друзьям: ${v ?? 'общая'}%`); }
-    if ('discMax' in body) { const v = optNum(body.discMax, 0, 100_000, 'Скидка друзьям, до ₽'); if (v !== u.ref_disc_max) set('ref_disc_max', v == null ? null : Math.round(v), `скидка друзьям до ${v ?? 'общей суммы'} ₽`); }
-    if (typeof body.code === 'string') {
-      const code = normCode(body.code);
-      if (code !== u.ref_code) {
+    let adjusted = null;
+    // Одной транзакцией: ошибка в любом поле не оставит половину изменений.
+    inTx(() => {
+      if (typeof body.blogger === 'boolean' && body.blogger !== !!u.ref_blogger) set('ref_blogger', body.blogger ? 1 : 0, body.blogger ? 'блогер: вывод разрешён' : 'не блогер');
+      if (typeof body.off === 'boolean' && body.off !== !!u.ref_off) set('ref_off', body.off ? 1 : 0, body.off ? 'программа выключена' : 'программа включена');
+      if ('pct' in body) { const v = optNum(body.pct, 0, 50, 'Процент'); if (v !== u.ref_pct) set('ref_pct', v, `процент: ${v ?? 'общий'}`); }
+      if ('discPct' in body) { const v = optNum(body.discPct, 0, 50, 'Скидка друзьям, %'); if (v !== u.ref_disc_pct) set('ref_disc_pct', v, `скидка друзьям: ${v ?? 'общая'}%`); }
+      if ('discMax' in body) { const v = optNum(body.discMax, 0, 100_000, 'Скидка друзьям, до ₽'); if (v !== u.ref_disc_max) set('ref_disc_max', v == null ? null : Math.round(v), `скидка друзьям до ${v ?? 'общей суммы'} ₽`); }
+      // Пустое поле — код не меняем (у пользователя, который ещё не открывал «Пригласи друга», кода нет).
+      const code = typeof body.code === 'string' ? normCode(body.code) : '';
+      if (code && code !== u.ref_code) {
         if (!/^[A-Z0-9_-]{3,24}$/.test(code)) throw httpError(400, 'Код: от 3 до 24 символов — латиница, цифры, _ и -.');
         if (refCodeTaken(code)) throw httpError(409, `Код ${code} уже занят (промокодом или другим пользователем).`);
         set('ref_code', code, `код ${u.ref_code || '—'} → ${code}`);
       }
-    }
-    // Отвязка — насовсем (ref_via = 'off'): иначе покупатель без оплат снова привязался бы по ссылке или коду.
-    if (body.unbind === true && u.ref_by) {
-      db.prepare(`UPDATE users SET ref_by = NULL, ref_at = NULL, ref_via = 'off', ref_flag = NULL WHERE id = ?`).run(uid);
-      changes.push(`отвязан от пригласившего #${u.ref_by}`);
-    }
-    let balance;
-    if (body.adjust) {
-      const delta = Math.round(Number(String(body.adjust.amount ?? '').replace(/[\s−–]/g, m => (m.trim() ? '-' : ''))));
-      if (!delta || Math.abs(delta) > 1_000_000) throw httpError(400, 'Укажите сумму в рублях: 500 — начислить, −500 — списать.');
-      const note = String(body.adjust.note || '').trim().slice(0, 200);
-      if (note.length < 3) throw httpError(400, 'Напишите причину — её увидит пользователь в истории.');
-      const key = /^[\w-]{8,40}$/.test(String(body.adjust.reqKey || '')) ? `adm-${uid}-${body.adjust.reqKey}` : null;
-      balance = inTx(() => key && db.prepare(`SELECT 1 FROM ref_tx WHERE kind = 'admin' AND ref = ?`).get(key) ? null : refMove(uid, delta, 'admin', key, note, user.id, true));
-      if (balance !== null) {
-        changes.push(`реферальный баланс ${delta > 0 ? '+' : ''}${delta} ₽ → ${balance} ₽ · ${note}`);
-        if (delta > 0) notifyAdmins(`${user.name} начислил ${delta.toLocaleString('ru-RU')} ₽ на реферальный баланс #${uid} (${u.name}): ${note}`);
+      // Отвязка — насовсем (ref_via = 'off'): иначе покупатель без оплат снова привязался бы по ссылке или коду.
+      if (body.unbind === true && u.ref_by) {
+        db.prepare(`UPDATE users SET ref_by = NULL, ref_at = NULL, ref_via = 'off', ref_flag = NULL WHERE id = ?`).run(uid);
+        changes.push(`отвязан от пригласившего #${u.ref_by}`);
       }
-    }
+      if (body.adjust) {
+        const delta = Math.round(Number(String(body.adjust.amount ?? '').replace(/[\s−–]/g, m => (m.trim() ? '-' : ''))));
+        if (!delta || Math.abs(delta) > 1_000_000) throw httpError(400, 'Укажите сумму в рублях: 500 — начислить, −500 — списать.');
+        const note = String(body.adjust.note || '').trim().slice(0, 200);
+        if (note.length < 3) throw httpError(400, 'Напишите причину — её увидит пользователь в истории.');
+        const key = /^[\w-]{8,40}$/.test(String(body.adjust.reqKey || '')) ? `adm-${uid}-${body.adjust.reqKey}` : null;
+        if (!(key && db.prepare(`SELECT 1 FROM ref_tx WHERE kind = 'admin' AND ref = ?`).get(key))) {
+          const balance = refMove(uid, delta, 'admin', key, note, user.id, true);
+          changes.push(`реферальный баланс ${delta > 0 ? '+' : ''}${delta} ₽ → ${balance} ₽ · ${note}`);
+          adjusted = { delta, note };
+        }
+      }
+    });
+    if (adjusted?.delta > 0) notifyAdmins(`${user.name} начислил ${adjusted.delta.toLocaleString('ru-RU')} ₽ на реферальный баланс #${uid} (${u.name}): ${adjusted.note}`);
     if (changes.length) logAdmin(user, 'user.ref', `#${uid} (${u.name})`, changes.join(', '));
     return { ok: true, refBalance: db.prepare('SELECT ref_balance FROM users WHERE id = ?').get(uid).ref_balance };
   },
@@ -3389,6 +3393,11 @@ const routes = {
       refDisc = discount = refDiscount(amount, ref.pct, ref.max);
       amount -= refDisc;
     }
+    // Покупатель видел в «Ваш заказ» скидку друга, а она уже ушла в другой заказ (или стала другой): не списываем молча другую сумму.
+    const shownRef = Math.max(0, Math.round(Number(body.refDisc) || 0));
+    if (shownRef && shownRef !== refDisc) throw httpError(409, refDisc
+      ? `Скидка друга теперь ${refDisc.toLocaleString('ru-RU')} ₽ — проверьте сумму и оформите заказ ещё раз.`
+      : 'Скидка друга уже учтена в другом заказе. Мы обновили сумму — проверьте её и оформите заказ ещё раз.');
     // Комиссия платёжной системы — за счёт покупателя, по выбранному способу оплаты. С баланса — без комиссии.
     const fromBalance = body.payMethod === 'BALANCE';
     const opts = payOptions();

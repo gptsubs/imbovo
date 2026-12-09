@@ -852,6 +852,7 @@ footer{margin-top:72px;background:var(--panel);color:var(--panel-ink);border-rad
   .inv-hero{padding:28px 22px}
   .inv-grid,.inv-steps{grid-template-columns:1fr}
   .inv-copy{flex-direction:column}
+  .inv-copy input{flex:none}
   .inv-copy .cta{width:100%}
 }
 @media (max-width:560px){
