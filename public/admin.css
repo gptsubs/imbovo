@@ -187,7 +187,7 @@ body.adm{min-height:100vh}
 .sup-table tr.sup-g small{display:inline;margin-left:2px}
 .sup-table .sup-ref{min-width:200px}
 .sup-table .num small{font-weight:500}
-.sup-table .neg,.adm-table td.neg{color:var(--danger)}
+.sup-table .neg,.adm-table .neg{color:var(--danger)}
 .sup-table .pos,.adm-table td.pos{color:var(--ok)}
 .sup-cell{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:150px;max-width:230px}
 .sup-cell small{margin:0}

@@ -125,8 +125,9 @@ const FRESH_MS = 3600e3;
 function createSession(req, res, userId, via) {
   const token = crypto.randomBytes(32).toString('base64url');
   const now = Date.now();
-  db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at, id, created_at, seen_at, ip, ua, via, dev) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(sha(token), userId, now + SESSION_DAYS * 864e5, crypto.randomBytes(8).toString('hex'), now, now, clientIp(req), uaOf(req), via || null, devOf(req, res));
+  db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at, id, created_at, seen_at, ip, ua, via) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(sha(token), userId, now + SESSION_DAYS * 864e5, crypto.randomBytes(8).toString('hex'), now, now, clientIp(req), uaOf(req), via || null);
+  seenMark(userId, devOf(req, res), clientIp(req));
   setCookie(res, SID, token, SESSION_DAYS * 86400);
   if (SID !== 'sid' && parseCookies(req).sid) setCookie(res, 'sid', '', 0);
   const u = db.prepare('SELECT is_admin FROM users WHERE id = ?').get(userId);
@@ -155,6 +156,7 @@ function currentUser(req, res) {
     db.prepare('UPDATE sessions SET seen_at = ?, seen_ip = ?, adm_seen = CASE WHEN ? THEN ? ELSE adm_seen END WHERE token_hash = ?')
       .run(now, ip, adm ? 1 : 0, now, s.token_hash);
     db.prepare(`UPDATE users SET last_seen_at = datetime('now') WHERE id = ?`).run(s.id);
+    seenMark(s.id, res ? devOf(req, res) : null, ip);
   }
   // Служебные данные сеанса — неперечисляемое свойство: в ответы API (JSON) не попадает.
   return Object.defineProperty(publicUser(s), 'sess', {
@@ -179,8 +181,8 @@ function secLog(userId, event, req, details) {
   } catch (e) { console.error('secLog:', e.message); }
 }
 // Свежий сеанс: вход не раньше часа назад, с той же сети и того же браузера.
-// Метка браузера: случайная cookie на 2 года, пишется в сеансы. По ней видно, что «друг» зарегистрировался
-// в том же браузере, где входил пригласивший (приглашение самого себя).
+// Метка браузера: случайная cookie на 2 года. Вместе с IP запоминается в user_seen (сеансы удаляются при выходе,
+// а это — нет): так видно, что «друг» зарегистрировался в том же браузере или с того же IP, где бывал пригласивший.
 const DEV_COOKIE = 'vg_dev';
 function devOf(req, res) {
   if (req._dev) return req._dev;
@@ -190,6 +192,13 @@ function devOf(req, res) {
     if (res) setCookie(res, DEV_COOKIE, d, 2 * 365 * 86400);
   }
   return (req._dev = d);
+}
+function seenMark(userId, dev, ip) {
+  try {
+    const up = db.prepare(`INSERT INTO user_seen (user_id, kind, val) VALUES (?, ?, ?) ON CONFLICT(user_id, kind, val) DO UPDATE SET at = datetime('now')`);
+    if (dev) up.run(userId, 'dev', dev);
+    if (ip) up.run(userId, 'ip', ip);
+  } catch (e) { console.error('user seen:', e.message); }
 }
 const isFresh = user => Date.now() - (user.sess.createdAt || 0) < FRESH_MS
   && netOf(user.sess.loginIp || '') === netOf(user.sess.ip) && user.sess.loginUa === user.sess.ua;
@@ -696,9 +705,8 @@ function refCodeOf(userId) {
 // Тот же браузер или IP, что у пригласившего, не запрещаем (общий компьютер, один Wi-Fi), а отмечаем для админа.
 function refBind(userId, owner, via, req, res) {
   if (!refCfg().on || !refActive(owner) || owner.id === userId || hasPaidOrders(userId)) return false;
-  const dev = devOf(req, res), ip = clientIp(req);
-  const flag = db.prepare('SELECT 1 FROM sessions WHERE user_id = ? AND dev = ? LIMIT 1').get(owner.id, dev) ? 'same_browser'
-    : ip && db.prepare('SELECT 1 FROM sessions WHERE user_id = ? AND (ip = ? OR seen_ip = ?) LIMIT 1').get(owner.id, ip, ip) ? 'same_ip' : null;
+  const seen = (kind, val) => !!val && !!db.prepare('SELECT 1 FROM user_seen WHERE user_id = ? AND kind = ? AND val = ?').get(owner.id, kind, val);
+  const flag = seen('dev', devOf(req, res)) ? 'same_browser' : seen('ip', clientIp(req)) ? 'same_ip' : null;
   const r = db.prepare(`UPDATE users SET ref_by = ?, ref_at = datetime('now'), ref_via = ?, ref_flag = ? WHERE id = ? AND ref_by IS NULL`)
     .run(owner.id, via, flag, userId);
   if (r.changes && res) setCookie(res, REF_COOKIE, '', 0);
@@ -791,7 +799,7 @@ function refMove(userId, delta, kind, ref, note = null, adminId = null, allowNeg
 // Сверка начисления по заказу с его статусом. Вызывается после каждой смены статуса (refTouch) и раз в 10 минут (refSweep).
 // Выполнен — начисление «ждёт» N дней; отменён или возвращён — начисление снимается (уже зачисленное — списывается).
 function refSync(orderId) {
-  const o = db.prepare('SELECT id, user_id, status, amount, pay_fee, ref_user FROM orders WHERE id = ?').get(orderId);
+  const o = db.prepare('SELECT id, user_id, game_id, account, status, amount, pay_fee, ref_user FROM orders WHERE id = ?').get(orderId);
   if (!o?.ref_user) return;
   const rw = db.prepare('SELECT * FROM ref_rewards WHERE order_id = ?').get(o.id);
   if (o.status === 'done') {
@@ -814,6 +822,10 @@ function refSync(orderId) {
           .run(o.id, o.ref_user, o.user_id, base, pct, skip ? 0 : amount, skip ? 'skipped' : 'hold', skip, hold);
       }
     });
+    // Друг покупает на тот же аккаунт в игре, на который покупал сам пригласивший, — похоже на приглашение самого себя.
+    if (o.account && db.prepare(`SELECT 1 FROM orders WHERE user_id = ? AND game_id = ? AND lower(trim(account)) = lower(trim(?)) LIMIT 1`).get(o.ref_user, o.game_id, o.account)) {
+      db.prepare(`UPDATE users SET ref_flag = 'same_account' WHERE id = ? AND ref_by = ? AND (ref_flag IS NULL OR ref_flag = 'same_ip')`).run(o.user_id, o.ref_user);
+    }
     if (!skip && !cfg.holdDays) refRelease(o.ref_user);
   } else if (['canceled', 'refunded'].includes(o.status) && rw && ['hold', 'available'].includes(rw.state)) {
     inTx(() => {
@@ -857,6 +869,7 @@ function refSweep() {
       OR (o.status IN ('canceled', 'refunded') AND r.state IN ('hold', 'available'))) LIMIT 500`).all();
   for (const { id } of ids) { try { refSync(id); } catch (e) { console.error('ref sweep', id, e.message); } }
   refRelease();
+  db.prepare(`DELETE FROM user_seen WHERE at < datetime('now', '-365 days')`).run();
 }
 
 // Сообщение всем админам: лично тем, у кого привязан Telegram, и в чат поддержки.
@@ -2783,7 +2796,7 @@ const routes = {
     refRelease();
     const cfg = refCfg(), one = sql => db.prepare(sql).get();
     const flagged = db.prepare(`SELECT ref_by uid, SUM(CASE WHEN ref_flag = 'same_browser' THEN 1 ELSE 0 END) browser,
-        SUM(CASE WHEN ref_flag = 'same_ip' THEN 1 ELSE 0 END) ip, COUNT(*) friends
+        SUM(CASE WHEN ref_flag = 'same_account' THEN 1 ELSE 0 END) acct, SUM(CASE WHEN ref_flag = 'same_ip' THEN 1 ELSE 0 END) ip, COUNT(*) friends
       FROM users WHERE ref_by IS NOT NULL GROUP BY ref_by`).all();
     const fl = new Map(flagged.map(f => [f.uid, f]));
     const wd = db.prepare(`SELECT w.*, u.name, u.email, u.ref_balance, u.ref_blogger FROM ref_withdrawals w JOIN users u ON u.id = w.user_id
@@ -2812,10 +2825,10 @@ const routes = {
         transferred: one(`SELECT COALESCE(-SUM(amount), 0) s FROM ref_tx WHERE kind = 'transfer'`).s,
       },
       withdrawals: wd.map(w => ({ ...publicWithdrawal(w), userId: w.user_id, userName: w.name, userEmail: w.email, refBalance: w.ref_balance,
-        blogger: !!w.ref_blogger, decidedBy: w.decided_by || null, flags: fl.get(w.user_id) || { friends: 0, browser: 0, ip: 0 } })),
+        blogger: !!w.ref_blogger, decidedBy: w.decided_by || null, flags: fl.get(w.user_id) || { friends: 0, browser: 0, acct: 0, ip: 0 } })),
       referrers: referrers.map(r => ({ id: r.id, name: r.name, email: r.email, code: r.ref_code, blogger: !!r.ref_blogger, off: !!r.ref_off, banned: !!r.is_banned,
         pct: r.ref_pct, discPct: r.ref_disc_pct, discMax: r.ref_disc_max, balance: r.ref_balance, friends: r.friends, buyers: r.buyers, earned: r.earned,
-        hold: r.hold, clicks: r.clicks, paid: r.paid, flags: fl.get(r.id) || { friends: 0, browser: 0, ip: 0 } })),
+        hold: r.hold, clicks: r.clicks, paid: r.paid, flags: fl.get(r.id) || { friends: 0, browser: 0, acct: 0, ip: 0 } })),
     };
   },
 
@@ -4067,7 +4080,7 @@ function migrate() {
       ALTER TABLE users ADD COLUMN ref_by INTEGER;                      -- кто пригласил (id), ставится один раз
       ALTER TABLE users ADD COLUMN ref_at TEXT;
       ALTER TABLE users ADD COLUMN ref_via TEXT;                        -- link | code
-      ALTER TABLE users ADD COLUMN ref_flag TEXT;                       -- при привязке: same_browser | same_ip (для проверки админом)
+      ALTER TABLE users ADD COLUMN ref_flag TEXT;                       -- same_browser | same_ip (при привязке), same_account (при покупке) — для проверки админом
       ALTER TABLE users ADD COLUMN ref_balance INTEGER NOT NULL DEFAULT 0;  -- доступно, ₽; в минус — только если заказ вернули после вывода
       ALTER TABLE users ADD COLUMN ref_blogger INTEGER NOT NULL DEFAULT 0;  -- блогер: может выводить деньги
       ALTER TABLE users ADD COLUMN ref_off INTEGER NOT NULL DEFAULT 0;      -- программа выключена для этого пользователя
@@ -4133,7 +4146,15 @@ function migrate() {
         PRIMARY KEY (user_id, day)
       );
       CREATE UNIQUE INDEX IF NOT EXISTS balance_tx_referral ON balance_tx(kind, ref) WHERE kind = 'referral';
-      ALTER TABLE sessions ADD COLUMN dev TEXT;                         -- метка браузера (cookie vg_dev): заметить приглашение самого себя
+      CREATE TABLE IF NOT EXISTS user_seen (  -- браузеры (cookie vg_dev) и IP, с которых заходил пользователь: заметить приглашение самого себя
+        user_id INTEGER NOT NULL,
+        kind TEXT NOT NULL,                   -- dev | ip
+        val TEXT NOT NULL,
+        at TEXT NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (user_id, kind, val)
+      ) WITHOUT ROWID;
+      INSERT OR IGNORE INTO user_seen (user_id, kind, val) SELECT user_id, 'ip', ip FROM sessions WHERE ip IS NOT NULL AND ip <> '';
+      INSERT OR IGNORE INTO user_seen (user_id, kind, val) SELECT user_id, 'ip', seen_ip FROM sessions WHERE seen_ip IS NOT NULL AND seen_ip <> '';
       PRAGMA user_version = 15;
       COMMIT;
     `);

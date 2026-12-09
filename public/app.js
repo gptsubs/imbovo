@@ -910,6 +910,8 @@
       // Скидка друга: по ссылке приглашения — сама, по коду в поле промокода — как промокод. С промокодом магазина не складывается.
       const refHere = refOffer && !refOffer.gamesOff.includes(g.id) ? refOffer : null;
       const isRef = appliedPromo?.kind === 'ref';
+      // Упёрлись в потолок скидки друга — пишем «максимум», иначе «−200 ₽ (5%)» на чеке в 6 000 ₽ выглядит как ошибка.
+      const refPctLbl = (pct, max) => Math.round(rawTotal * pct / 100) > max ? 'максимум' : fmtPct(pct);
       if (appliedPromo && rawTotal > 0) {
         const disc = appliedPromo.type === 'percent'
           ? Math.min(rawTotal - 1, appliedPromo.max ?? Infinity, Math.round(rawTotal * appliedPromo.value / 100))
@@ -917,13 +919,13 @@
         finalTotal = Math.max(1, rawTotal - Math.max(0, disc));
         $('#sDiscRow').hidden = false;
         $('#sDiscLbl').textContent = isRef ? 'Скидка друга' : 'Скидка';
-        $('#sDisc').textContent = `−${rub(Math.max(0, disc))} (${isRef ? fmtPct(appliedPromo.value) : appliedPromo.code})`;
+        $('#sDisc').textContent = `−${rub(Math.max(0, disc))} (${isRef ? refPctLbl(appliedPromo.value, appliedPromo.max ?? Infinity) : appliedPromo.code})`;
       } else if (refHere && rawTotal > 1) {
         const disc = Math.max(0, Math.min(rawTotal - 1, refHere.max, Math.round(rawTotal * refHere.pct / 100)));
         finalTotal = rawTotal - disc;
         $('#sDiscRow').hidden = !disc;
         $('#sDiscLbl').textContent = 'Скидка друга';
-        $('#sDisc').textContent = `−${rub(disc)} (${fmtPct(refHere.pct)})`;
+        $('#sDisc').textContent = `−${rub(disc)} (${refPctLbl(refHere.pct, refHere.max)})`;
       } else {
         $('#sDiscRow').hidden = true;
       }

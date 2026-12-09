@@ -37,11 +37,18 @@
   const RTXL = { reward: 'Начисление', reversal: 'Отмена начисления', transfer: 'На баланс сайта', withdraw: 'Заявка на вывод', withdraw_back: 'Возврат по заявке', admin: 'Изменение админом' };
   const WDL = { pending: 'Ждёт выплаты', paid: 'Выплачено', rejected: 'Отклонено', canceled: 'Отменил сам' };
   const WDC = { pending: 'adm-p', paid: 'ok', rejected: 'bad', canceled: '' };
-  const FLAGL = { same_browser: 'тот же браузер', same_ip: 'тот же IP' };
+  const FLAGL = { same_browser: 'тот же браузер', same_account: 'тот же аккаунт в игре', same_ip: 'тот же IP' };
+  const FLAGT = {
+    same_browser: 'Друг зарегистрировался в браузере, где входил пригласивший, — возможно, это он сам',
+    same_account: 'Друг покупал на тот же аккаунт в игре, на который покупал пригласивший, — возможно, это он сам',
+    same_ip: 'Друг зарегистрировался с IP-адреса, с которого заходил пригласивший: общий Wi-Fi или это он сам',
+  };
   const VIAL = { link: 'по ссылке', code: 'по коду' };
-  const flagPill = f => f ? `<span class="adm-pill bad" title="При регистрации друга совпал ${f === 'same_browser' ? 'браузер' : 'IP-адрес'} с пригласившим — возможно, это он сам">${FLAGL[f] || f}</span>` : '';
-  const flagsCell = f => !f || !(f.browser || f.ip) ? '<span class="mut">—</span>'
-    : [f.browser ? `<span class="adm-pill bad">браузер: ${f.browser}</span>` : '', f.ip ? `<span class="adm-pill bad">IP: ${f.ip}</span>` : ''].join(' ');
+  const flagPill = f => f ? `<span class="adm-pill bad" title="${FLAGT[f] || ''}">${FLAGL[f] || f}</span>` : '';
+  const flagsCell = f => !f || !(f.browser || f.acct || f.ip) ? '<span class="mut">—</span>'
+    : [f.browser ? `<span class="adm-pill bad" title="${FLAGT.same_browser}">браузер: ${f.browser}</span>` : '',
+      f.acct ? `<span class="adm-pill bad" title="${FLAGT.same_account}">аккаунт в игре: ${f.acct}</span>` : '',
+      f.ip ? `<span class="adm-pill bad" title="${FLAGT.same_ip}">IP: ${f.ip}</span>` : ''].join(' ');
   const newKey = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
   // Ключ начисления — «заказ:N»: N > 1, если заказ вернули и он снова стал выполненным. Ключ заявки или правки — как есть.
   const refLabel = h => ['reward', 'reversal'].includes(h.kind) ? h.ref.replace(/:(\d+)$/, (m, n) => n === '1' ? '' : ` (${n}-е начисление)`) : h.ref.startsWith('adm-') ? '' : h.ref;
@@ -682,7 +689,7 @@
       const wdRow = w => `<tr>
           <td class="mono">${esc(w.id)}<small>${when(w.createdAt)}</small></td>
           <td class="who"><button type="button" class="user-link" data-uid="${w.userId}">${esc(w.userName)}</button><small>#${w.userId}${w.userEmail ? ' · ' + esc(w.userEmail) : ''}${w.blogger ? '' : ' · <b class="neg">не блогер</b>'}</small></td>
-          <td class="num">${rub(w.amount)}</td>
+          <td class="num">${rub(w.amount)}${w.status === 'pending' && w.refBalance < 0 ? `<small class="neg" title="После заявки вернули заказ друга, и начисление за него сняли">остаток −${rub(-w.refBalance)}</small>` : ''}</td>
           <td><b>${esc(w.method)}</b><small class="wd-det">${esc(w.details)}</small></td>
           <td>${w.flags.friends ? `${w.flags.friends} ${plural(w.flags.friends, 'друг', 'друга', 'друзей')}` : '<span class="mut">нет друзей</span>'}<div style="margin-top:3px">${flagsCell(w.flags)}</div></td>
           <td>${w.status === 'pending'
@@ -752,7 +759,8 @@
       // Заявки: «Выплачено» — после перевода денег; «Отклонить» — с причиной, сумма вернётся на реферальный баланс.
       box.querySelectorAll('[data-wd-paid]').forEach(b => (b.onclick = async () => {
         const w = pending.find(x => x.id === b.dataset.wdPaid);
-        const note = prompt(`Заявка ${w.id}: ${rub(w.amount)} → ${w.method}, ${w.details}\nПолучатель: ${w.userName} (#${w.userId})\n\nОтметить выплаченной? Сначала переведите деньги.\nКомментарий для пользователя (необязательно), например номер перевода:`, '');
+        const debt = w.refBalance < 0 ? `\n\n⚠ Реферальный баланс сейчас −${rub(-w.refBalance)}: после заявки вернули заказ друга. Возможно, стоит отклонить заявку и попросить подать новую на меньшую сумму.` : '';
+        const note = prompt(`Заявка ${w.id}: ${rub(w.amount)} → ${w.method}, ${w.details}\nПолучатель: ${w.userName} (#${w.userId})${debt}\n\nОтметить выплаченной? Сначала переведите деньги.\nКомментарий для пользователя (необязательно), например номер перевода:`, '');
         if (note === null) return;
         b.disabled = true;
         try { await API.admin.refWithdrawal(w.id, { action: 'paid', note }); toast(`${w.id}: выплачено`); stats(); renderTab(); }
