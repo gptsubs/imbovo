@@ -646,23 +646,25 @@
 
   // ───────── Оформление и оплата ─────────
   // payload может быть функцией: тогда данные формы читаются уже после входа (подставится email аккаунта).
-  // onCreated(order) — заказ создан (для ключа повтора на странице игры).
-  async function checkout(payload, errEl, onCreated) {
+  // onCreated(order) — заказ создан (для ключа повтора на странице игры), onFailed(ex) — сервер заказ не принял.
+  async function checkout(payload, errEl, onCreated, onFailed) {
     errEl.hidden = true;
-    if (!user) return openAuth('Войдите, чтобы оформить заказ.', () => checkout(payload, errEl, onCreated));
+    if (!user) return openAuth('Войдите, чтобы оформить заказ.', () => checkout(payload, errEl, onCreated, onFailed));
     if (typeof payload === 'function') { payload = payload(); if (!payload) return; }
     try {
       const { order, balance } = await API.createOrder(payload);
       onCreated?.(order);
       setBalance(balance);
       refreshOrdersDot();
-      // Скидка друга — на один заказ: после заказа она могла закончиться, «Ваш заказ» должен это показать.
-      if (refOffer || order.refDisc) loadRefOffer();
+      // Скидка друга — на один заказ: после заказа она могла закончиться, а код приглашения из поля промокода —
+      // привязать покупателя (тогда скидка дальше применяется сама). «Ваш заказ» должен показать и то и другое.
+      loadRefOffer();
       // С баланса заказ оплачен сразу — окно оплаты не нужно.
       if (order.status === 'pending') showPay(order);
       else { paid(order, byId[order.gameId]); $('#payModal').hidden = false; }
     } catch (ex) {
       errEl.textContent = ex.message; errEl.hidden = false;
+      onFailed?.(ex);
       if (refOffer) loadRefOffer();
     }
   }
@@ -972,8 +974,7 @@
         : lastShort ? `Пополнить баланс на ${rub(topupFor(lastShort))} <svg class="i"><use href="#i-plus"/></svg>`
         : 'Оплатить с баланса <svg class="i"><use href="#i-bolt"/></svg>';
     };
-    $('#gPromoBtn').onclick = async () => {
-      const code = $('#gPromo').value.trim();
+    const applyPromo = async code => {
       const msg = $('#gPromoMsg');
       if (!code) { appliedPromo = null; msg.hidden = true; update(); return; }
       try {
@@ -990,8 +991,9 @@
         msg.style.color = 'var(--danger)';
         msg.hidden = false;
       }
-      update();
+      if (document.body.contains(msg)) update();
     };
+    $('#gPromoBtn').onclick = () => applyPromo($('#gPromo').value.trim());
     const accErr = $('#gAccErr'), accInput = $('#gAccount');
     const extraEls = $$('#view-game [data-extra]');
     const accFail = (text, el = accInput) => {
@@ -1039,7 +1041,16 @@
         refDisc: shownRefDisc || undefined,
         reqKey,
       };
-    }, $('#gErr'), () => { reqKey = newReqKey(); });
+    }, $('#gErr'), () => {
+      reqKey = newReqKey();
+      // Код приглашения своё сделал: покупатель привязан, скидка учтена в этом заказе (или ждёт другой игры) —
+      // дальше «Ваш заказ» показывает её сам, по приглашению. Иначе старая скидка висела бы в форме.
+      if (appliedPromo?.kind === 'ref') { appliedPromo = null; $('#gPromo').value = ''; $('#gPromoMsg').hidden = true; }
+    }, ex => {
+      // Сервер не принял код приглашения (скидку уже учли в другом заказе и т. п.) — проверяем код заново:
+      // под полем появится причина, а сумма в «Ваш заказ» станет верной. Обрыв связи код не сбрасывает.
+      if (appliedPromo?.kind === 'ref' && ex.status >= 400 && ex.status < 500) applyPromo(appliedPromo.code);
+    });
     const buy = async () => {
       if (busy) return;
       if (payPick === 'BALANCE' && lastShort > 0) {
@@ -1638,7 +1649,7 @@
         <section class="inv-bal">
           <span>Реферальный баланс</span>
           <b class="${d.balance < 0 ? 'neg' : ''}">${signedRub(d.balance)}</b>
-          ${d.hold ? `<p>Ещё ${rub(d.hold)} придут позже — ${afterDone(d.holdDays)}.</p>` : ''}
+          ${d.hold ? `<p>Ещё ${rub(d.hold)} придут позже — ${d.holdDays ? afterDone(d.holdDays) : 'даты ниже'}.</p>` : ''}
           ${d.balance < 0 ? '<p>Минус появился из-за возврата заказа друга — его покроют следующие начисления.</p>' : ''}
           <div class="inv-act">
             <button class="cta" id="invTransfer" type="button"${!d.frozen && d.balance > 0 ? '' : ' disabled'}>На баланс сайта</button>
