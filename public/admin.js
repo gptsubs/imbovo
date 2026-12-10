@@ -254,13 +254,13 @@
       <span class="adm-pill ${SUP_CLS[s.status] || (s.status ? 'adm-p' : '')}">${esc(s.supplierName)}${s.status ? ': ' + esc(SUP_ST[s.status] || s.status) : ''}</span>
       ${s.orderId ? `<button type="button" class="sup-id" data-copy-id="${esc(s.orderId)}" title="Скопировать номер у поставщика">№ <span class="mono">${esc(s.orderId)}</span></button>` : ''}
       ${s.costText ? `<small>закупка ${esc(s.costText)}</small>` : ''}
-      ${s.error && s.status !== 'completed' ? `<small class="sup-err" title="${esc(s.error)}">${esc(s.error)}</small>` : ''}
+      ${s.error && s.status !== 'completed' ? `<small class="sup-err" title="${esc(s.error)}" data-sup-err>${esc(s.error).replace(/; (?=[A-Z][\w ]{1,20}: )/g, '<br>')}</small>` : ''}
       ${s.status === 'completed' && !o.code && isCodeGame(o.gameId) && ['paid', 'processing'].includes(o.status) ? '<small class="sup-err">код не пришёл — возьмите его в кабинете поставщика и выдайте вручную</small>' : ''}
       ${s.mapped && !s.ready ? '<small>нет API-ключа</small>' : ''}
       ${canBuy && s.options.length > 1 ? `<select class="sup-pick" data-sup-pick="${esc(o.id)}" aria-label="У кого закупить">
         <option value="">${s.pick ? `${esc(supNameOf(s, s.pick))} (как у товара)` : 'у кого дешевле'}</option>
         ${s.options.map(x => `<option value="${esc(x.id)}">только ${esc(x.name)}</option>`).join('')}</select>` : ''}
-      ${canBuy ? `<button type="button" class="adm-btn adm-btn-sm${s.status ? '' : ' adm-btn-accent'}" data-sup-buy="${esc(o.id)}">${s.status ? 'Повторить закупку' : 'Закупить'}</button>` : ''}
+      ${canBuy ? `<button type="button" class="adm-btn adm-btn-sm${s.status && s.orderId ? '' : ' adm-btn-accent'}" data-sup-buy="${esc(o.id)}">${s.status && s.orderId ? 'Повторить закупку' : 'Закупить'}</button>` : ''}
       ${s.orderId && active ? `<button type="button" class="adm-btn adm-btn-sm" data-sup-refresh="${esc(o.id)}">Проверить</button>` : ''}
     </div>`;
   }
@@ -304,6 +304,8 @@
         catch (e) { toast(e.message); renderTab(); }
       }));
       box.querySelectorAll('[data-uid]').forEach(b => (b.onclick = () => openUserModal(b.dataset.uid)));
+      // Причина «не закуплен» длинная (по каждому поставщику) — свёрнута до 6 строк, нажатие раскрывает (на телефоне нет подсказки при наведении).
+      box.querySelectorAll('[data-sup-err]').forEach(e => (e.onclick = () => e.classList.toggle('open')));
       box.querySelectorAll('[data-copy-id]').forEach(b => (b.onclick = () => navigator.clipboard?.writeText(b.dataset.copyId).then(() => toast('Номер у поставщика скопирован'), () => toast('Не удалось скопировать'))));
       box.querySelectorAll('[data-sup-buy]').forEach(b => (b.onclick = async () => {
         const o = orders.find(x => x.id === b.dataset.supBuy);

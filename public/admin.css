@@ -205,7 +205,8 @@ body.adm{min-height:100vh}
 .sup-table .pos,.adm-table td.pos{color:var(--ok)}
 .sup-cell{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:150px;max-width:230px}
 .sup-cell small{margin:0}
-.sup-cell .sup-err{color:var(--danger);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;line-height:1.35}
+.sup-cell .sup-err{color:var(--danger);display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden;line-height:1.35;cursor:pointer}
+.sup-cell .sup-err.open{display:block;overflow:visible}
 .sup-cell .adm-btn{margin-top:3px}
 .sup-cell .adm-pill{white-space:normal;border-radius:10px}
 .ord-table td.mono small{white-space:normal;max-width:210px}
