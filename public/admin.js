@@ -511,7 +511,11 @@
         if (!g || g.id !== r.gameId) groups.push(g = { id: r.gameId, name: r.gameName, icon: r.icon, iconUrl: r.iconUrl, markup: r.gameMarkup, custom: !!r.custom, rows: [] });
         g.rows.push(r);
       }
-      const rateSrc = { manual: 'задан вручную', supplier: 'курс поставщика', fallback: 'запасной: поставщик не ответил' }[d.rateSource] || '';
+      const rateSrc = { manual: 'задан вручную', supplier: 'курс Bulk Epin', fallback: 'запасной: поставщик не ответил' }[d.rateSource] || '';
+      const rateTxt = n => `${Number(n).toLocaleString('ru-RU', { maximumFractionDigits: 2 })} ₽`;
+      // У FoxReload свой курс доллара в ценах: насколько дешевле платить с долларового баланса, если доллар у нас по курсу из настроек.
+      const rateTile = s => !s.usdRate ? `<div><small>Курс для расчёта</small><b>${rateTxt(d.rate)}</b><span>${esc(rateSrc)}</span></div>`
+        : `<div><small>Доллар в их ценах</small><b>${rateTxt(s.usdRate)}</b><span>${(p => p >= 1 ? `в $ дешевле на ${p} % (у нас ${rateTxt(d.rate)})` : p <= -1 ? `в ₽ дешевле на ${-p} % (у нас ${rateTxt(d.rate)})` : `как у нас: ${rateTxt(d.rate)}`)(Math.round((1 - d.rate / s.usdRate) * 100))}</span></div>`;
       // Ячейки по поставщикам: у товара может быть несколько — по строке на каждого, тот, у кого купим сейчас, выделен.
       const many = r => (r.offers?.length || 0) > 1;
       const per = (r, fn) => r.offers.map(x => `<span class="sof${many(r) && x.use ? ' use' : ''}${many(r) && !x.use ? ' alt' : ''}">${fn(x)}</span>`).join('');
@@ -548,7 +552,7 @@
               <div class="sup-head"><h3>${esc(s.name)}</h3>${!s.connected ? '<span class="adm-pill bad">нет API-ключа</span>' : s.error ? '<span class="adm-pill bad">нет связи</span>' : '<span class="adm-pill ok">подключён</span>'}</div>
               <div class="sup-kv">
                 <div><small>Баланс</small>${balCell(s)}</div>
-                <div><small>Курс для расчёта</small><b>${Number(d.rate).toLocaleString('ru-RU', { maximumFractionDigits: 2 })} ₽</b><span>${esc(rateSrc)}</span></div>
+                ${rateTile(s)}
                 <div><small>Товаров у него</small><b>${s.lots}</b><span>${(n => n ? `нет у него: ${n}` : 'есть все')(all.filter(r => r.offers && !r.offers.some(x => x.sid === s.id)).length)}</span></div>
                 <div><small>Цены проверены</small><b>${s.checkedAt ? when(s.checkedAt) : '—'}</b><span>обновляются автоматически</span></div>
               </div>
@@ -560,7 +564,7 @@
             <div class="sup-head"><h3>Автозакуп</h3><span class="adm-sp"></span><button type="button" class="adm-btn adm-btn-sm" id="supReload">Обновить цены</button></div>
             <button type="button" class="sup-sw" id="supAll" aria-pressed="${d.autoAll}"><span class="tgl${d.autoAll ? ' on' : ''}"></span><span>${d.autoAll ? 'Включён: после оплаты заказ сразу покупается у поставщика' : 'Выключен: все заказы выдаются вручную'}</span></button>
             <div class="sup-set">
-              <label><span>Курс $, ₽ (пусто — курс поставщика)</span><input type="number" step="0.01" min="0" id="supRate" value="${d.rateSource === 'manual' ? d.rate : ''}" placeholder="${d.supplierRate ? Number(d.supplierRate).toFixed(2) : ''}"></label>
+              <label><span>Курс $, ₽ (пусто — курс Bulk Epin)</span><input type="number" step="0.01" min="0" id="supRate" value="${d.rateSource === 'manual' ? d.rate : ''}" placeholder="${d.supplierRate ? Number(d.supplierRate).toFixed(2) : ''}"></label>
               <label><span>Допустимый убыток, % от заказа</span><input type="number" step="0.5" min="0" max="50" id="supLoss" value="${d.maxLossPct}"></label>
             </div>
             <div class="sup-save"><small class="mut">Если закупка выйдет в минус больше допустимого, автозакуп не сработает и заказ придёт вам.${d.suppliers.length > 1 ? ' Товар, который есть у нескольких поставщиков, покупается у того, у кого дешевле, — или только у выбранного в таблице.' : ''}</small><button type="button" class="adm-btn adm-btn-accent adm-btn-sm" id="supSave">Сохранить</button></div>

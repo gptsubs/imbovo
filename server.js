@@ -1700,7 +1700,7 @@ function supplierOfferInfo(spec, p) {
 
 // Кэш FoxReload для таблицы в админке: балансы, цены и остатки товаров из suppliers.json.
 // Обходим категории этих товаров (одна-две страницы на категорию), а пропавшие из них товары спрашиваем по одному.
-const foxCache = { at: 0, error: null, balances: null, prices: new Map() }; // prices: id товара → { rub: {...}, usd: {...} } или { missing: true }
+const foxCache = { at: 0, error: null, balances: null, prices: new Map(), usdRate: null }; // prices: id товара → { rub: {...}, usd: {...} } или { missing: true }
 let foxCacheBusy = null;
 function foxProductIds() {
   const s = new Set();
@@ -1746,6 +1746,18 @@ function refreshFoxCache(force = false) {
       // Категория не ответила — держим её старые цены.
       for (const [id, v] of foxCache.prices) if (!prices.has(id)) prices.set(id, v);
       foxCache.prices = prices;
+      // Курс доллара у FoxReload (₽ за $ в их ценах) — для решения, в чём пополнять баланс. Нет долларовых цен — спросим один товар.
+      const ratios = [...prices.values()].filter(v => v.rub && v.usd && Number(v.usd.price) > 0).map(v => Number(v.rub.price) / Number(v.usd.price)).sort((a, b) => a - b);
+      if (!ratios.length) {
+        const [id, v] = [...prices].find(([, v]) => v.rub && Number(v.rub.price) > 0) || [];
+        if (id) {
+          try {
+            const p = await foxreload('GET', `/api/products/${encodeURIComponent(id)}`, { currency: 'usd' });
+            if (String(p?.currency).toLowerCase() === 'usd' && Number(p.price) > 0) ratios.push(Number(v.rub.price) / Number(p.price));
+          } catch { /* курс — справочно, без него обойдёмся */ }
+        }
+      }
+      if (ratios.length) foxCache.usdRate = Math.round(ratios[Math.floor(ratios.length / 2)] * 100) / 100;
       if (fails) foxCache.error = `не все цены обновились: ${lastErr.message}`;
     } catch (e) {
       foxCache.error = e.message;
@@ -3081,6 +3093,7 @@ const routes = {
           balances: fox ? (fb ? [{ cur: 'rub', amount: fb.rub }, { cur: 'usd', amount: fb.usd }] : null) : supCache.balance != null ? [{ cur: 'usd', amount: supCache.balance }] : null,
           lots: rows.filter(r => r.offers?.some(x => x.sid === id)).length,
           cant: rows.filter(r => r.offers?.some(x => x.sid === id && x.payable === false)).length,
+          usdRate: fox ? foxCache.usdRate : null, // ₽ за $ в ценах FoxReload
         };
       }),
       rows,
