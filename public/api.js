@@ -104,15 +104,52 @@ window.API = (function () {
         s.me = u.id; save(s); return { user: pub(u) };
       }
       case 'GET admin/stats': {
+        // Демо: та же статистика за период по заказам из этого браузера (без прибыли — поставщиков в демо нет).
         const ok = o => ['paid', 'processing', 'done'].includes(tick(o, s).status);
-        const today = o => new Date(o.createdAt).toDateString() === new Date().toDateString();
-        const byStatus = {}; s.orders.forEach(o => (byStatus[o.status] = (byStatus[o.status] || 0) + 1));
-        const games = {}; s.orders.filter(ok).forEach(o => { const g = games[o.gameId] || (games[o.gameId] = { gameId: o.gameId, n: 0, s: 0 }); g.n++; g.s += o.amount; });
-        return { users: s.users.length, usersToday: s.users.filter(u => !u.createdAt || today(u)).length, orders: s.orders.length,
-          ordersToday: s.orders.filter(today).length, revenue: s.orders.filter(ok).reduce((a, o) => a + o.amount, 0),
-          revenueToday: s.orders.filter(o => ok(o) && today(o)).reduce((a, o) => a + o.amount, 0), byStatus,
-          unrepliedReviews: (s.reviews || []).filter(r => !r.hidden && !r.reply).length,
-          topGames: Object.values(games).sort((a, b) => b.s - a.s).slice(0, 5) };
+        const D = 864e5, now = new Date(), t0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+        const mon = k => new Date(now.getFullYear(), now.getMonth() + k, 1).getTime();
+        const kind = qs.get('period') || '7d';
+        const day = v => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v || ''); return m ? new Date(+m[1], +m[2] - 1, +m[3]).getTime() : null; };
+        let [from, to] = kind === 'today' ? [t0, t0 + D] : kind === 'yesterday' ? [t0 - D, t0] : kind === '30d' ? [t0 - 29 * D, t0 + D]
+          : kind === 'month' ? [mon(0), mon(1)] : kind === 'prevmonth' ? [mon(-1), mon(0)] : kind === 'custom' ? [day(qs.get('from')), day(qs.get('to')) + D]
+          : kind === 'all' ? [Math.min(t0, ...s.orders.map(o => new Date(o.createdAt).setHours(0, 0, 0, 0))), t0 + D] : [t0 - 6 * D, t0 + D];
+        if (!(from < to)) fail('Укажите даты периода.');
+        const end = Math.min(to, Date.now()), len = to - from;
+        const cmp = kind === 'all' ? null : kind === 'month' || kind === 'prevmonth' ? [kind === 'month' ? mon(-1) : mon(-2), kind === 'month' ? mon(-1) + (end - from) : from] : [from - len, end - len];
+        const at = o => new Date(o.createdAt).getTime();
+        const kpi = (a, b) => {
+          const inP = s.orders.filter(o => at(o) >= a && at(o) < b), paid = inP.filter(ok);
+          const revenue = paid.reduce((x, o) => x + o.amount, 0);
+          const first = {}; s.orders.filter(ok).forEach(o => { first[o.userId] = Math.min(first[o.userId] ?? Infinity, at(o)); });
+          return { revenue, orders: paid.length, avg: paid.length ? Math.round(revenue / paid.length) : 0, fees: 0, profit: 0, nCost: 0, revCost: 0,
+            buyers: new Set(paid.map(o => o.userId)).size, newBuyers: Object.values(first).filter(v => v >= a && v < b).length,
+            regs: s.users.filter(u => u.createdAt && +new Date(u.createdAt) >= a && +new Date(u.createdAt) < b).length, created: inP.length, topups: 0, topupsN: 0 };
+        };
+        const loc = ms => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+        const unit = len <= D ? 'hour' : len <= 92 * D ? 'day' : 'month';
+        const keyOf = ms => unit === 'hour' ? loc(ms).slice(0, 13).replace('T', ' ') : loc(ms).slice(0, unit === 'day' ? 10 : 7);
+        const keys = [];
+        if (unit === 'month') for (let i = 0, f = new Date(from), ms; (ms = new Date(f.getFullYear(), f.getMonth() + i, 1).getTime()) < to; i++) keys.push(keyOf(ms));
+        else for (let ms = from; ms < to; ms = unit === 'hour' ? ms + 36e5 : new Date(new Date(ms).getFullYear(), new Date(ms).getMonth(), new Date(ms).getDate() + 1).getTime()) keys.push(keyOf(ms));
+        const paid = s.orders.filter(o => ok(o) && at(o) >= from && at(o) < to);
+        const group = (f, extra = () => ({})) => Object.values(paid.reduce((m, o) => { const k = f(o); const g = m[k] || (m[k] = { ...extra(o), n: 0, revenue: 0, nCost: 0, revCost: 0, profit: 0 }); g.n++; g.revenue += o.amount; return m; }, {})).sort((a, b) => b.revenue - a.revenue);
+        const ser = {}; paid.forEach(o => { const k = keyOf(at(o)); const x = ser[k] || (ser[k] = { revenue: 0, orders: 0 }); x.revenue += o.amount; x.orders++; });
+        const stAll = {}; s.orders.filter(o => at(o) >= from && at(o) < to).forEach(o => { const st = tick(o, s).status; const x = stAll[st] || (stAll[st] = { status: st, n: 0, s: 0 }); x.n++; x.s += o.amount; });
+        return {
+          period: { kind, unit, from: loc(from), to: loc(to), now: loc(Date.now()), nowKey: keyOf(Date.now()), cmpFrom: cmp ? loc(cmp[0]) : null, cmpTo: cmp ? loc(cmp[1]) : null },
+          cur: kpi(from, to), prev: cmp ? kpi(cmp[0], cmp[1]) : null,
+          ...(qs.get('detail') ? { detail: {
+            series: keys.map(k => ({ k, revenue: ser[k]?.revenue || 0, orders: ser[k]?.orders || 0, profit: 0, nCost: 0 })),
+            games: group(o => o.gameId, o => ({ gameId: o.gameId, buyers: 0 })),
+            products: group(o => o.gameId + '/' + (o.packageId || ''), o => ({ gameId: o.gameId, packageId: o.packageId || null, title: o.title })).slice(0, 15),
+            pay: group(o => o.payMethod || '', o => ({ method: o.payMethod || '', fees: 0 })),
+            fulfil: group(() => 'manual', () => ({ kind: 'manual', supplier: '', supplierName: null, cost: 0 })),
+            statuses: Object.values(stAll), discounts: { promo: 0, promoN: 0, friend: 0, friendN: 0, rewards: 0, rewardsN: 0 },
+          } } : {}),
+          users: s.users.length, bannedUsers: 0, pendingFulfill: s.orders.filter(o => ['paid', 'processing'].includes(tick(o, s).status)).length,
+          gameRequests: (s.gameRequests || []).length, unrepliedReviews: (s.reviews || []).filter(r => !r.hidden && !r.reply).length,
+          balances: s.users.reduce((a, u) => a + (u.balance || 0), 0), refWithdrawals: 0,
+        };
       }
       case 'GET admin/orders': {
         const st = qs.get('status') || '', q = (qs.get('q') || '').toLowerCase();
@@ -362,7 +399,7 @@ window.API = (function () {
     linkTelegram: data => call('POST', 'me/identities/telegram', data),
     unlink: provider => call('POST', `me/identities/${encodeURIComponent(provider)}/unlink`, {}),
     admin: {
-      stats: () => call('GET', 'admin/stats'),
+      stats: q => call('GET', `admin/stats${q ? '?' + new URLSearchParams(q) : ''}`),
       orders: (status, q) => call('GET', `admin/orders?${new URLSearchParams({ status: status || '', q: q || '' })}`),
       createOrder: b => call('POST', 'admin/orders', b),
       setStatus: (id, status, force) => call('POST', `admin/orders/${encodeURIComponent(id)}/status`, force ? { status, force: true } : { status }),

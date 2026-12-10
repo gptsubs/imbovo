@@ -210,30 +210,265 @@
   }
   await loadCatalog();
 
-  // ───────── KPI статистика ─────────
-  async function stats() {
-    const s = await API.admin.stats();
-    const queue = s.pendingFulfill ?? ((s.byStatus?.paid || 0) + (s.byStatus?.processing || 0));
-    const qEl = $('#queueCnt');
-    if (qEl) { qEl.textContent = queue; qEl.hidden = !queue; }
-    const rEl = $('#reqCnt');
-    if (rEl) { rEl.textContent = s.gameRequests || 0; rEl.hidden = !(s.gameRequests > 0); }
-    const rvEl = $('#rvCnt');
-    if (rvEl) { rvEl.textContent = s.unrepliedReviews || 0; rvEl.hidden = !(s.unrepliedReviews > 0); }
-    const refEl = $('#refCnt');
-    if (refEl) { refEl.textContent = s.refWithdrawals || 0; refEl.hidden = !(s.refWithdrawals > 0); }
-    const top = (s.topGames || []).map(g => `<li><span>${esc(gamesMap[g.gameId]?.name || g.gameId)}</span><b>${rub(g.s)}</b></li>`).join('') || '<li class="mut">Пока нет оплат</li>';
-    $('#stats').innerHTML = `
-      <div class="kpi"><small>Выручка</small><b>${rub(s.revenue)}</b><span>сегодня ${rub(s.revenueToday)}${s.balances || s.topupsToday ? `<br>на балансах ${rub(s.balances)} у ${s.balanceUsers} · пополнено сегодня ${rub(s.topupsToday)}` : ''}</span></div>
-      <div class="kpi"><small>Заказы</small><b>${s.orders}</b><span>сегодня ${s.ordersToday} · <button type="button" class="kpi-link" id="goQueue">ждут выдачи: ${queue}</button></span></div>
-      <div class="kpi"><small>Пользователи</small><b>${s.users}</b><span>новых сегодня ${s.usersToday}${s.bannedUsers ? ` · в ЧС: ${s.bannedUsers}` : ''}${s.hiddenGames ? ` · скрыто игр: ${s.hiddenGames}` : ''}</span></div>
-      <div class="kpi kpi-top"><small>Топ игр по выручке</small><ul>${top}</ul></div>`;
-    const goQ = $('#goQueue');
-    if (goQ) goQ.onclick = () => {
+  // ───────── Статистика за период ─────────
+  // Период выбирается над карточками и запоминается в этом браузере. Карточки сравнивают его с таким же прошлым периодом
+  // на тот же момент (сегодня — со вчера до этого часа). Вкладка «Статистика» — график и разбивка за тот же период.
+  const MON_G = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+  const MON_S = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
+  const MON_N = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
+  const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
+  const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+  const num = n => Number(n || 0).toLocaleString('ru-RU');
+  const money = n => (n < 0 ? '−' : '') + rub(Math.abs(Math.round(n)));
+  const isoDay = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  let period = { kind: '7d' };
+  try { const v = JSON.parse(store.get('vaigame-adm-period')); if (v && /^(today|yesterday|7d|30d|month|prevmonth|all|custom)$/.test(v.kind)) period = v; } catch {}
+  const periodChips = () => {
+    const m = new Date().getMonth();
+    return [['today', 'Сегодня'], ['yesterday', 'Вчера'], ['7d', '7 дней'], ['30d', '30 дней'], ['month', cap(MON_N[m])], ['prevmonth', cap(MON_N[(m + 11) % 12])], ['all', 'Всё время'], ['custom', 'Даты…']];
+  };
+  const statQuery = detail => ({ period: period.kind, tzo: -new Date().getTimezoneOffset(),
+    ...(period.kind === 'custom' ? { from: period.from, to: period.to } : {}), ...(detail ? { detail: 1 } : {}) });
+  // Подпись периода из местного времени сервера ('YYYY-MM-DDTHH:MM', конец не включается): «4–10 декабря», «9 декабря до 20:04».
+  const pd = s => ({ y: +s.slice(0, 4), m: +s.slice(5, 7) - 1, d: +s.slice(8, 10) });
+  const prevDay = s => new Date(Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)) - 864e5).toISOString().slice(0, 10);
+  function rangeText(from, to) {
+    const part = to.slice(11, 16) !== '00:00', a = pd(from), b = pd(part ? to : prevDay(to));
+    const yr = x => x.y !== new Date().getFullYear() ? ` ${x.y}` : '';
+    const s = a.y !== b.y ? `${a.d} ${MON_G[a.m]} ${a.y} – ${b.d} ${MON_G[b.m]} ${b.y}`
+      : a.m !== b.m ? `${a.d} ${MON_G[a.m]} – ${b.d} ${MON_G[b.m]}${yr(b)}`
+      : a.d !== b.d ? `${a.d}–${b.d} ${MON_G[a.m]}${yr(b)}` : `${a.d} ${MON_G[a.m]}${yr(b)}`;
+    return part ? `${s} до ${to.slice(11, 16)}` : s;
+  }
+  // Изменение к прошлому периоду: ▲/▼ и проценты (от нуля или минуса — разница в рублях или штуках).
+  function delta(cur, prev, fmt, was) {
+    if (prev == null) return '';
+    const t = ` title="${esc(was)}"`;
+    if (Math.round(cur) === Math.round(prev)) return `<span class="dlt"${t}>как было</span>`;
+    const up = cur > prev, p = Math.round(Math.abs(cur - prev) / prev * 100);
+    return `<span class="dlt ${up ? 'up' : 'down'}"${t}><span aria-hidden="true">${up ? '▲' : '▼'}</span> ${prev > 0 ? (p > 999 ? '>999' : p) + '%' : fmt(Math.abs(cur - prev))}</span>`;
+  }
+  function renderPeriodBar(P) {
+    $('#stPeriods').innerHTML = periodChips().map(([k, l]) => `<button type="button" class="st-chip${period.kind === k ? ' on' : ''}" data-period="${k}" aria-pressed="${period.kind === k}">${l}</button>`).join('');
+    $('#stCustom').hidden = period.kind !== 'custom';
+    if (period.kind === 'custom') { $('#stFrom').value ||= period.from; $('#stTo').value ||= period.to; }
+    if (!P) return;
+    const cmp = P.cmpFrom ? ` · сравниваем с ${rangeText(P.cmpFrom, P.cmpTo)}` : '';
+    $('#stRange').textContent = (P.kind === 'all' ? `Всё время: ${rangeText(P.from, P.to)}` : rangeText(P.from, P.to)) + cmp;
+  }
+  function renderKpi(s) {
+    const queue = s.pendingFulfill || 0;
+    const badge = (id, n) => { const el = $(id); if (el) { el.textContent = n || 0; el.hidden = !(n > 0); } };
+    badge('#queueCnt', queue); badge('#reqCnt', s.gameRequests); badge('#rvCnt', s.unrepliedReviews); badge('#refCnt', s.refWithdrawals);
+    renderPeriodBar(s.period);
+    const c = s.cur, p = s.prev;
+    const was = p ? `За ${rangeText(s.period.cmpFrom, s.period.cmpTo)}: ` : '';
+    const kpi = (label, value, d, lines, tip = '') => `<div class="kpi"><small${tip ? ` title="${esc(tip)}"` : ''}>${label}</small>
+      <div class="kpi-v"><b>${value}</b>${d}</div>${lines.filter(Boolean).map(l => `<span>${l}</span>`).join('')}</div>`;
+    const noCost = c.orders - c.nCost;
+    const seg = (...parts) => parts.filter(Boolean).map(x => `<span class="nw">${x}</span>`).join(' · ');
+    $('#stats').innerHTML = [
+      kpi('Выручка', money(c.revenue), delta(c.revenue, p?.revenue, money, was + money(p?.revenue)), [
+        seg(c.orders ? `средний чек ${money(c.avg)}` : 'оплат не было', p && `было ${money(p.revenue)}`),
+        seg(c.topups && `пополнили баланс на ${money(c.topups)}`, s.balances && `на балансах ${money(s.balances)}`),
+      ], 'Сумма оплаченных заказов, оформленных за период, вместе с комиссией за способ оплаты. Отменённые и возвраты не входят.'),
+      kpi('Прибыль', money(c.profit), c.nCost || p?.nCost ? delta(c.profit, p?.profit, money, was + money(p?.profit)) : '', [
+        c.nCost ? seg(`маржа ${pct(Math.round(c.profit / c.revCost * 1000) / 10)}`, `по ${c.nCost} из ${c.orders} ${plural(c.orders, 'заказа', 'заказов', 'заказов')}`) : 'нет заказов, закупленных у поставщика',
+        c.nCost && noCost ? `не учтены: ${noCost} без закупки у поставщика` : '',
+      ], 'Оплата покупателя минус комиссия платёжной системы, закупка у поставщика и процент пригласившему. Считается по заказам, закупленным у поставщика: у выданных вручную себестоимость неизвестна.'),
+      kpi('Оплаченные заказы', num(c.orders), delta(c.orders, p?.orders, num, was + num(p?.orders)), [
+        c.created ? seg(`оформили ${num(c.created)}`, `оплатили ${Math.round(c.orders / c.created * 100)}%`) : 'заказов не оформляли',
+        `<button type="button" class="kpi-link" id="goQueue">ждут выдачи: ${queue}</button>`,
+      ], 'Заказы, оформленные за период и оплаченные (отменённые и возвраты не входят). «Оформили» — все заказы за период, и неоплаченные тоже.'),
+      kpi('Покупатели', num(c.buyers), delta(c.buyers, p?.buyers, num, was + num(p?.buyers)), [
+        c.buyers ? seg(`новых ${num(c.newBuyers)}`, `купили снова ${num(c.buyers - c.newBuyers)}`) : 'покупок не было',
+        seg(`регистраций ${num(c.regs)}`, `всего ${num(s.users)}`, s.bannedUsers && `в ЧС ${s.bannedUsers}`),
+      ], 'Сколько разных людей оплатили заказы за период. Новые — первая оплата за всё время пришлась на этот период.'),
+    ].join('');
+    $('#goQueue').onclick = () => {
+      if (!leaveCatalogOk()) return;
       switchTab('orders');
       $('#statusFilter').value = 'queue';
       renderTab();
     };
+  }
+  // Один запрос на всё: карточки и, на вкладке «Статистика», график с разбивкой. Ответ на устаревший запрос не рисуется.
+  let statSeq = 0;
+  async function stats() {
+    const seq = ++statSeq, detail = tab === 'stats';
+    let s;
+    try { s = await API.admin.stats(statQuery(detail)); } catch (e) { if (seq === statSeq) throw e; return; }
+    if (seq !== statSeq) return;
+    renderKpi(s);
+    if (detail && tab === 'stats' && s.detail) renderStatsTab(s);
+  }
+  // Период запоминается, только когда сервер его принял; неверные даты оставляют прежний период и открытую форму.
+  async function setPeriod(next) {
+    const was = period;
+    period = next;
+    renderPeriodBar(null);
+    try {
+      await stats();
+      if (period === next) store.set('vaigame-adm-period', JSON.stringify(next));
+    } catch (e) {
+      if (period !== next) return;
+      period = was;
+      renderPeriodBar(null);
+      if (next.kind === 'custom') openCustom();
+      toast(e.message);
+    }
+  }
+  // Свой период: по умолчанию — последние 14 дней; показываем после «Показать».
+  function openCustom() {
+    const t = new Date(), f = new Date(t.getFullYear(), t.getMonth(), t.getDate() - 13);
+    if (!$('#stFrom').value) $('#stFrom').value = period.from || isoDay(f);
+    if (!$('#stTo').value) $('#stTo').value = period.to || isoDay(t);
+    $('#stCustom').hidden = false;
+    $$('#stPeriods .st-chip').forEach(x => x.classList.toggle('on', x.dataset.period === 'custom'));
+  }
+  $('#stPeriods').addEventListener('click', e => {
+    const b = e.target.closest('[data-period]');
+    if (!b) return;
+    if (b.dataset.period !== 'custom') return setPeriod({ kind: b.dataset.period });
+    openCustom();
+    $('#stFrom').focus();
+  });
+  $('#stCustom').onsubmit = e => {
+    e.preventDefault();
+    let from = $('#stFrom').value, to = $('#stTo').value;
+    if (!from || !to) return toast('Выберите обе даты');
+    if (from > to) [from, to] = [to, from];
+    $('#stFrom').value = from; $('#stTo').value = to;
+    setPeriod({ kind: 'custom', from, to });
+  };
+
+  // ───────── Вкладка «Статистика»: график и разбивка ─────────
+  const CHART = { revenue: ['Выручка', money], profit: ['Прибыль', money], orders: ['Заказы', num] };
+  const UNIT_T = { hour: 'по часам', day: 'по дням', month: 'по месяцам' };
+  let chartMetric = CHART[store.get('vaigame-adm-chart')] ? store.get('vaigame-adm-chart') : 'revenue';
+  let statMore = {};
+  // Подписи столбцов: на оси — коротко, в подсказке — полностью.
+  const keyShort = (k, unit, first) => unit === 'hour' ? `${k.slice(11, 13)}:00`
+    : unit === 'day' ? `${+k.slice(8, 10)} ${MON_S[+k.slice(5, 7) - 1]}`
+    : `${k.slice(5, 7) === '05' ? 'май' : MON_S[+k.slice(5, 7) - 1]}${first || k.slice(5, 7) === '01' ? ` ${k.slice(0, 4)}` : ''}`;
+  const keyLong = (k, unit) => unit === 'hour' ? `${+k.slice(8, 10)} ${MON_G[+k.slice(5, 7) - 1]}, ${k.slice(11, 13)}:00–${String(+k.slice(11, 13) + 1).padStart(2, '0')}:00`
+    : unit === 'day' ? `${+k.slice(8, 10)} ${MON_G[+k.slice(5, 7) - 1]} ${k.slice(0, 4)}, ${['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'][new Date(k + 'T12:00').getDay()]}`
+    : `${MON_N[+k.slice(5, 7) - 1]} ${k.slice(0, 4)}`;
+  // Ось: «круглые» деления, крупные числа — в тысячах.
+  const niceStep = v => { const e = 10 ** Math.floor(Math.log10(v)), f = v / e; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * e; };
+  const axisNum = (v, m, big) => m === 'orders' || big < 1e4 ? num(v) : big >= 1e6 ? `${String(Math.round(v / 1e5) / 10).replace('.', ',')} млн` : v ? `${String(Math.round(v / 100) / 10).replace('.', ',')} тыс` : '0';
+  function chartHtml(s, width) {
+    const ser = s.detail.series, m = chartMetric, unit = s.period.unit, now = s.period.nowKey;
+    const vals = ser.map(x => x[m]);
+    const hi = Math.max(0, ...vals), lo = Math.min(0, ...vals);
+    const step = Math.max(m === 'orders' ? 1 : 10, niceStep((hi - lo) / 4 || 1));
+    const top = Math.max(step, Math.ceil(hi / step) * step), bot = Math.floor(lo / step) * step;
+    const pos = v => (v - bot) / (top - bot) * 100;
+    const ticks = []; for (let t = bot; t <= top + step / 2; t += step) ticks.push(t);
+    const every = Math.max(1, Math.ceil(ser.length / Math.max(3, Math.floor(width / 64))));
+    const z = pos(0);
+    const cols = ser.map((x, i) => {
+      const v = x[m], fut = x.k > now;
+      const h = Math.abs(pos(v) - z);
+      const bar = v ? `<i class="ch-bar${v < 0 ? ' neg' : ''}" style="bottom:${(v < 0 ? pos(v) : z).toFixed(2)}%;height:${Math.max(h, 0.8).toFixed(2)}%"></i>` : '';
+      return `<button type="button" class="ch-col${fut ? ' fut' : ''}" data-i="${i}" aria-label="${esc(keyLong(x.k, unit))}: ${esc(CHART[m][1](v))}"${fut ? ' tabindex="-1"' : ''}>${bar}</button>`;
+    }).join('');
+    const xl = ser.map((x, i) => `<span>${i % every === 0 ? esc(keyShort(x.k, unit, i === 0)) : ''}</span>`).join('');
+    return `<div class="ch" style="--n:${ser.length}">
+      <div class="ch-y" aria-hidden="true">${ticks.map(t => `<span style="bottom:${pos(t).toFixed(2)}%">${axisNum(t, m, Math.max(top, -bot))}</span>`).join('')}</div>
+      <div class="ch-plot">${ticks.map(t => `<i class="ch-gl${t === 0 ? ' z' : ''}" style="bottom:${pos(t).toFixed(2)}%"></i>`).join('')}<div class="ch-cols">${cols}</div></div>
+      <div class="ch-x" aria-hidden="true">${xl}</div>
+      <div class="ch-tip" role="status" hidden></div>
+    </div>`;
+  }
+  function bindChart(root, s) {
+    const ch = root.querySelector('.ch'), tip = ch.querySelector('.ch-tip'), unit = s.period.unit;
+    const show = col => {
+      const x = s.detail.series[+col.dataset.i];
+      if (!x || col.classList.contains('fut')) return (tip.hidden = true);
+      tip.innerHTML = `<b>${esc(keyLong(x.k, unit))}</b>
+        <span><i>Выручка</i>${money(x.revenue)}</span><span><i>Заказы</i>${num(x.orders)}</span>
+        <span><i>Прибыль</i>${x.nCost ? `${money(x.profit)}${x.nCost < x.orders ? ` <small>по ${x.nCost} из ${x.orders}</small>` : ''}` : '—'}</span>`;
+      tip.hidden = false;
+      ch.querySelectorAll('.ch-col.on').forEach(c => c.classList.remove('on'));
+      col.classList.add('on');
+      const cr = ch.getBoundingClientRect(), r = col.getBoundingClientRect();
+      const left = Math.min(Math.max(r.left - cr.left + r.width / 2 - tip.offsetWidth / 2, 0), cr.width - tip.offsetWidth);
+      tip.style.left = `${left}px`;
+    };
+    const hide = () => { tip.hidden = true; ch.querySelectorAll('.ch-col.on').forEach(c => c.classList.remove('on')); };
+    ch.addEventListener('pointerover', e => { const c = e.target.closest('.ch-col'); if (c) show(c); });
+    ch.addEventListener('pointerleave', hide);
+    ch.addEventListener('focusin', e => { const c = e.target.closest('.ch-col'); if (c) show(c); });
+    ch.addEventListener('focusout', hide);
+  }
+  const SPAY = { SBP: 'СБП', CARD: 'Карта', CRYPTO: 'USDT', BALANCE: 'С баланса сайта', MANUAL: 'Заказ создан в админке', '': 'Не указан' };
+  const shareCell = (v, total) => { const p = total > 0 ? v / total * 100 : 0; return `<td class="st-sh"><span class="st-bar-t"><i style="width:${Math.max(p ? 2 : 0, p).toFixed(1)}%"></i></span><small>${p >= 10 || !p ? Math.round(p) : String(Math.round(p * 10) / 10).replace('.', ',')}%</small></td>`; };
+  const profitCell = x => !x.nCost ? '<td class="num mut" title="Нет заказов, закупленных у поставщика">—</td>'
+    : `<td class="num ${x.profit < 0 ? 'neg' : ''}">${money(x.profit)}${x.nCost < x.n ? `<small title="Прибыль известна по ${x.nCost} из ${x.n} заказов — остальные без закупки у поставщика">по ${x.nCost} из ${x.n}</small>` : ''}</td>`;
+  const pkgName = x => {
+    const g = gamesMap[x.gameId];
+    if (!x.packageId) return `${g?.name || x.gameId}: пополнение`;
+    return `${g?.name || x.gameId}: ${(g?.packages || []).find(p => p.id === x.packageId)?.title || String(x.title || '').replace(/^.*?: /, '')}`;
+  };
+  function renderStatsTab(s) {
+    const box = $('#table'), d = s.detail, c = s.cur;
+    const total = c.revenue, LIM = 8;
+    const more = (key, n) => n > LIM ? `<button type="button" class="st-more" data-more="${key}">${statMore[key] ? 'Свернуть' : `Показать все (${n})`}</button>` : '';
+    const cut = (key, rows) => statMore[key] ? rows : rows.slice(0, LIM);
+    const empty = t => `<p class="empty st-empty">${t}</p>`;
+    const fulfilName = x => x.kind === 'auto' ? `Автозакуп · ${esc(x.supplierName || 'поставщик')}` : x.kind === 'wait' ? 'Закупается у поставщика' : x.kind === 'fail' ? 'Автозакуп не прошёл' : 'Без поставщика (вручную)';
+    const stOrder = ['pending', 'paid', 'processing', 'done', 'canceled', 'refunded'];
+    const stRows = d.statuses.slice().sort((a, b) => stOrder.indexOf(a.status) - stOrder.indexOf(b.status));
+    const created = stRows.reduce((a, x) => a + x.n, 0);
+    const disc = d.discounts;
+    const discRows = [
+      disc.promoN ? `<tr><td>Промокоды</td><td class="num">${num(disc.promoN)}</td><td class="num">−${rub(disc.promo)}</td></tr>` : '',
+      disc.friendN ? `<tr><td>Скидка друга</td><td class="num">${num(disc.friendN)}</td><td class="num">−${rub(disc.friend)}</td></tr>` : '',
+      disc.rewardsN ? `<tr><td title="Процент пригласившему с оплаченных заказов его друзей">Начислено пригласившим</td><td class="num">${num(disc.rewardsN)}</td><td class="num">${rub(disc.rewards)}</td></tr>` : '',
+      c.fees ? `<tr><td title="Комиссию за способ оплаты платит покупатель сверх цены — она уже в выручке">Комиссия за оплату, платят покупатели</td><td class="num">${num(c.orders)}</td><td class="num">${rub(c.fees)}</td></tr>` : '',
+    ].join('');
+    box.innerHTML = `<div class="st-tab">
+      <div class="adm-panel st-chart">
+        <div class="sup-head"><h3>${CHART[chartMetric][0]} ${UNIT_T[s.period.unit]}</h3><span class="adm-sp"></span>
+          <div class="st-seg" role="group" aria-label="Что показать на графике">${Object.entries(CHART).map(([k, [l]]) => `<button type="button" data-metric="${k}" class="${chartMetric === k ? 'on' : ''}" aria-pressed="${chartMetric === k}">${l}</button>`).join('')}</div>
+        </div>
+        <div class="st-chart-body"></div>
+        ${chartMetric === 'profit' ? '<p class="cat-hint">Прибыль — только по заказам, закупленным у поставщика: у выданных вручную себестоимость неизвестна.</p>' : ''}
+        <details class="st-tbl"><summary>Таблицей</summary><div class="adm-table"><table><thead><tr><th>${s.period.unit === 'hour' ? 'Час' : s.period.unit === 'day' ? 'День' : 'Месяц'}</th><th class="num">Заказы</th><th class="num">Выручка</th><th class="num">Прибыль</th></tr></thead><tbody>${d.series.filter(x => x.k <= s.period.nowKey).map(x => `<tr><td>${esc(keyLong(x.k, s.period.unit))}</td><td class="num">${num(x.orders)}</td><td class="num">${money(x.revenue)}</td><td class="num">${x.nCost ? money(x.profit) : '—'}</td></tr>`).join('')}</tbody></table></div></details>
+      </div>
+      <div class="st-two">
+        <div class="adm-panel"><div class="sup-head"><h3>Игры</h3><small class="mut">по выручке</small></div>
+          ${d.games.length ? `<div class="adm-table st-table"><table><thead><tr><th>Игра</th><th class="num">Заказы</th><th class="num">Выручка</th><th>Доля</th><th class="num">Прибыль</th></tr></thead><tbody>${cut('games', d.games).map(x => `
+            <tr><td><div class="gm">${gamesMap[x.gameId] ? `<img src="${esc(gIcon(gamesMap[x.gameId]))}" alt="">` : ''}<span>${esc(gamesMap[x.gameId]?.name || x.gameId)}</span></div></td>
+              <td class="num">${num(x.n)}</td><td class="num">${money(x.revenue)}</td>${shareCell(x.revenue, total)}${profitCell(x)}</tr>`).join('')}</tbody></table></div>${more('games', d.games.length)}` : empty('За этот период оплаченных заказов нет.')}
+        </div>
+        <div class="adm-panel"><div class="sup-head"><h3>Товары</h3><small class="mut">15 самых продаваемых</small></div>
+          ${d.products.length ? `<div class="adm-table st-table"><table><thead><tr><th>Товар</th><th class="num">Заказы</th><th class="num">Выручка</th><th class="num">Прибыль</th></tr></thead><tbody>${cut('products', d.products).map(x => `
+            <tr><td><div class="gm">${gamesMap[x.gameId] ? `<img src="${esc(gIcon(gamesMap[x.gameId]))}" alt="">` : ''}<span>${esc(pkgName(x))}</span></div></td>
+              <td class="num">${num(x.n)}</td><td class="num">${money(x.revenue)}</td>${profitCell(x)}</tr>`).join('')}</tbody></table></div>${more('products', d.products.length)}` : empty('Продаж за этот период нет.')}
+        </div>
+      </div>
+      <div class="st-four">
+        <div class="adm-panel"><h3>Способы оплаты</h3>
+          ${d.pay.length ? `<div class="adm-table st-table st-mini"><table><tbody>${d.pay.map(x => `<tr><td>${esc(SPAY[x.method] || x.method)}</td><td class="num">${num(x.n)}</td><td class="num">${money(x.revenue)}</td>${shareCell(x.revenue, total)}</tr>`).join('')}</tbody></table></div>` : empty('Оплат не было.')}
+        </div>
+        <div class="adm-panel"><h3>Выдача</h3>
+          ${d.fulfil.length ? `<div class="adm-table st-table st-mini"><table><tbody>${d.fulfil.map(x => `<tr><td>${fulfilName(x)}</td><td class="num">${num(x.n)}</td><td class="num">${money(x.revenue)}</td>${shareCell(x.revenue, total)}</tr>`).join('')}</tbody></table></div>` : empty('Оплат не было.')}
+        </div>
+        <div class="adm-panel"><h3>Все оформленные заказы</h3>
+          ${stRows.length ? `<div class="adm-table st-table st-mini"><table><tbody>${stRows.map(x => `<tr><td><span class="st-dot s-${esc(x.status)}"></span>${esc(STATUS[x.status] || x.status)}</td><td class="num">${num(x.n)}</td><td class="num">${money(x.s)}</td>${shareCell(x.n, created)}</tr>`).join('')}</tbody></table></div>` : empty('Заказов не оформляли.')}
+        </div>
+        <div class="adm-panel"><h3>Скидки и комиссии</h3>
+          ${discRows ? `<div class="adm-table st-table st-mini"><table><tbody>${discRows}</tbody></table></div>` : empty('Скидок и начислений не было.')}
+        </div>
+      </div>
+    </div>`;
+    const body = box.querySelector('.st-chart-body');
+    body.innerHTML = chartHtml(s, body.clientWidth || 900);
+    bindChart(body, s);
+    box.querySelectorAll('[data-metric]').forEach(b => (b.onclick = () => { chartMetric = b.dataset.metric; store.set('vaigame-adm-chart', chartMetric); renderStatsTab(s); }));
+    box.querySelectorAll('[data-more]').forEach(b => (b.onclick = () => { statMore[b.dataset.more] = !statMore[b.dataset.more]; renderStatsTab(s); }));
   }
 
   // ───────── Вкладки ─────────
@@ -279,6 +514,14 @@
   async function renderTab() {
     const q = $('#search').value.trim();
     const box = $('#table');
+    // Перерисовка списка товаров стёрла бы несохранённые цены и тексты.
+    if (tab === 'catalog' && box.querySelector('.cat-card.is-dirty') && !leaveCatalogOk()) return;
+
+    if (tab === 'stats') {
+      if (!box.querySelector('.st-tab')) box.innerHTML = '<p class="empty">Считаем статистику…</p>';
+      try { await stats(); } catch (e) { box.innerHTML = `<p class="empty">${esc(e.message)}</p>`; }
+      return;
+    }
 
     if (tab === 'orders') {
       const { orders } = await API.admin.orders($('#statusFilter').value, q);
@@ -337,145 +580,14 @@
 
     if (tab === 'catalog') {
       await loadCatalog();
-      const ql = q.toLowerCase();
-      const list = fullCatalog.games.filter(g => !ql || (g.name + ' ' + g.cur + ' ' + g.id).toLowerCase().includes(ql));
       box.innerHTML = `<div class="cat-bar"><button type="button" class="adm-btn adm-btn-accent" id="addGame">+ Добавить игру или сервис</button>
         <small class="mut">Ручные игры и товары выдаёте вы: после оплаты заказ появится во вкладке «Заказы» и будет ждать выдачи.</small></div>
-        <div class="cat-list">${list.map(g => {
-        const isOpen = expandedGames.has(g.id);
-        const hiddenPkgs = (g.packages || []).filter(p => p.hidden).length;
-        const manualPkgs = (g.packages || []).filter(p => p.manual).length;
-        const priceRange = !g.custom && !(g.packages || []).length ? 'товаров пока нет — добавьте их в «Товары и цены»'
-          : g.custom
-          ? `${g.custom.fee ? `Наценка ${g.custom.fee}%` : 'Без наценки'} · Россия: от ${rub(g.custom.min)} до ${rub(g.custom.max)}${g.custom.regions?.length > 1 ? ` · регионов: ${g.custom.regions.length}` : ''}`
-          : `${(g.packages || []).length - hiddenPkgs}/${(g.packages || []).length} ${plural((g.packages || []).length, 'товар', 'товара', 'товаров')}${manualPkgs && !g.manual ? `, ручных ${manualPkgs}` : ''} · от ${rub(Math.min(...g.packages.map(p => p.price)))}`;
-        return `<div class="cat-card${g.hidden ? ' is-hidden' : ''}" data-gid="${esc(g.id)}">
-          <div class="cat-head">
-            <img src="${esc(gIcon(g))}" alt="">
-            <div class="cat-info">
-              <b>${esc(g.name)}</b> ${g.hidden ? '<span class="adm-pill bad">Скрыта</span>' : !(g.packages || []).some(p => !p.hidden) && !g.custom ? '<span class="adm-pill bad">Не видна: нет товаров</span>' : '<span class="adm-pill ok">На витрине</span>'} ${g.manual ? '<span class="adm-pill adm-p" title="Добавлена в админке, выдаётся вручную">ручная</span>' : g.hasOverride || g.metaOverride ? `<span class="adm-pill adm-p" title="${g.metaOverride ? 'Изменена карточка игры. ' : ''}${g.hasOverride ? 'Изменены цены, видимость или тексты товаров.' : ''}">изменена</span>` : ''} ${g.recordWarning ? '<span class="adm-pill adm-p" title="Перед открытием кода клиент видит требование записи экрана">🎥 запись экрана</span>' : ''}
-              <small>${esc(g.cur)} · ${priceRange}${g.updatedBy ? ` · изм. ${esc(g.updatedBy)}` : ''}</small>
-            </div>
-            <div class="cat-actions">
-              <button type="button" class="adm-btn adm-btn-sm" data-rec-game="${esc(g.id)}" title="Предупреждение о записи экрана и невозврате перед открытием кода">🎥 ${g.recordWarning ? 'Запись: вкл' : 'Запись: выкл'}</button>
-              <button type="button" class="adm-btn adm-btn-sm" data-toggle-game="${esc(g.id)}">${g.hidden ? 'Показать' : 'Скрыть'}</button>
-              <button type="button" class="adm-btn adm-btn-sm" data-expand-game="${esc(g.id)}">${isOpen ? 'Свернуть ▲' : g.custom ? 'Наценка и лимиты ▼' : 'Товары и цены ▼'}</button>
-              <button type="button" class="adm-btn adm-btn-sm" data-edit-game="${esc(g.id)}" title="Название, подпись, категория, поле получателя, иконка и описание игры">Изменить</button>
-              ${g.manual ? `<button type="button" class="adm-btn adm-btn-sm adm-btn-danger" data-del-game="${esc(g.id)}">Удалить</button>`
-              : g.hasOverride ? `<button type="button" class="adm-btn adm-btn-sm adm-btn-danger" data-reset-game="${esc(g.id)}" title="Вернуть базовые цены, видимость, названия и описания товаров (ручные товары и карточка игры останутся)">Сброс</button>` : ''}
-            </div>
-          </div>
-          ${isOpen ? `<div class="cat-body">
-            ${g.custom ? `<div class="custom-grid">
-              <label><span>Наценка сервиса, %</span><input type="number" step="0.5" min="0" max="50" data-cf="fee" value="${g.custom.fee}"></label>
-              <label><span>Россия: мин. сумма, ₽</span><input type="number" min="10" max="500000" data-cf="min" value="${g.custom.min}"></label>
-              <label><span>Россия: макс. сумма, ₽</span><input type="number" min="100" max="1000000" data-cf="max" value="${g.custom.max}"></label>
-            </div>
-            <p class="cat-hint">Наценка добавляется к сумме пополнения во всех регионах. Комиссия платёжной системы считается отдельно при оплате (вкладка «Поставщики» → «Цены и комиссия»).</p>` : `<div class="pkg-grid">${(g.packages || []).map(p => pkgRow(p)).join('')}</div>
-            <p class="cat-hint">Название и описание видит покупатель: описание показывается в блоке «Ваш заказ», когда выбран товар. Пустое название — как в каталоге, пустая цена — не закреплена.</p>`}
-            <div class="pkg-save-bar">
-              ${g.custom ? '' : `<button type="button" class="adm-btn adm-btn-sm" data-add-pkg>+ Добавить товар</button><small class="mut">${g.manual ? 'Все товары этой игры выдаются вручную.' : 'Добавленные вами товары выдаются вручную.'}</small>`}
-              <span class="adm-sp"></span>
-              <button type="button" class="adm-btn adm-btn-accent adm-btn-sm" data-save-game="${esc(g.id)}">Сохранить изменения</button>
-            </div>
-          </div>` : ''}
-        </div>`;
-      }).join('') || '<p class="empty">Игр не найдено.</p>'}</div>`;
-
-      box.querySelectorAll('[data-toggle-game]').forEach(b => (b.onclick = async () => {
-        const gid = b.dataset.toggleGame;
-        const g = gamesMap[gid];
-        try {
-          await API.admin.updateGame(gid, { hidden: !g.hidden });
-          toast(`${g.name}: ${!g.hidden ? 'скрыта с сайта' : 'возвращена на сайт'}`);
-          stats(); renderTab();
-        } catch (e) { toast(e.message); }
-      }));
-      box.querySelectorAll('[data-rec-game]').forEach(b => (b.onclick = async () => {
-        const g = gamesMap[b.dataset.recGame];
-        try {
-          await API.admin.updateGame(g.id, { recordWarning: !g.recordWarning });
-          toast(`${g.name}: предупреждение о записи экрана ${!g.recordWarning ? 'включено' : 'выключено'}`);
-          renderTab();
-        } catch (e) { toast(e.message); }
-      }));
-      box.querySelectorAll('[data-expand-game]').forEach(b => (b.onclick = () => {
-        const gid = b.dataset.expandGame;
-        if (expandedGames.has(gid)) expandedGames.delete(gid); else expandedGames.add(gid);
-        renderTab();
-      }));
-      box.querySelectorAll('[data-reset-game]').forEach(b => (b.onclick = async () => {
-        const gid = b.dataset.resetGame;
-        if (!confirm(`Сбросить «${gamesMap[gid]?.name}»: цены, видимость, названия и описания товаров станут как в каталоге?\n\nРучные товары и карточка игры (название, иконка, описание) останутся.`)) return;
-        try { await API.admin.updateGame(gid, { reset: true }); toast('Сброшено: цены и товары как в каталоге'); stats(); renderTab(); }
-        catch (e) { toast(e.message); }
-      }));
-      // Видимость, удаление и новые ручные товары — до нажатия «Сохранить изменения» только в форме.
-      box.querySelector('.cat-list').addEventListener('click', e => {
-        const b = e.target.closest('[data-toggle-pkg],[data-del-pkg],[data-add-pkg]');
-        if (!b) return;
-        if (b.dataset.addPkg !== undefined) {
-          const grid = b.closest('.cat-body').querySelector('.pkg-grid');
-          grid.insertAdjacentHTML('beforeend', pkgRow(null));
-          grid.lastElementChild.querySelector('.pkg-title').focus();
-          return;
-        }
-        const row = b.closest('.pkg-row');
-        if (b.dataset.delPkg !== undefined) {
-          if (row.classList.contains('is-new')) return row.remove();
-          const del = !row.classList.contains('is-del');
-          row.classList.toggle('is-del', del);
-          b.textContent = del ? 'Вернуть' : 'Удалить';
-          b.title = del ? 'Не удалять' : 'Удалить товар';
-          row.querySelectorAll('input, textarea').forEach(i => (i.disabled = del));
-          return;
-        }
-        const nextHidden = !row.classList.contains('is-hidden');
-        row.classList.toggle('is-hidden', nextHidden);
-        b.textContent = nextHidden ? 'Скрыт' : 'Виден';
-      });
+        <div class="cat-list">${fullCatalog.games.map(catCard).join('')}</div><p class="empty" id="catNone" hidden>Игр не найдено.</p>`;
       $('#addGame').onclick = () => openGameModal(null);
-      box.querySelectorAll('[data-edit-game]').forEach(b => (b.onclick = () => openGameModal(gamesMap[b.dataset.editGame])));
-      box.querySelectorAll('[data-del-game]').forEach(b => (b.onclick = async () => {
-        const g = gamesMap[b.dataset.delGame];
-        if (!confirm(`Удалить «${g.name}» с сайта вместе с её товарами?\n\nСтарые заказы и отзывы останутся. Вернуть игру нельзя — только создать заново.`)) return;
-        try { await API.admin.deleteGame(g.id); toast(`${g.name}: удалена`); stats(); renderTab(); }
-        catch (e) { toast(e.message); }
-      }));
-      box.querySelectorAll('[data-save-game]').forEach(b => (b.onclick = async () => {
-        const gid = b.dataset.saveGame;
-        const card = b.closest('.cat-card');
-        const g = gamesMap[gid];
-        const body = {};
-        if (g.custom) {
-          body.custom = {
-            fee: Number(card.querySelector('[data-cf="fee"]').value),
-            min: Number(card.querySelector('[data-cf="min"]').value),
-            max: Number(card.querySelector('[data-cf="max"]').value),
-          };
-        } else {
-          body.packages = {};
-          body.added = [];
-          for (const r of card.querySelectorAll('.pkg-row')) {
-            const v = r.querySelector('.pkg-price').value.trim();
-            const hidden = r.classList.contains('is-hidden');
-            const title = r.querySelector('.pkg-title').value.trim();
-            const desc = r.querySelector('.pkg-desc').value.trim();
-            if (r.dataset.pid) { body.packages[r.dataset.pid] = { price: v === '' ? null : Number(v), hidden, title, desc }; continue; }
-            if (r.classList.contains('is-new')) {
-              if (!title && !v && !desc) continue;
-              if (!title || !(Number(v) > 0)) { toast('У нового товара укажите название и цену'); r.querySelector(title ? '.pkg-price' : '.pkg-title').focus(); return; }
-              body.added.push({ title, price: Number(v), hidden, desc });
-            } else {
-              body.packages[r.dataset.mid] = r.classList.contains('is-del') ? { delete: true } : { title, price: Number(v), hidden, desc };
-            }
-          }
-          const dels = Object.values(body.packages).filter(x => x.delete).length;
-          if (dels && !confirm(`Удалить ${dels} ${plural(dels, 'товар', 'товара', 'товаров')} с сайта? Старые заказы останутся.`)) return;
-        }
-        try { await API.admin.updateGame(gid, body); toast(`Сохранено: ${g.name}`); stats(); renderTab(); }
-        catch (e) { toast(e.message); }
-      }));
+      bindCatalog(box.querySelector('.cat-list'));
+      box.querySelectorAll('.cat-card').forEach(initCard);
+      filterCatalog();
+      loadLotCosts();
       return;
     }
 
@@ -1209,24 +1321,298 @@
     };
   }
 
-  // ───────── Товары игры (из каталога и ручные) и ручные игры ─────────
+  // ───────── Товары и цены: карточка игры и таблица её товаров ─────────
+  // Каждая игра раскрывается отдельно, без перерисовки остальных: несохранённые правки в других играх не теряются.
+  // Изменённые строки подсвечены, внизу — «Изменено: N · Отменить · Сохранить». Уйти с вкладки с правками — только после вопроса.
+  const ICON_DESC = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M5 6h14M5 11h14M5 16h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+  const ICON_DEL = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const ICON_UNDO = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  function catCard(g) {
+    const isOpen = expandedGames.has(g.id);
+    const pk = g.packages || [];
+    const hiddenPkgs = pk.filter(p => p.hidden).length;
+    const manualPkgs = pk.filter(p => p.manual).length;
+    const priceRange = !g.custom && !pk.length ? 'товаров пока нет — добавьте их здесь'
+      : g.custom
+      ? `${g.custom.fee ? `Наценка ${g.custom.fee}%` : 'Без наценки'} · Россия: от ${rub(g.custom.min)} до ${rub(g.custom.max)}${g.custom.regions?.length > 1 ? ` · регионов: ${g.custom.regions.length}` : ''}`
+      : `${pk.length - hiddenPkgs}/${pk.length} ${plural(pk.length, 'товар', 'товара', 'товаров')} на сайте${manualPkgs && !g.manual ? `, ручных ${manualPkgs}` : ''} · от ${rub(Math.min(...pk.map(p => p.price)))}`;
+    return `<div class="cat-card${g.hidden ? ' is-hidden' : ''}${isOpen ? ' is-open' : ''}" data-gid="${esc(g.id)}" data-name="${esc((g.name + ' ' + g.cur + ' ' + g.id).toLowerCase())}">
+      <div class="cat-head">
+        <button type="button" class="cat-tap" data-expand-game aria-expanded="${isOpen}" title="${isOpen ? 'Свернуть' : g.custom ? 'Наценка и лимиты' : 'Товары и цены'}">
+          <img src="${esc(gIcon(g))}" alt="">
+          <span class="cat-info">
+            <b>${esc(g.name)}</b> ${g.hidden ? '<span class="adm-pill bad">Скрыта</span>' : !pk.some(p => !p.hidden) && !g.custom ? '<span class="adm-pill bad">Не видна: нет товаров</span>' : '<span class="adm-pill ok">На витрине</span>'} ${g.manual ? '<span class="adm-pill adm-p" title="Добавлена в админке, выдаётся вручную">ручная</span>' : g.hasOverride || g.metaOverride ? `<span class="adm-pill adm-p" title="${g.metaOverride ? 'Изменена карточка игры. ' : ''}${g.hasOverride ? 'Изменены цены, видимость или тексты товаров.' : ''}">изменена</span>` : ''} ${g.recordWarning ? '<span class="adm-pill adm-p" title="Перед открытием кода клиент видит требование записи экрана">🎥 запись экрана</span>' : ''}
+            <small>${esc(g.cur)} · ${priceRange}${g.updatedBy ? ` · изм. ${esc(g.updatedBy)}` : ''}</small>
+          </span>
+        </button>
+        <div class="cat-actions">
+          <button type="button" class="adm-btn adm-btn-sm" data-rec-game title="Предупреждение о записи экрана и невозврате перед открытием кода">🎥 ${g.recordWarning ? 'Запись: вкл' : 'Запись: выкл'}</button>
+          <button type="button" class="adm-btn adm-btn-sm" data-toggle-game>${g.hidden ? 'Показать' : 'Скрыть'}</button>
+          <button type="button" class="adm-btn adm-btn-sm cat-open" data-expand-game aria-expanded="${isOpen}">${isOpen ? 'Свернуть ▲' : g.custom ? 'Наценка и лимиты ▼' : 'Товары и цены ▼'}</button>
+          <button type="button" class="adm-btn adm-btn-sm" data-edit-game title="Название, подпись, категория, поле получателя, иконка и описание игры">Изменить</button>
+          ${g.manual ? '<button type="button" class="adm-btn adm-btn-sm adm-btn-danger" data-del-game>Удалить</button>'
+          : g.hasOverride ? '<button type="button" class="adm-btn adm-btn-sm adm-btn-danger" data-reset-game title="Вернуть базовые цены, видимость, названия и описания товаров (ручные товары и карточка игры останутся)">Сброс</button>' : ''}
+        </div>
+      </div>
+      ${isOpen ? catBody(g) : ''}
+    </div>`;
+  }
+  function catBody(g) {
+    const bar = `<div class="pkg-save-bar">
+        ${g.custom ? '' : `<button type="button" class="adm-btn adm-btn-sm" data-add-pkg>+ Добавить товар</button><small class="mut">${g.manual ? 'Все товары этой игры выдаются вручную.' : 'Добавленные вами товары выдаются вручную.'}</small>`}
+        <span class="adm-sp"></span>
+        <span class="pkg-dirty" aria-live="polite"></span>
+        <button type="button" class="adm-btn adm-btn-sm" data-cancel-game hidden>Отменить</button>
+        <button type="button" class="adm-btn adm-btn-accent adm-btn-sm" data-save-game disabled>Сохранить</button>
+      </div>`;
+    if (g.custom) return `<div class="cat-body">
+      <div class="custom-grid">
+        <label><span>Наценка сервиса, %</span><input type="number" step="0.5" min="0" max="50" data-cf="fee" value="${g.custom.fee}"></label>
+        <label><span>Россия: мин. сумма, ₽</span><input type="number" min="10" max="500000" data-cf="min" value="${g.custom.min}"></label>
+        <label><span>Россия: макс. сумма, ₽</span><input type="number" min="100" max="1000000" data-cf="max" value="${g.custom.max}"></label>
+      </div>
+      <p class="cat-hint">Наценка добавляется к сумме пополнения во всех регионах. Комиссия платёжной системы считается отдельно при оплате (вкладка «Поставщики» → «Цены и комиссия»).</p>
+      ${bar}</div>`;
+    return `<div class="cat-body">
+      <div class="pkg-table">
+        <div class="pkg-head" aria-hidden="true"><span>Товар</span><span>Цена, ₽</span><span title="Как во вкладке «Поставщики»: цена с комиссией за оплату минус доля платёжной системы и закупка у поставщика">Прибыль</span><span>На сайте</span><span></span></div>
+        ${(g.packages || []).map(pkgRow).join('')}
+      </div>
+      <p class="cat-hint">Пустая цена — не закреплена: серым видна цена сейчас (из каталога или по наценке). Пустое название — как в каталоге. Описание покупатель видит в «Ваш заказ», когда выбирает товар.</p>
+      ${bar}</div>`;
+  }
   // p — товар из каталога админки; null — новый ручной товар. У товара из каталога пустое название — как в каталоге.
   function pkgRow(p) {
     const manual = !p || p.manual;
     const renamed = p && !manual && p.title !== p.baseTitle;
-    const info = !p ? 'Новый товар — выдаёте вы'
-      : manual ? 'Ручной товар — выдаёте вы'
-      : `${p.pinned ? 'Цена закреплена' : p.autoPrice ? 'Цена по наценке' : 'Базовая цена'} · база ${rub(p.basePrice ?? p.price)}${renamed ? ` · в каталоге: «${esc(p.baseTitle)}»` : ''}`;
-    return `<div class="pkg-row${manual ? ' manual' : ''}${p ? '' : ' is-new'}${p?.hidden ? ' is-hidden' : ''}"${!p ? '' : manual ? ` data-mid="${esc(p.id)}"` : ` data-pid="${esc(p.id)}"`}>
+    const vis = !p?.hidden;
+    const priceTip = manual ? 'Цена, ₽' : `${p.pinned ? 'Цена закреплена вручную' : p.autoPrice ? 'Цена по наценке' : 'Цена из каталога'}. В каталоге — ${rub(p.basePrice ?? p.price)}. Пустое поле — цена не закреплена.`;
+    return `<div class="pkg-row${manual ? ' manual' : ''}${p ? '' : ' is-new'}${p?.hidden ? ' is-hidden' : ''}"${!p ? '' : manual ? ` data-mid="${esc(p.id)}"` : ` data-pid="${esc(p.id)}"`} data-h0="${p?.hidden ? 1 : 0}">
       <div class="pkg-line">
-        <input class="pkg-title" maxlength="80" value="${p ? esc(p.title) : ''}" placeholder="${manual ? 'Название, например «500 кристаллов»' : esc(p.baseTitle)}" aria-label="Название товара">
-        <input class="pkg-price" type="number" min="1" max="1000000" value="${!p ? '' : manual || p.pinned ? p.price : ''}" placeholder="${manual ? '₽' : p.price}" aria-label="Цена, ₽"${manual ? '' : ' title="Пустое поле — цена не закреплена: по наценке (если включено) или базовая"'}>
-        <button type="button" class="adm-btn adm-btn-sm" data-toggle-pkg>${p?.hidden ? 'Скрыт' : 'Виден'}</button>
-        ${manual ? '<button type="button" class="adm-btn adm-btn-sm adm-btn-ghost pkg-x" data-del-pkg title="Удалить товар">Удалить</button>' : ''}
+        <div class="pkg-name">
+          <input class="pkg-title" maxlength="80" value="${p ? esc(p.title) : ''}" placeholder="${manual ? 'Название, например «500 кристаллов»' : esc(p.baseTitle)}" aria-label="Название товара"${renamed ? ` title="В каталоге: «${esc(p.baseTitle)}»"` : ''}>
+          ${manual ? `<span class="pkg-tag" title="Выдаёте вы: после оплаты заказ ждёт выдачи во вкладке «Заказы»">${p ? 'ручной' : 'новый'}</span>` : renamed ? `<span class="pkg-tag" title="В каталоге: «${esc(p.baseTitle)}»">своё название</span>` : ''}
+        </div>
+        <input class="pkg-price" type="number" inputmode="numeric" min="1" max="1000000" value="${!p ? '' : manual || p.pinned ? p.price : ''}" placeholder="${manual ? '₽' : p.price}" aria-label="Цена, ₽" title="${esc(priceTip)}">
+        <span class="pkg-profit"></span>
+        <span class="pkg-vis"><button type="button" class="tgl${vis ? ' on' : ''}" data-toggle-pkg aria-pressed="${vis}" aria-label="Показывать на сайте" title="${vis ? 'Виден на сайте' : 'Скрыт с сайта'}"></button></span>
+        <span class="pkg-tools">
+          <button type="button" class="pkg-ic${p?.desc ? ' has' : ''}" data-desc-pkg aria-expanded="false" title="${p?.desc ? 'Описание для покупателя' : 'Добавить описание для покупателя'}">${ICON_DESC}<span>Описание</span></button>
+          ${manual ? `<button type="button" class="pkg-ic pkg-x" data-del-pkg title="Удалить товар" aria-label="Удалить товар">${ICON_DEL}</button>` : ''}
+        </span>
       </div>
-      <textarea class="pkg-desc" rows="1" maxlength="400" placeholder="Описание для покупателя (необязательно)" title="Что входит, как активировать, для какого региона. Покупатель видит описание в блоке «Ваш заказ», когда выбирает этот товар." aria-label="Описание товара">${p?.desc ? esc(p.desc) : ''}</textarea>
-      <small class="pkg-meta">${info}</small>
+      <div class="pkg-desc-box" hidden>
+        <textarea class="pkg-desc" rows="2" maxlength="400" placeholder="Что входит, как активировать, для какого региона. Покупатель видит описание в «Ваш заказ», когда выбирает этот товар." aria-label="Описание товара">${p?.desc ? esc(p.desc) : ''}</textarea>
+      </div>
     </div>`;
+  }
+  // Есть ли в строке несохранённые правки: поля сравниваются с исходными значениями, видимость — с data-h0.
+  const rowDirty = r => {
+    const f = [...r.querySelectorAll('.pkg-title, .pkg-price, .pkg-desc')];
+    if (r.classList.contains('is-new')) return f.some(i => i.value.trim() !== '');
+    return r.classList.contains('is-del') || f.some(i => i.value !== i.defaultValue) || r.classList.contains('is-hidden') !== (r.dataset.h0 === '1');
+  };
+  function syncDirty(card) {
+    if (!card.querySelector('.cat-body')) { card.classList.remove('is-dirty'); return; }
+    let n = 0;
+    card.querySelectorAll('.pkg-row').forEach(r => { const d = rowDirty(r); r.classList.toggle('is-dirty', d); if (d) n++; });
+    if ([...card.querySelectorAll('[data-cf]')].some(i => i.value !== i.defaultValue)) n++;
+    card.classList.toggle('is-dirty', n > 0);
+    const bar = card.querySelector('.pkg-save-bar');
+    bar.querySelector('.pkg-dirty').textContent = n ? (card.querySelector('[data-cf]') ? 'Есть изменения' : `Изменено: ${n}`) : '';
+    bar.querySelector('[data-cancel-game]').hidden = !n;
+    bar.querySelector('[data-save-game]').disabled = !n;
+  }
+  function initCard(card) {
+    card.querySelectorAll('.pkg-row').forEach(paintProfit);
+    syncDirty(card);
+  }
+  const dirtyGames = () => $$('#table .cat-card.is-dirty').map(c => gamesMap[c.dataset.gid]?.name || c.dataset.gid);
+  // Перед уходом с вкладки или перерисовкой: не потерять несохранённые цены и тексты.
+  function leaveCatalogOk() {
+    if (tab !== 'catalog') return true;
+    const names = dirtyGames();
+    return !names.length || confirm(`Не сохранены изменения: ${names.map(n => `«${n}»`).join(', ')}.\n\nПродолжить без сохранения?`);
+  }
+  window.addEventListener('beforeunload', e => { if (tab === 'catalog' && dirtyGames().length) { e.preventDefault(); e.returnValue = ''; } });
+  // Поиск по играм — скрывает лишние карточки, не перерисовывая список (правки остаются).
+  function filterCatalog() {
+    const ql = $('#search').value.trim().toLowerCase();
+    let shown = 0;
+    $$('#table .cat-card').forEach(c => { const ok = !ql || c.dataset.name.includes(ql); c.hidden = !ok; if (ok) shown++; });
+    const none = $('#catNone'); if (none) none.hidden = shown > 0;
+  }
+  // Карточку одной игры — заново из свежих данных (после сохранения, скрытия, сброса).
+  async function refreshCard(gid) {
+    await loadCatalog();
+    const old = $(`#table .cat-card[data-gid="${CSS.escape(gid)}"]`);
+    const g = fullCatalog.games.find(x => x.id === gid);
+    if (!old) return;
+    if (!g) { old.remove(); expandedGames.delete(gid); return filterCatalog(); }
+    old.insertAdjacentHTML('afterend', catCard(g));
+    const fresh = old.nextElementSibling;
+    old.remove();
+    initCard(fresh);
+    filterCatalog();
+  }
+  // Раскрыть или свернуть одну игру; свернуть с правками — только после вопроса.
+  function toggleCard(card) {
+    const gid = card.dataset.gid, g = fullCatalog.games.find(x => x.id === gid);
+    if (!g) return;
+    if (expandedGames.has(gid)) {
+      if (card.classList.contains('is-dirty') && !confirm(`Свернуть «${g.name}» без сохранения изменений?`)) return;
+      expandedGames.delete(gid);
+    } else expandedGames.add(gid);
+    card.insertAdjacentHTML('afterend', catCard(g));
+    const fresh = card.nextElementSibling;
+    card.remove();
+    initCard(fresh);
+    if (expandedGames.has(gid)) fresh.querySelector('.pkg-title, [data-cf]')?.focus({ preventScroll: true });
+  }
+  // Прибыль товара — как во вкладке «Поставщики»: цена + комиссия за способ оплаты по умолчанию, минус доля платёжки
+  // и закупка у поставщика, у которого купим. Цены поставщиков берутся из того же кеша, что и там (обновляется сам).
+  let lotCosts = null, lotPay = null, lotCostsAt = 0, lotCostsP = null;
+  function loadLotCosts() {
+    if (lotCosts && Date.now() - lotCostsAt < 5 * 60e3) return;
+    lotCostsP = lotCostsP || API.admin.suppliers(false).then(d => {
+      lotCosts = new Map(d.rows.filter(r => !r.custom && r.costRub > 0).map(r => [`${r.gameId}/${r.packageId}`, { cost: r.costRub, sup: r.supplierName }]));
+      lotPay = { cust: Number(d.pay?.cust) || 0, shop: Number(d.pay?.shop) || 0, label: PAY_L[d.pay?.byDefault] || '' };
+      lotCostsAt = Date.now();
+    }).catch(() => { lotCosts = new Map(); lotPay = { cust: 0, shop: 0, label: '' }; })
+      .finally(() => { lotCostsP = null; $$('#table .pkg-row').forEach(paintProfit); });
+  }
+  function paintProfit(row) {
+    const el = row.querySelector('.pkg-profit');
+    if (!el) return;
+    const gid = row.closest('.cat-card')?.dataset.gid, inp = row.querySelector('.pkg-price');
+    const c = row.dataset.pid ? lotCosts?.get(`${gid}/${row.dataset.pid}`) : null;
+    const price = Math.round(Number(inp.value.trim() || inp.placeholder)) || 0;
+    el.className = 'pkg-profit';
+    el.removeAttribute('title');
+    if (!lotCosts && row.dataset.pid) { el.innerHTML = '<small class="mut">…</small>'; return; }
+    if (!c || !(price > 0)) {
+      el.innerHTML = '<span class="mut">—</span>';
+      el.title = row.dataset.pid ? 'Нет цены у поставщика — прибыль не посчитать' : 'Выдаёте вручную — себестоимость неизвестна';
+      return;
+    }
+    const fee = lotPay.cust > 0 ? Math.ceil(price * lotPay.cust / 100) : 0;
+    const pr = Math.round((price + fee) * (1 - lotPay.shop / 100) - c.cost);
+    el.classList.add(pr < 0 ? 'neg' : 'pos');
+    const m = Math.round(pr / price * 1000) / 10;
+    el.innerHTML = `${pr > 0 ? '+' : ''}${money(pr)}<small>${m < 0 ? '−' : ''}${pct(Math.abs(m))}</small>`;
+    el.title = `Закупка у ${c.sup}: ${rub(Math.round(c.cost))}. Покупатель платит ${rub(price)}${fee ? ` + ${rub(fee)} комиссии${lotPay.label ? ` (${lotPay.label})` : ''}` : ''}, платёжная система удерживает ${pct(lotPay.shop)}.`;
+  }
+  function bindCatalog(list) {
+    list.addEventListener('input', e => {
+      const card = e.target.closest('.cat-card');
+      if (!card) return;
+      const row = e.target.closest('.pkg-row');
+      if (row && e.target.classList.contains('pkg-price')) paintProfit(row);
+      syncDirty(card);
+    });
+    list.addEventListener('click', async e => {
+      const b = e.target.closest('button');
+      const card = b?.closest('.cat-card');
+      if (!b || !card) return;
+      const gid = card.dataset.gid, g = gamesMap[gid], d = b.dataset;
+      const row = b.closest('.pkg-row');
+      if (d.expandGame !== undefined) return toggleCard(card);
+      // Строка товара: видимость, описание, удаление — до «Сохранить» только в форме.
+      if (d.togglePkg !== undefined) {
+        const hide = !row.classList.contains('is-hidden');
+        row.classList.toggle('is-hidden', hide);
+        b.classList.toggle('on', !hide); b.setAttribute('aria-pressed', !hide); b.title = hide ? 'Скрыт с сайта' : 'Виден на сайте';
+        return syncDirty(card);
+      }
+      if (d.descPkg !== undefined) {
+        const box = row.querySelector('.pkg-desc-box'), open = box.hidden;
+        box.hidden = !open; b.setAttribute('aria-expanded', open); b.classList.toggle('on', open);
+        if (open) box.querySelector('textarea').focus();
+        return;
+      }
+      if (d.delPkg !== undefined) {
+        if (row.classList.contains('is-new')) { row.remove(); return syncDirty(card); }
+        const del = !row.classList.contains('is-del');
+        row.classList.toggle('is-del', del);
+        b.innerHTML = del ? ICON_UNDO : ICON_DEL;
+        b.title = del ? 'Не удалять' : 'Удалить товар';
+        b.setAttribute('aria-label', b.title);
+        row.querySelectorAll('input, textarea, [data-toggle-pkg]').forEach(i => (i.disabled = del));
+        return syncDirty(card);
+      }
+      if (d.addPkg !== undefined) {
+        card.querySelector('.pkg-table').insertAdjacentHTML('beforeend', pkgRow(null));
+        const r = card.querySelector('.pkg-table').lastElementChild;
+        paintProfit(r);
+        r.querySelector('.pkg-title').focus();
+        return;
+      }
+      if (d.cancelGame !== undefined) {
+        // Вернуть форму как было: перерисовать игру из уже загруженных данных.
+        const fresh = fullCatalog.games.find(x => x.id === gid);
+        card.insertAdjacentHTML('afterend', catCard(fresh)); const n = card.nextElementSibling; card.remove(); initCard(n);
+        return;
+      }
+      if (d.editGame !== undefined) return openGameModal(g);
+      b.disabled = true;
+      try {
+        if (d.toggleGame !== undefined) {
+          await API.admin.updateGame(gid, { hidden: !g.hidden });
+          toast(`${g.name}: ${!g.hidden ? 'скрыта с сайта' : 'возвращена на сайт'}`);
+          stats();
+        } else if (d.recGame !== undefined) {
+          await API.admin.updateGame(gid, { recordWarning: !g.recordWarning });
+          toast(`${g.name}: предупреждение о записи экрана ${!g.recordWarning ? 'включено' : 'выключено'}`);
+        } else if (d.resetGame !== undefined) {
+          if (!confirm(`Сбросить «${g.name}»: цены, видимость, названия и описания товаров станут как в каталоге?\n\nРучные товары и карточка игры (название, иконка, описание) останутся.${card.classList.contains('is-dirty') ? '\n\nНесохранённые изменения в форме тоже пропадут.' : ''}`)) return;
+          await API.admin.updateGame(gid, { reset: true });
+          toast('Сброшено: цены и товары как в каталоге'); stats();
+        } else if (d.delGame !== undefined) {
+          if (!confirm(`Удалить «${g.name}» с сайта вместе с её товарами?\n\nСтарые заказы и отзывы останутся. Вернуть игру нельзя — только создать заново.`)) return;
+          await API.admin.deleteGame(gid);
+          toast(`${g.name}: удалена`); stats();
+        } else if (d.saveGame !== undefined) {
+          const body = catSaveBody(card, g);
+          if (!body) return;
+          await API.admin.updateGame(gid, body);
+          toast(`Сохранено: ${g.name}`); stats();
+        } else return;
+        // Скрыть игру или переключить запись экрана можно и с несохранёнными правками в ней — тогда форму не трогаем.
+        if (card.classList.contains('is-dirty') && (d.toggleGame !== undefined || d.recGame !== undefined)) {
+          await loadCatalog();
+          const fresh = fullCatalog.games.find(x => x.id === gid);
+          card.classList.toggle('is-hidden', !!fresh.hidden);
+          card.querySelector('[data-toggle-game]').textContent = fresh.hidden ? 'Показать' : 'Скрыть';
+          card.querySelector('[data-rec-game]').textContent = `🎥 ${fresh.recordWarning ? 'Запись: вкл' : 'Запись: выкл'}`;
+        } else await refreshCard(gid);
+      } catch (ex) { toast(ex.message); }
+      finally { if (b.isConnected) b.disabled = d.saveGame !== undefined ? !card.classList.contains('is-dirty') : false; }
+    });
+  }
+  // Что отправить на сервер при «Сохранить»; null — не отправлять (ошибка в форме или отказ в подтверждении).
+  function catSaveBody(card, g) {
+    if (g.custom) {
+      const v = k => Number(card.querySelector(`[data-cf="${k}"]`).value);
+      return { custom: { fee: v('fee'), min: v('min'), max: v('max') } };
+    }
+    const body = { packages: {}, added: [] };
+    for (const r of card.querySelectorAll('.pkg-row')) {
+      const v = r.querySelector('.pkg-price').value.trim();
+      const hidden = r.classList.contains('is-hidden');
+      const title = r.querySelector('.pkg-title').value.trim();
+      const desc = r.querySelector('.pkg-desc').value.trim();
+      if (r.dataset.pid) { body.packages[r.dataset.pid] = { price: v === '' ? null : Number(v), hidden, title, desc }; continue; }
+      if (r.classList.contains('is-new')) {
+        if (!title && !v && !desc) continue;
+        if (!title || !(Number(v) > 0)) { toast('У нового товара укажите название и цену'); r.querySelector(title ? '.pkg-price' : '.pkg-title').focus(); return null; }
+        body.added.push({ title, price: Number(v), hidden, desc });
+      } else {
+        body.packages[r.dataset.mid] = r.classList.contains('is-del') ? { delete: true } : { title, price: Number(v), hidden, desc };
+      }
+    }
+    const dels = Object.values(body.packages).filter(x => x.delete).length;
+    if (dels && !confirm(`Удалить ${dels} ${plural(dels, 'товар', 'товара', 'товаров')} с сайта? Старые заказы останутся.`)) return null;
+    return body;
   }
 
   let editGame = null, gameIcon;   // gameIcon: undefined — не менялась, null — убрать, строка — новая картинка (data:URL)
@@ -1272,7 +1658,8 @@
       await API.admin.saveGame(g.id, { resetMeta: true });
       $('#gameModal').hidden = true;
       toast(`${g.orig?.name || g.name}: карточка как в каталоге`);
-      stats(); await renderTab();
+      stats();
+      if (tab === 'catalog') await refreshCard(g.id); else await renderTab();
     } catch (ex) { $('#gmErr').textContent = ex.message; $('#gmErr').hidden = false; }
   };
   // Иконка: обрезаем по центру в квадрат 256×256 прямо в браузере и отправляем WebP (или JPEG).
@@ -1329,7 +1716,8 @@
         if (tab !== 'catalog') switchTab('catalog');
       }
       $('#gameModal').hidden = true;
-      stats(); await renderTab();
+      stats();
+      if (editGame && tab === 'catalog') await refreshCard(editGame.id); else await renderTab();
       // Новая игра — в конце списка: прокручиваем к ней.
       if (newId) document.querySelector(`.cat-card[data-gid="${CSS.escape(newId)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     } catch (ex) { err.textContent = ex.message; err.hidden = false; }
@@ -1439,14 +1827,25 @@
   document.addEventListener('keydown', e => { if (e.key === 'Escape') $$('.modal').forEach(m => (m.hidden = true)); });
 
   // События навигации и фильтров
-  $$('.adm-tabs button').forEach(b => (b.onclick = () => { switchTab(b.dataset.tab); renderTab(); }));
+  $$('.adm-tabs button').forEach(b => (b.onclick = () => {
+    if (b.dataset.tab === tab) return renderTab();
+    if (!leaveCatalogOk()) return;
+    // Уходим с вкладки — правки сбрасываем, чтобы перерисовка не спрашивала второй раз.
+    $$('#table .cat-card.is-dirty').forEach(c => c.classList.remove('is-dirty'));
+    switchTab(b.dataset.tab); renderTab();
+  }));
   let searchT;
-  $('#search').addEventListener('input', () => { clearTimeout(searchT); searchT = setTimeout(renderTab, 220); });
+  $('#search').addEventListener('input', () => { clearTimeout(searchT); searchT = setTimeout(tab === 'catalog' ? filterCatalog : renderTab, tab === 'catalog' ? 80 : 220); });
   $('#statusFilter').onchange = renderTab;
   $('#userFilter').onchange = renderTab;
   $('#reviewFilter').onchange = renderTab;
   $('#supFilter').onchange = renderTab;
-  $('#admRefresh').onclick = () => { stats(); renderTab(); toast('Обновлено'); };
+  $('#admRefresh').onclick = () => {
+    if (tab === 'stats') return renderTab().then(() => toast('Обновлено'));
+    if (tab === 'catalog' && !leaveCatalogOk()) return;
+    $$('#table .cat-card.is-dirty').forEach(c => c.classList.remove('is-dirty'));
+    stats(); renderTab(); toast('Обновлено');
+  };
 
   await Promise.all([stats(), renderTab()]);
   setInterval(() => {

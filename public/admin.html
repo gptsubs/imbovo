@@ -28,11 +28,22 @@
 </header>
 
 <main class="adm-main" id="app" hidden>
+  <div class="st-bar">
+    <div class="st-periods" id="stPeriods" role="group" aria-label="Период статистики"></div>
+    <form class="st-custom" id="stCustom" hidden novalidate>
+      <input type="date" id="stFrom" class="adm-input" autocomplete="off" aria-label="Период с">
+      <span aria-hidden="true">—</span>
+      <input type="date" id="stTo" class="adm-input" autocomplete="off" aria-label="Период по">
+      <button type="submit" class="adm-btn adm-btn-sm adm-btn-accent">Показать</button>
+    </form>
+    <small class="st-range" id="stRange"></small>
+  </div>
   <section class="adm-stats" id="stats"></section>
 
   <div class="adm-bar">
     <div class="adm-tabs" role="tablist">
       <button type="button" class="on" data-tab="orders">Заказы <span class="tab-cnt" id="queueCnt" hidden>0</span></button>
+      <button type="button" data-tab="stats">Статистика</button>
       <button type="button" data-tab="catalog">Товары и цены</button>
       <button type="button" data-tab="suppliers">Поставщики</button>
       <button type="button" data-tab="requests">Запросы игр <span class="tab-cnt" id="reqCnt" hidden>0</span></button>

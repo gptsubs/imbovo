@@ -2333,6 +2333,131 @@ function reviewFilter(url) {
   return { where: '1', args: [] };
 }
 
+// ───────── Статистика для админки ─────────
+// Период — по часовому поясу админа: tzo — минуты к востоку от UTC (в браузере −getTimezoneOffset()).
+// Внутри считаем в «местных» миллисекундах (время + смещение, разобранное как UTC); в базе created_at — UTC 'YYYY-MM-DD HH:MM:SS'.
+const DAY_MS = 864e5;
+const sqlTs = ms => new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
+const STAT_PAID = `o.status IN ('paid', 'processing', 'done')`;
+const STAT_PERIODS = ['today', 'yesterday', '7d', '30d', 'month', 'prevmonth', 'all', 'custom'];
+function statsPeriod(q) {
+  const tzo = Math.max(-840, Math.min(840, Math.round(Number(q.get('tzo')) || 0)));
+  const off = tzo * 60e3, loc = Date.now() + off;
+  const today = Math.floor(loc / DAY_MS) * DAY_MS;
+  const t = new Date(today), mon = k => Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + k, 1);
+  const day = s => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ''));
+    const v = m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : NaN;
+    return m && new Date(v).getUTCDate() === +m[3] && +m[1] >= 2020 ? v : null;
+  };
+  const kind = STAT_PERIODS.includes(q.get('period')) ? q.get('period') : '7d';
+  let from, to;
+  if (kind === 'today') [from, to] = [today, today + DAY_MS];
+  else if (kind === 'yesterday') [from, to] = [today - DAY_MS, today];
+  else if (kind === '7d') [from, to] = [today - 6 * DAY_MS, today + DAY_MS];
+  else if (kind === '30d') [from, to] = [today - 29 * DAY_MS, today + DAY_MS];
+  else if (kind === 'month') [from, to] = [mon(0), mon(1)];
+  else if (kind === 'prevmonth') [from, to] = [mon(-1), mon(0)];
+  else if (kind === 'custom') {
+    from = day(q.get('from')); to = day(q.get('to'));
+    if (from == null || to == null) throw httpError(400, 'Укажите даты периода.');
+    if (to < from) [from, to] = [to, from];
+    to += DAY_MS;
+    if (to - from > 3 * 366 * DAY_MS) throw httpError(400, 'Период — не больше трёх лет.');
+  } else {
+    // Всё время: с первого заказа или регистрации.
+    const first = db.prepare('SELECT MIN(t) t FROM (SELECT MIN(created_at) t FROM orders UNION ALL SELECT MIN(created_at) FROM users)').get().t;
+    const ms = first ? Date.parse(first.replace(' ', 'T') + 'Z') : NaN;
+    from = Number.isNaN(ms) ? today : Math.min(today, Math.floor((ms + off) / DAY_MS) * DAY_MS);
+    to = today + DAY_MS;
+  }
+  // Сравнение — с таким же прошлым периодом на тот же момент: сегодня — со вчера к этому часу, месяц — с прошлым к этому дню.
+  const end = Math.min(to, Math.max(from, loc));
+  let cmpFrom = null, cmpTo = null;
+  if (kind === 'month' || kind === 'prevmonth') {
+    // Месяц целиком — со всем прошлым месяцем (в них может быть разное число дней), текущий — с тем же числом дней прошлого.
+    cmpFrom = kind === 'month' ? mon(-1) : mon(-2);
+    cmpTo = end >= to ? from : Math.min(cmpFrom + (end - from), from);
+  } else if (kind !== 'all') {
+    cmpFrom = from - (to - from);
+    cmpTo = end - (to - from);
+  }
+  const span = to - from;
+  const unit = span <= DAY_MS ? 'hour' : span <= 92 * DAY_MS ? 'day' : 'month';
+  const keyOf = ms => { const s = new Date(ms).toISOString(); return unit === 'hour' ? s.slice(0, 13).replace('T', ' ') : s.slice(0, unit === 'day' ? 10 : 7); };
+  const keys = [];
+  if (unit === 'month') {
+    const f = new Date(from);
+    for (let i = 0, ms; (ms = Date.UTC(f.getUTCFullYear(), f.getUTCMonth() + i, 1)) < to; i++) keys.push(keyOf(ms));
+  } else for (let ms = from; ms < to; ms += unit === 'hour' ? 3600e3 : DAY_MS) keys.push(keyOf(ms));
+  const utc = ms => sqlTs(ms - off);
+  const local = ms => new Date(ms).toISOString().slice(0, 16);
+  return {
+    A: utc(from), B: utc(to), cA: cmpFrom == null ? null : utc(cmpFrom), cB: cmpTo == null ? null : utc(cmpTo),
+    unit, keys, fmt: { hour: '%Y-%m-%d %H', day: '%Y-%m-%d', month: '%Y-%m' }[unit], mod: `${tzo < 0 ? '-' : '+'}${Math.abs(tzo)} minutes`,
+    // Для подписи на странице — местное время: начало, конец (не включая), сейчас, сравнение.
+    info: { kind, unit, from: local(from), to: local(to), now: local(loc), nowKey: keyOf(loc),
+      cmpFrom: cmpFrom == null ? null : local(cmpFrom), cmpTo: cmpTo == null ? null : local(cmpTo) },
+  };
+}
+// Прибыль по заказу — как при автозакупе: оплата минус доля платёжки (с баланса и у заказов, созданных админом, её нет),
+// себестоимость у поставщика (доллары старых заказов — по текущему курсу) и начисление пригласившему.
+// Считается только у заказов, закупленных у поставщика: у выданных вручную себестоимость неизвестна.
+function statsSql() {
+  const n = v => Number(v) || 0;
+  const fee = `CASE WHEN o.payment_id LIKE 'manual-%' OR o.pay_method = 'BALANCE' THEN 0 ${PAY_ORDER.map(m => `WHEN o.pay_method = '${m}' THEN ${n(shopFeePct(m))}`).join(' ')} ELSE ${n(shopFeeFor(null))} END`;
+  const cost = `COALESCE(o.sup_cost_rub, o.sup_cost_usd * ${n(usdRate())})`;
+  const known = `(o.sup_status = 'completed' AND COALESCE(o.sup_cost_rub, o.sup_cost_usd) IS NOT NULL)`;
+  const from = `FROM orders o LEFT JOIN ref_rewards rr ON rr.order_id = o.id AND rr.state IN ('hold', 'available')
+    WHERE ${STAT_PAID} AND o.created_at >= ? AND o.created_at < ?`;
+  const money = `COUNT(*) n, COALESCE(SUM(o.amount), 0) revenue, COALESCE(SUM(${known}), 0) nCost,
+    COALESCE(SUM(CASE WHEN ${known} THEN o.amount END), 0) revCost,
+    COALESCE(SUM(CASE WHEN ${known} THEN o.amount * (1 - (${fee}) / 100.0) - ${cost} - COALESCE(rr.amount, 0) END), 0) profit`;
+  return { cost, known, from, money };
+}
+function statsKpi(S, A, B) {
+  const m = db.prepare(`SELECT ${S.money}, COALESCE(SUM(o.pay_fee), 0) fees, COUNT(DISTINCT o.user_id) buyers ${S.from}`).get(A, B);
+  const one = (sql, ...a) => db.prepare(sql).get(...a);
+  const tu = one(`SELECT COUNT(*) n, COALESCE(SUM(amount), 0) s FROM topups WHERE status = 'paid' AND paid_at >= ? AND paid_at < ?`, A, B);
+  return {
+    revenue: m.revenue, orders: m.n, avg: m.n ? Math.round(m.revenue / m.n) : 0, fees: m.fees,
+    profit: Math.round(m.profit), nCost: m.nCost, revCost: m.revCost,
+    buyers: m.buyers,
+    newBuyers: one(`SELECT COUNT(*) n FROM (SELECT MIN(o.created_at) f FROM orders o WHERE ${STAT_PAID} GROUP BY o.user_id) WHERE f >= ? AND f < ?`, A, B).n,
+    regs: one('SELECT COUNT(*) n FROM users WHERE created_at >= ? AND created_at < ?', A, B).n,
+    created: one('SELECT COUNT(*) n FROM orders WHERE created_at >= ? AND created_at < ?', A, B).n,
+    topups: tu.s, topupsN: tu.n,
+  };
+}
+// Для вкладки «Статистика»: график по часам, дням или месяцам и разбивки за период.
+function statsDetail(S, P) {
+  const all = (sql, ...a) => db.prepare(sql).all(...a);
+  const r = row => ({ ...row, profit: Math.round(row.profit) });
+  const byKey = new Map(all(`SELECT strftime(?, o.created_at, ?) k, ${S.money} ${S.from} GROUP BY k`, P.fmt, P.mod, P.A, P.B).map(x => [x.k, x]));
+  const disc = db.prepare(`SELECT COALESCE(SUM(CASE WHEN o.promo_code IS NOT NULL THEN o.discount END), 0) promo,
+      COALESCE(SUM(o.promo_code IS NOT NULL AND o.discount > 0), 0) promoN,
+      COALESCE(SUM(o.ref_disc), 0) friend, COALESCE(SUM(o.ref_disc > 0), 0) friendN,
+      COALESCE(SUM(rr.amount), 0) rewards, COALESCE(SUM(rr.amount > 0), 0) rewardsN ${S.from}`).get(P.A, P.B);
+  return {
+    series: P.keys.map(k => { const x = byKey.get(k); return { k, revenue: x?.revenue || 0, orders: x?.n || 0, profit: Math.round(x?.profit || 0), nCost: x?.nCost || 0 }; }),
+    games: all(`SELECT o.game_id gameId, ${S.money}, COUNT(DISTINCT o.user_id) buyers ${S.from} GROUP BY o.game_id ORDER BY revenue DESC, n DESC`, P.A, P.B).map(r),
+    products: all(`SELECT o.game_id gameId, o.package_id packageId, MAX(o.title) title, ${S.money} ${S.from}
+      GROUP BY o.game_id, o.package_id ORDER BY revenue DESC, n DESC LIMIT 15`, P.A, P.B).map(r),
+    pay: all(`SELECT CASE WHEN o.payment_id LIKE 'manual-%' THEN 'MANUAL' ELSE COALESCE(o.pay_method, '') END method,
+      COUNT(*) n, COALESCE(SUM(o.amount), 0) revenue, COALESCE(SUM(o.pay_fee), 0) fees ${S.from} GROUP BY method ORDER BY revenue DESC, n DESC`, P.A, P.B),
+    // Выдача: закуплен у поставщика, закупается сейчас, автозакуп не прошёл (выдавали вручную), без поставщика.
+    fulfil: all(`SELECT CASE WHEN o.sup_status = 'completed' THEN 'auto' WHEN o.sup_status IN ('creating', 'pending', 'processing') THEN 'wait'
+        WHEN o.sup_status IS NULL OR o.sup_status = '' THEN 'manual' ELSE 'fail' END kind,
+        CASE WHEN o.sup_status = 'completed' THEN COALESCE(o.sup_supplier, '') ELSE '' END supplier,
+        ${S.money}, COALESCE(SUM(CASE WHEN ${S.known} THEN ${S.cost} END), 0) cost ${S.from}
+      GROUP BY kind, supplier ORDER BY revenue DESC, n DESC`, P.A, P.B)
+      .map(x => ({ ...r(x), cost: Math.round(x.cost), supplierName: x.supplier ? supplierName(x.supplier) : null })),
+    // Все оформленные за период заказы — и неоплаченные, и отменённые.
+    statuses: all('SELECT status, COUNT(*) n, COALESCE(SUM(amount), 0) s FROM orders WHERE created_at >= ? AND created_at < ? GROUP BY status', P.A, P.B),
+    discounts: disc,
+  };
+}
+
 // ───────── API ─────────
 const ORDER_STATUSES = ['pending', 'paid', 'processing', 'done', 'canceled', 'refunded'];
 const routes = {
@@ -2597,31 +2722,29 @@ const routes = {
   },
 
   // ───── Админка ─────
-  'GET /api/admin/stats': ({ user }) => {
+  // Статистика за период (period, tzo; для своего периода — from и to, даты включительно) и за такой же прошлый период.
+  // Очередь выдачи, заявки, отзывы, выводы и деньги на балансах — на сейчас. detail=1 — график и разбивки для вкладки «Статистика».
+  'GET /api/admin/stats': ({ user, url }) => {
     requireAdmin(user);
     const one = sql => db.prepare(sql).get();
+    const P = statsPeriod(url.searchParams), S = statsSql();
     return {
+      period: P.info,
+      cur: statsKpi(S, P.A, P.B),
+      prev: P.cA ? statsKpi(S, P.cA, P.cB) : null,
+      ...(url.searchParams.get('detail') === '1' ? { detail: statsDetail(S, P) } : {}),
       users: one('SELECT COUNT(*) n FROM users').n,
-      usersToday: one(`SELECT COUNT(*) n FROM users WHERE created_at >= date('now')`).n,
       bannedUsers: one('SELECT COUNT(*) n FROM users WHERE is_banned = 1').n,
-      orders: one('SELECT COUNT(*) n FROM orders').n,
-      ordersToday: one(`SELECT COUNT(*) n FROM orders WHERE created_at >= date('now')`).n,
       pendingFulfill: one(`SELECT COUNT(*) n FROM orders WHERE status IN ('paid','processing')`).n,
       hiddenGames: one('SELECT COUNT(*) n FROM catalog_overrides WHERE hidden = 1').n,
       activePromos: one('SELECT COUNT(*) n FROM promos WHERE active = 1').n,
       gameRequests: one('SELECT COUNT(*) n FROM game_requests').n,
-      gameRequestsToday: one(`SELECT COUNT(*) n FROM game_requests WHERE created_at >= date('now')`).n,
       unrepliedReviews: one(`SELECT COUNT(*) n FROM reviews WHERE hidden = 0 AND (reply_text IS NULL OR reply_text = '')`).n,
-      revenue: one(`SELECT COALESCE(SUM(amount),0) s FROM orders WHERE status IN ('paid','processing','done')`).s,
-      revenueToday: one(`SELECT COALESCE(SUM(amount),0) s FROM orders WHERE status IN ('paid','processing','done') AND created_at >= date('now')`).s,
       // Деньги покупателей на балансах — ещё не выручка, а долг магазина перед ними.
       balances: one('SELECT COALESCE(SUM(balance),0) s FROM users').s,
       balanceUsers: one('SELECT COUNT(*) n FROM users WHERE balance > 0').n,
-      topupsToday: one(`SELECT COALESCE(SUM(amount),0) s FROM topups WHERE status = 'paid' AND paid_at >= date('now')`).s,
       refWithdrawals: one(`SELECT COUNT(*) n FROM ref_withdrawals WHERE status IN ('pending', 'processing')`).n,
       refBalances: one('SELECT COALESCE(SUM(ref_balance),0) s FROM users WHERE ref_balance > 0').s,
-      byStatus: Object.fromEntries(db.prepare('SELECT status, COUNT(*) n FROM orders GROUP BY status').all().map(r => [r.status, r.n])),
-      topGames: db.prepare(`SELECT game_id gameId, COUNT(*) n, SUM(amount) s FROM orders WHERE status IN ('paid','processing','done') GROUP BY game_id ORDER BY s DESC LIMIT 5`).all(),
     };
   },
 
