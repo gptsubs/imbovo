@@ -1142,6 +1142,8 @@ function supplierSpecs(gameId, packageId) {
 const supplierSpec = (gameId, packageId, sid = null) => supplierSpecs(gameId, packageId).find(s => !sid || s.supplier === sid) || null;
 
 // Настройки товара: автозакуп (по умолчанию включён) и у кого покупать (null — у кого дешевле).
+// Название товара для журнала: «Roblox: 50 Robux (Код Global)», у Steam — «Steam (все регионы)».
+const lotLabel = (game, pid) => pid ? `${game.name}: ${(game.packages || []).find(p => p.id === pid)?.title || pid}` : `${game.name} (все регионы)`;
 function supplierLot(gameId, packageId) {
   const r = db.prepare('SELECT auto, pick FROM supplier_auto WHERE game_id = ? AND package_id = ?').get(gameId, packageId || '');
   return { auto: r ? !!r.auto : true, pick: r?.pick && SUP_IDS.includes(r.pick) ? r.pick : null };
@@ -3153,7 +3155,7 @@ const routes = {
     if (!supplierSpec(game.id, pid)) throw httpError(400, 'Этот товар не привязан к поставщику.');
     db.prepare(`INSERT INTO supplier_auto (game_id, package_id, auto) VALUES (?, ?, ?)
       ON CONFLICT(game_id, package_id) DO UPDATE SET auto = excluded.auto`).run(game.id, pid, body.auto ? 1 : 0);
-    logAdmin(user, 'suppliers.auto', `${game.id}/${pid || '*'}`, body.auto ? 'автозакуп включён' : 'автозакуп выключен');
+    logAdmin(user, 'suppliers.auto', lotLabel(game, pid), body.auto ? 'автозакуп включён' : 'автозакуп выключен');
     return { ok: true };
   },
 
@@ -3169,7 +3171,7 @@ const routes = {
     if (pick && !specs.some(s => s.supplier === pick)) throw httpError(400, 'Этого товара нет у выбранного поставщика.');
     db.prepare(`INSERT INTO supplier_auto (game_id, package_id, auto, pick) VALUES (?, ?, 1, ?)
       ON CONFLICT(game_id, package_id) DO UPDATE SET pick = excluded.pick`).run(game.id, pid, pick);
-    logAdmin(user, 'suppliers.pick', `${game.id}/${pid || '*'}`, pick ? `только ${supplierName(pick)}` : 'у кого дешевле');
+    logAdmin(user, 'suppliers.pick', lotLabel(game, pid), pick ? `только ${supplierName(pick)}` : 'у кого дешевле');
     return { ok: true };
   },
 

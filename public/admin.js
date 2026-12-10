@@ -499,6 +499,10 @@
         if (f === 'off' && !off(r)) return false;
         return !ql || [r.gameName, r.title, ...(r.offers || [{ name: 'вручную' }]).flatMap(x => [x.name, x.ref || '', x.offerName || ''])].join(' ').toLowerCase().includes(ql);
       });
+      // Регионы Steam — один товар у поставщиков: выбор поставщика и автозакуп общие, переключатели только в первой строке.
+      const keyN = new Map(), keySeen = new Set();
+      for (const r of rows) keyN.set(r.gameId + '|' + r.packageId, (keyN.get(r.gameId + '|' + r.packageId) || 0) + 1);
+      for (const r of rows) { const k = r.gameId + '|' + r.packageId; r.shared = keyN.get(k) > 1; r.lead = !keySeen.has(k); keySeen.add(k); }
       const groups = [];
       for (const r of rows) {
         let g = groups[groups.length - 1];
@@ -520,9 +524,10 @@
       const refOf = (r, x) => `${many(r) ? `<b class="sof-n">${esc(x.name)}</b> ` : ''}${x.offerName ? esc(x.offerName) : '<span class="mut">—</span>'}${many(r) ? '' : `<small class="mono sof-ref">${esc(x.ref)}</small>`}`;
       const whoCell = r => !r.offers ? '<span class="adm-pill">Вручную</span>'
         : !many(r) ? `<span class="adm-pill adm-p">${esc(r.offers[0].name)}</span>`
+        : r.shared && !r.lead ? `<small>выбор — в первой строке, он на все регионы</small><small>сейчас: ${esc(r.supplierName)}</small>`
         : `<select class="sup-pick" data-pick-g="${esc(r.gameId)}" data-pick-p="${esc(r.packageId)}" aria-label="У кого покупать: ${esc(r.gameName)}, ${esc(r.title)}">
             <option value=""${r.pick ? '' : ' selected'}>Дешевле</option>${r.offers.map(x => `<option value="${esc(x.sid)}"${r.pick === x.sid ? ' selected' : ''}>Только ${esc(x.name)}</option>`).join('')}</select>
-          <small>сейчас: ${esc(r.supplierName)}</small>`;
+          ${r.shared ? '<small>на все регионы</small>' : ''}<small>сейчас: ${esc(r.supplierName)}</small>`;
       const priceNote = r => r.custom ? `<small>${r.serviceFee ? `наценка ${pct(r.serviceFee)}` : 'без наценки'}</small>`
         : r.pinned ? '<small title="Закреплена во вкладке «Товары и цены»">закреплена</small>'
         : d.pricing.auto && r.autoPrice ? '<small>по наценке</small>'
@@ -542,7 +547,7 @@
               <div class="sup-kv">
                 <div><small>Баланс</small>${balCell(s)}</div>
                 <div><small>Курс для расчёта</small><b>${Number(d.rate).toLocaleString('ru-RU', { maximumFractionDigits: 2 })} ₽</b><span>${esc(rateSrc)}</span></div>
-                <div><small>Товаров у него</small><b>${s.lots}</b><span>вручную: ${cnt.manual}</span></div>
+                <div><small>Товаров у него</small><b>${s.lots}</b><span>${(n => n ? `нет у него: ${n}` : 'есть все')(all.filter(r => r.offers && !r.offers.some(x => x.sid === s.id)).length)}</span></div>
                 <div><small>Цены проверены</small><b>${s.checkedAt ? when(s.checkedAt) : '—'}</b><span>обновляются автоматически</span></div>
               </div>
               ${s.error ? `<p class="sup-note bad">${esc(s.name)}: ${esc(s.error)}</p>` : ''}
@@ -588,7 +593,7 @@
             <td class="num">${r.offers ? per(r, costOf) : '—'}</td>
             <td class="num ${r.profitRub == null ? '' : r.profitRub < 0 ? 'neg' : 'pos'}">${r.profitRub != null ? `${r.profitRub > 0 ? '+' : ''}${rub(r.profitRub)}<small>${r.marginPct}%</small>` : '—'}</td>
             <td>${r.offers ? per(r, stockOf) : '—'}</td>
-            <td>${r.supplier ? `<button type="button" class="tgl${r.auto ? ' on' : ''}" data-auto-g="${esc(r.gameId)}" data-auto-p="${esc(r.packageId)}" aria-pressed="${r.auto}" aria-label="Автозакуп: ${esc(r.gameName)}, ${esc(r.title)}" title="${r.auto ? 'Автозакуп включён' : 'Выключен — выдача вручную'}"></button>` : '—'}</td>
+            <td>${r.supplier && r.shared && !r.lead ? '<small>как в первой строке</small>' : r.supplier ? `<button type="button" class="tgl${r.auto ? ' on' : ''}" data-auto-g="${esc(r.gameId)}" data-auto-p="${esc(r.packageId)}" aria-pressed="${r.auto}" aria-label="Автозакуп: ${esc(r.gameName)}, ${esc(r.title)}" title="${r.auto ? 'Автозакуп включён' : 'Выключен — выдача вручную'}"></button>` : '—'}</td>
           </tr>`).join('')}`).join('')}</tbody></table>` : '<p class="empty">Товаров не найдено.</p>'}</div>`;
       box.querySelectorAll('[data-pick-g]').forEach(sel => (sel.onchange = async () => {
         sel.disabled = true;
