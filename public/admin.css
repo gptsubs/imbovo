@@ -186,6 +186,19 @@ body.adm{min-height:100vh}
 .sup-table tr.sup-g td{background:var(--chip);padding:8px 14px}
 .sup-table tr.sup-g small{display:inline;margin-left:2px}
 .sup-table .sup-ref{min-width:200px}
+.sup-cards{display:grid;gap:12px;min-width:0}
+.sup-table .sof{display:block;line-height:1.4;white-space:nowrap}
+.sup-table .sof+.sof{margin-top:5px}
+.sup-table .sof small{display:inline;margin:0}
+.sup-table .sof.use{font-weight:600}
+.sup-table .sof.alt{color:var(--muted)}
+.sup-table .sof.alt .neg,.sup-table .sof.alt .pos{color:inherit}
+.sup-table .sof-n{font-weight:600;font-size:12px;color:var(--ink-2)}
+.sup-table .sof.alt .sof-n{color:var(--muted)}
+.sup-table .sup-ref .sof{white-space:normal}
+.sup-who small{display:block;margin-top:3px}
+.sup-pick{height:32px;max-width:190px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 8px;font-size:13px}
+.sup-cell .sup-pick{margin-top:3px}
 .sup-table .num small{font-weight:500}
 .sup-table .neg,.adm-table .neg{color:var(--danger)}
 .sup-table .pos,.adm-table td.pos{color:var(--ok)}

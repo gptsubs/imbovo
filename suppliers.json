@@ -1645,5 +1645,1944 @@
     }
    }
   }
+ },
+ "foxreload": {
+  "name": "FoxReload",
+  "cats": [
+   "019f89e8-88e6-7ec2-8606-066b387f9355",
+   "019ad428-e647-7b53-888a-fa5c5a4a55c1",
+   "019e9cf6-92ab-7fb2-8306-ec9b70374642",
+   "019e9cf2-28ab-7e70-9f81-43826be4730e",
+   "019e9cf2-4714-7953-a87b-72ae6f5f8a07",
+   "019e9cf4-a9c8-7b82-83ff-f159aabb51c5",
+   "019e9cf4-4408-7350-802d-07228018f401",
+   "019e9cf2-0f89-7c41-a674-a34394594f39",
+   "019e9cf2-105d-7b52-aa1c-e9b5101b20c0",
+   "019dbfdb-88c5-7e51-8317-e53c77564a93",
+   "019dbf66-cd7f-7653-b6fc-a0c18c8bbbd8",
+   "019ad428-e72e-7c33-9f25-fabfb737460a",
+   "019e111c-bdf5-79b0-90e2-81e06e8b1515",
+   "019dc36d-8be1-7db3-b388-72ffea8a4301",
+   "019d437b-c5e2-7222-94e5-99e966e89de6",
+   "019e9cf1-f033-7e20-b6dd-89d06d1c7d25",
+   "019e9cf7-0f40-73c1-b818-6f529ad11d53",
+   "019e9cf6-f0fe-7930-8f9e-42fb74377e91",
+   "019e9cf6-ed01-7db0-bb03-adb0c8f1a175",
+   "019e9cf1-db2c-7860-9160-d05046d7e4b7",
+   "019e9cf2-4821-7d20-afd0-b31708313cc2",
+   "019e9cf1-b7f2-7be3-831c-9e6f467beb82",
+   "019e9cf1-b88c-74c0-85f9-2c805ca5f1dc",
+   "019e9cf4-3832-7f00-8195-87c0344073cf",
+   "019e9cf6-ed9f-7e61-b708-180b10e021ae",
+   "019e9cf6-d686-73e3-9b5a-11818b52ef0b",
+   "019ad428-eb59-7233-b3c3-d960668c644b",
+   "019ad428-eb1e-7ec1-9ac7-286462134e91",
+   "019db5a4-e81c-7a51-ba2a-1637736f62e8",
+   "019e960e-adba-7e03-844b-7d534ae9ba2b",
+   "019ad428-e886-7d22-8469-820b5af90596",
+   "019e111c-b1b8-7231-8e63-0719678f86fd",
+   "019dbfe8-8ecb-7123-85d6-239e43b22ab2",
+   "019eb659-4bb2-72a1-95d4-ada1f52b18f6",
+   "019e417a-caa3-7a93-943f-1009a14091d6",
+   "da74aa39-9466-4aa4-abf6-9a6c41f84000",
+   "01a11078-d15b-73f0-9bb5-9bc001236bae",
+   "019ad428-ed15-7e32-ba66-4e133f302b7f",
+   "019e4141-33db-7623-bdfc-d0fe8528ec30",
+   "019e960e-a5ce-77a2-8af7-67d12de108b9",
+   "019c167f-db27-7d40-8ef0-99a666d400a8",
+   "019dc36f-1609-7552-b378-16a5a22e56f0",
+   "019eb659-4926-7791-a8f9-ca3103a9c863",
+   "019ad428-ea05-7fb2-93d9-58d553160c34",
+   "019e4741-eb39-7460-9081-8f069a182845",
+   "019ad809-9f26-75f2-88b4-3b9cbdd4c2c5",
+   "019e111c-c6e4-79b3-978b-079ab9bc6ed9",
+   "019f5106-77fd-71b0-8143-172473db7807",
+   "019e9cf4-d1f9-7131-9159-4a3192300476",
+   "019e9cf1-dd69-7e80-9d3f-9a3505b3d6ec",
+   "019e9cf6-76f3-7c41-b69d-1c4602e3b632",
+   "019e9cf4-2a98-7830-abf5-8cd9ce1d1a82",
+   "019e9cf6-d5a0-7ab1-9e57-2caac4fc8682",
+   "019e9cf9-fb60-7d70-b353-abe7111bcd52",
+   "019e9cf1-b2ba-7a43-ae4f-e04ad8450667",
+   "019e9cf2-0a8b-7640-950d-160a0ec2840e",
+   "eab9b030-6774-49b7-af3b-42589dfcd8ce",
+   "019e9cf2-36d7-7741-aa4e-7501127ade25",
+   "019e9cf1-b429-7152-aae4-ddd59cb5e450",
+   "019e9cf2-0521-7850-a6dc-15d285281ac1",
+   "019e9cf6-9836-76f2-a531-0bff9e160241",
+   "019e9cf6-d72b-79b3-86a0-74c622c088e1",
+   "019e9cf1-ee0f-7361-afff-456ae49d5c8a",
+   "019e9cf4-d11d-73a0-bc76-b468b20e5e2b",
+   "019fcbc5-7f4c-78f0-87c7-61b398a66429",
+   "019e9cf6-bf9e-7050-9cb1-b535553003da",
+   "019e9cf2-4e24-7931-bf24-b447965f8b9e",
+   "019cac6d-ea66-7683-bdf4-c88098cdeaa0"
+  ],
+  "games": {
+   "roblox": {
+    "code": true,
+    "packages": {
+     "r50": {
+      "product": "product_01kzstyv6jfqrbev39bhrnszh1",
+      "name": "Roblox 50 Robux (Global)"
+     },
+     "r100": {
+      "product": "product_01ky5a5xz4ek8v8m37h6c1dcqj",
+      "name": "Roblox 100 Robux (Global)"
+     },
+     "r300": {
+      "product": "product_01kz2173fyf89s2e7wcas7m2ch",
+      "name": "Roblox 300 Robux (Global)"
+     },
+     "r500": {
+      "product": "product_01kz20yedye00v7chbk9zj1fab",
+      "name": "Roblox 500 Robux (Global)"
+     },
+     "r800": {
+      "product": "product_01ky4yh551fers707d43ayqd3a",
+      "name": "Roblox 800 Robux (Global)"
+     },
+     "r1000": {
+      "product": "product_01ky4yh4fhe7s927x17tpzjxxf",
+      "name": "Roblox 1000 Robux (Global)"
+     },
+     "r2000": {
+      "product": "product_01ky4yh3rgex88cwfd6bet9m9f",
+      "name": "Roblox 2000 Robux (Global)"
+     },
+     "r2500": {
+      "product": "product_01ky63whecff1ap825ewr3am1m",
+      "name": "Roblox 2500 Robux (Global)"
+     },
+     "r10000": {
+      "product": "product_01ky4yh290fq0bcstcnsp8hdv0",
+      "name": "Roblox 10000 Robux (Global)"
+     },
+     "gc10_us": {
+      "product": "product_01kq032svwf80a0wa5y6nqyz8y",
+      "name": "Roblox Gift Card 10 USD (США)"
+     },
+     "gc15_us": {
+      "product": "product_01kq032sm2f50vmd77zm292drn",
+      "name": "Roblox Gift Card 15 USD (США)"
+     },
+     "gc20_us": {
+      "product": "product_01kq03a54efchsfnwtgrxpd3z1",
+      "name": "Roblox Gift Card 20 USD (США)"
+     },
+     "gc25_us": {
+      "product": "product_01kba2j2shf8194q6qxw8fpz6r",
+      "name": "Roblox Gift Card 25 USD (США)"
+     },
+     "gc50_us": {
+      "product": "product_01kba2j2spek0sg2hz4mvet589",
+      "name": "Roblox Gift Card 50 USD (США)"
+     }
+    }
+   },
+   "pubg": {
+    "note": {
+     "account_id": "account"
+    },
+    "packages": {
+     "u60": {
+      "product": "product_01ktefd2xre99ra13nckf6cnre",
+      "name": "PUBG Mobile: 60 UC"
+     },
+     "u325": {
+      "product": "product_01ktefd4nde2gb1y431h43wqy1",
+      "name": "PUBG Mobile: 325 UC"
+     },
+     "u660": {
+      "product": "product_01ktefd31cfx98kqjgt1rc6afc",
+      "name": "PUBG Mobile: 660 UC"
+     },
+     "u1800": {
+      "product": "product_01ktefd4ybee0tckxev6enr954",
+      "name": "PUBG Mobile: 1800 UC"
+     },
+     "u3850": {
+      "product": "product_01ktefd34vfhsba5wmwcr8hhfb",
+      "name": "PUBG Mobile: 3850 UC"
+     },
+     "u8100": {
+      "product": "product_01ktefd56qe40bwtrxf0nnr1dp",
+      "name": "PUBG Mobile: 8100 UC"
+     },
+     "prime1": {
+      "product": "product_01ktefd3c8esr9fwdk5j8hvb1w",
+      "name": "PUBG Mobile: Prime (1 Month)"
+     },
+     "ep50": {
+      "product": "product_01ktefd3v9fr19v4shghswm415",
+      "name": "PUBG Mobile: Elite Pass LV1-50"
+     },
+     "primeplus1": {
+      "product": "product_01m5h474wbfesayyevags4bmxj",
+      "name": "Prime Plus (1 Month)"
+     },
+     "epplus": {
+      "product": "product_01ktefd42nefhre63fh52vrpc0",
+      "name": "PUBG Mobile: Elite Pass Plus LV1-100"
+     }
+    }
+   },
+   "genshin": {
+    "note": {
+     "account_id": "account",
+     "server_id": "server"
+    },
+    "packages": {
+     "welkin": {
+      "product": "product_01ktef4a92fqhv4t1pdjd9vydh",
+      "name": "Blessing of the Welkin Moon"
+     },
+     "c60": {
+      "product": "product_01m132s9e5eg1bzywznws2k1tf",
+      "name": "60 Genesis Crystals"
+     },
+     "c330": {
+      "product": "product_01m132s9gjftg8abk4tqwyf463",
+      "name": "300 + 30 Genesis Crystals"
+     },
+     "c1090": {
+      "product": "product_01m132s9jvfm8rprwb8vh04an7",
+      "name": "980 + 110 Genesis Crystals"
+     },
+     "c2240": {
+      "product": "product_01m132s9n3ffraye1g0p14wc72",
+      "name": "1980 + 260 Genesis Crystals"
+     },
+     "c3880": {
+      "product": "product_01m132s9qffr1vqk0ynnbz3tza",
+      "name": "3280 + 600 Genesis Crystals"
+     },
+     "c8080": {
+      "product": "product_01m132s9smethrfjphv79gqt4g",
+      "name": "6480 + 1600 Genesis Crystals"
+     }
+    }
+   },
+   "hsr": {
+    "note": {
+     "account_id": "account",
+     "server_id": "server"
+    },
+    "packages": {
+     "pass": {
+      "product": "product_01ktef4htfedgr4eybs7yty79a",
+      "name": "Express Supply Pass"
+     },
+     "o60": {
+      "product": "product_01ktef4hrne719asjpt12p9pmh",
+      "name": "60 Oneiric Shard"
+     },
+     "o330": {
+      "product": "product_01ktef4hs1f69r8k9z1ry93kx4",
+      "name": "300 + 30 Oneiric Shard"
+     },
+     "o1090": {
+      "product": "product_01ktef4hscfm988ekpds4nvqnj",
+      "name": "980 + 110 Oneiric Shard"
+     },
+     "o2240": {
+      "product": "product_01ktef4hsnf9hr8hg6atqx1k2p",
+      "name": "1980 + 260 Oneiric Shard"
+     },
+     "o3880": {
+      "product": "product_01ktef4hszfa8sc0ms6yyt30kf",
+      "name": "3280 + 600 Oneiric Shard"
+     }
+    }
+   },
+   "mlbb": {
+    "note": {
+     "account_id": "account",
+     "server_id": "zone"
+    },
+    "packages": {
+     "d35_ru": {
+      "product": "product_01ktef9aebfa0sxafjh4tp5ayk",
+      "name": "Mobile Legends 35 Diamonds (Россия)"
+     },
+     "d55_ru": {
+      "product": "product_01ktef9aezfysvmexxeyj1w7k3",
+      "name": "Mobile Legends 55 Diamonds (Россия)"
+     },
+     "wpass_ru": {
+      "product": "product_01ktef9akwfzhsagec67hnk6yy",
+      "name": "Weekly Pass"
+     },
+     "d165_ru": {
+      "product": "product_01ktef9afge31tbzbwdj0v8r8q",
+      "name": "Mobile Legends 165 Diamonds (Россия)"
+     },
+     "d275_ru": {
+      "product": "product_01ktef9ag5f4rb7jehfw9s9zaz",
+      "name": "Mobile Legends 275 Diamonds (Россия)"
+     },
+     "d565_ru": {
+      "product": "product_01ktef9ah9f01shkej8ynenshd",
+      "name": "Mobile Legends 565 Diamonds (Россия)"
+     },
+     "d1155_ru": {
+      "product": "product_01ktef9agqf00sk641bhm9bk63",
+      "name": "Mobile Legends 1155 Diamonds (Россия)"
+     },
+     "d1765_ru": {
+      "product": "product_01ktef9ahsexhspm944d7w7306",
+      "name": "Mobile Legends 1765 Diamonds (Россия)"
+     },
+     "d2975_ru": {
+      "product": "product_01ktef9ajaefrvxkrehwnnh62k",
+      "name": "Mobile Legends 2975 Diamonds (Россия)"
+     },
+     "d6000_ru": {
+      "product": "product_01ktef9ajqebra9z325d4qf0w0",
+      "name": "Mobile Legends 6000 Diamonds (Россия)"
+     },
+     "d86_gl": {
+      "product": "product_01ktef96t5e0s84sf9tgccy264",
+      "name": "Mobile Legends 78+8 Diamonds (Global)"
+     },
+     "wpass_gl": {
+      "product": "product_01ktefx5f5frhvyxjhbndhyayt",
+      "name": "Weekly Pass"
+     },
+     "d172_gl": {
+      "product": "product_01ktef96sqf0s87v9wa564k7nk",
+      "name": "Mobile Legends 156+16 Diamonds (Global)"
+     },
+     "d257_gl": {
+      "product": "product_01ktef96safp89zpvzyh42hxs5",
+      "name": "Mobile Legends 234+23 Diamonds (Global)"
+     },
+     "twilight_gl": {
+      "product": "product_01m1wq2ejafz8r18w0fh4wbss7",
+      "name": "Twilight Pass"
+     },
+     "d706_gl": {
+      "product": "product_01ktef96ryebr9vbdwveh8wtq7",
+      "name": "Mobile Legends 625+81 Diamonds (Global)"
+     },
+     "d2195_gl": {
+      "product": "product_01ktef96rgfcht5jt38n58vdmz",
+      "name": "Mobile Legends 1860+335 Diamonds (Global)"
+     }
+    }
+   },
+   "free-fire": {
+    "note": {
+     "account_id": "account"
+    },
+    "packages": {
+     "d110_cis": {
+      "product": "product_01ktef43wbe9stzg7gw3ttd6sw",
+      "name": "Free Fire 110 Diamonds (СНГ)"
+     },
+     "week_cis": {
+      "product": "product_01ktef441ze088bn97svd2wj1n",
+      "name": "Weekly Membership"
+     },
+     "d341_cis": {
+      "product": "product_01ktef43wke79ach2gyvs9bxcz",
+      "name": "Free Fire 341 Diamonds (СНГ)"
+     },
+     "d572_cis": {
+      "product": "product_01ktef43wzer09zy09getnkw14",
+      "name": "Free Fire 572 Diamonds (СНГ)"
+     },
+     "month_cis": {
+      "product": "product_01ktef442bf3g8xjjcdywhbhcb",
+      "name": "Monthly Membership"
+     },
+     "d1166_cis": {
+      "product": "product_01ktef43xbf3srd9nrk6jee78r",
+      "name": "Free Fire 1166 Diamonds (СНГ)"
+     },
+     "d2398_cis": {
+      "product": "product_01ktef43xnfe1v9sqk0jgk23f5",
+      "name": "Free Fire 2398 Diamonds (СНГ)"
+     },
+     "d6160_cis": {
+      "product": "product_01ktef43y0evhs65eqpa63dv4s",
+      "name": "Free Fire 6160 Diamonds (СНГ)"
+     },
+     "d520_gl": {
+      "product": "product_01ktef446jeyhvxhghwv36ss8e",
+      "name": "Free Fire 520 Diamonds (Европа)"
+     }
+    }
+   },
+   "valorant": {
+    "code": true,
+    "packages": {
+     "vp240_ru": {
+      "product": "product_01ktb0x69hebrah6x27w9wq80t",
+      "name": "Valorant 240 VP (Россия)"
+     },
+     "vp475_ru": {
+      "product": "product_01ktb0x5wpe48t6fwa1xyy8d6y",
+      "name": "Valorant 475 VP (Россия)"
+     },
+     "vp1000_ru": {
+      "product": "product_01ktb0x66bfv18s7de196ytwc8",
+      "name": "Valorant 1000 VP (Россия)"
+     },
+     "vp2050_ru": {
+      "product": "product_01ktb0x659f40vq2ya7t69cb0z",
+      "name": "Valorant 2050 VP (Россия)"
+     },
+     "vp3650_ru": {
+      "product": "product_01ktb0x5xrfsg9x6wv89rfpnba",
+      "name": "Valorant 3650 VP (Россия)"
+     },
+     "vp5350_ru": {
+      "product": "product_01ktb0x641em0axhchpyt29hkt",
+      "name": "Valorant 5350 VP (Россия)"
+     },
+     "vp11000_ru": {
+      "product": "product_01ktb0x68hfb9r8y383crf1vxw",
+      "name": "Valorant 11000 VP (Россия)"
+     },
+     "vp1000_eu": {
+      "product": "product_01ktb0x11qe4h8zjcsksbap4bq",
+      "name": "Valorant 1000 VP (Европа)"
+     },
+     "vp500_tr": {
+      "product": "product_01m485ne6fe308g5stvyrczadg",
+      "name": "Valorant Gift Card 500 TRY (Турция)"
+     },
+     "vp10_us": {
+      "product": "product_01m485mzxse7ht230gb50v64c3",
+      "name": "Valorant Gift Card 10 USD (США)"
+     }
+    }
+   },
+   "minecraft": {
+    "code": true,
+    "packages": {
+     "m330": {
+      "product": "product_01ky63hkw5ew9shs0893j8p9en",
+      "name": "Minecraft 330 Minecoins (GLOBAL)"
+     },
+     "m1720": {
+      "product": "product_01ky52rkh6ed1bfdbdn5jeac6v",
+      "name": "Minecraft 1720 Minecoins (GLOBAL)"
+     },
+     "m3500": {
+      "product": "product_01ktb0cs9cf6g826brgft2r6cx",
+      "name": "Minecraft Minecoins 3500"
+     },
+     "m8800": {
+      "product": "product_01ktb0csk0epsbnm9e3qarhshf",
+      "name": "Minecraft Minecoins 8800"
+     }
+    }
+   },
+   "telegram-premium": {
+    "note": {
+     "username": "account"
+    },
+    "packages": {
+     "m3": {
+      "product": "product_01kn1qqhfgekgte4mbtgtc58zp",
+      "name": "Telegram Premium 3 Month"
+     },
+     "m6": {
+      "product": "product_01kn1qqhgfe4882np8dwkwehjs",
+      "name": "Telegram Premium 6 Month"
+     },
+     "m12": {
+      "product": "product_01kn1qqhgzfesvbxz5ver4a2mw",
+      "name": "Telegram Premium 12 Month"
+     }
+    }
+   },
+   "delta-force": {
+    "note": {
+     "account_id": "account"
+    },
+    "packages": {
+     "c60": {
+      "product": "product_01ktef3w28fzhagghf0vbmeayb",
+      "name": "60 Delta Coins"
+     },
+     "c320": {
+      "product": "product_01ktef3w2jf3rvyv4c0ng5t2qs",
+      "name": "320 Delta Coins"
+     },
+     "c460": {
+      "product": "product_01ktef3w2xfjrrjdexb7h3f7h7",
+      "name": "460 Delta Coins"
+     },
+     "c750": {
+      "product": "product_01ktef3w38ehrbhzce5hw82zkc",
+      "name": "750 Delta Coins"
+     },
+     "c1480": {
+      "product": "product_01ktef3w3kfmha5m703jg6e7y6",
+      "name": "1480 Delta Coins"
+     },
+     "c1980": {
+      "product": "product_01ktef3w3we6h91gwh6ytpvgpb",
+      "name": "1980 Delta Coins"
+     },
+     "c3950": {
+      "product": "product_01ktef3w45fehvsgftnbx7e0qv",
+      "name": "3950 Delta Coins"
+     },
+     "c8100": {
+      "product": "product_01ktef3w4ef7sbgh5323s34tcb",
+      "name": "8100 Delta Coins"
+     }
+    }
+   },
+   "zzz": {
+    "note": {
+     "account_id": "account",
+     "server_id": "server"
+    },
+    "packages": {
+     "interknot": {
+      "product": "product_01ktefe3x5ep8vkzebt3z6z1xh",
+      "name": "Inter-Knot Membership"
+     },
+     "m60": {
+      "product": "product_01ktefe3t3ecgswymbcytz6qc3",
+      "name": "60 Monochromes"
+     },
+     "m330": {
+      "product": "product_01ktefe3trf5haem87r1x1109r",
+      "name": "300 + 30 Monochromes"
+     },
+     "m1090": {
+      "product": "product_01ktefe3v9evhrm2fpf38ftet1",
+      "name": "980 + 110 Monochromes"
+     },
+     "m2240": {
+      "product": "product_01ktefe3vqeg9tgcjxnjy24rj0",
+      "name": "1980 + 260 Monochromes"
+     },
+     "m3880": {
+      "product": "product_01ktefe3w7ewgvn2fz6894ehx8",
+      "name": "3280 + 600 Monochromes"
+     }
+    }
+   },
+   "wuthering-waves": {
+    "note": {
+     "account_id": "account",
+     "server_id": "server"
+    },
+    "packages": {
+     "sub": {
+      "product": "product_01ktefdw8mfnrs42bw29jbp7n4",
+      "name": "Lunite Subscription"
+     },
+     "l60": {
+      "product": "product_01ktefdw80fr8vs9g5q7b1jkh3",
+      "name": "60 Lunite"
+     },
+     "l330": {
+      "product": "product_01ktefdw89ecstwk57422p0kkq",
+      "name": "330 Lunite"
+     },
+     "l1090": {
+      "product": "product_01ktefdw8zfxhs140g6k53zn18",
+      "name": "1090 Lunite"
+     },
+     "l2240": {
+      "product": "product_01ktefdw9ae30vybznnkvp3tpa",
+      "name": "2240 Lunite"
+     },
+     "l3880": {
+      "product": "product_01ktefdw9pez0bscnp6gnw74qe",
+      "name": "3880 Lunite"
+     },
+     "l8080": {
+      "product": "product_01ktefdwa0fe1v2pfya6nde1pb",
+      "name": "8080 Lunite"
+     }
+    }
+   },
+   "where-winds-meet": {
+    "note": {
+     "account_id": "account"
+    },
+    "packages": {
+     "n60": {
+      "product": "product_01ktefdv83ergbrba1hztrvyd2",
+      "name": "60 Echo Beads"
+     },
+     "n180": {
+      "product": "product_01ktefdv8bfq1tnt2j2nsc7jhq",
+      "name": "180 Echo Beads"
+     },
+     "n300": {
+      "product": "product_01ktefdv8ke3rb7253ab0fpt86",
+      "name": "300 Echo Beads"
+     },
+     "mpass": {
+      "product": "product_01ktefdv8ve0srwkvzmvpxrfm9",
+      "name": "Monthly Pass"
+     },
+     "n600": {
+      "product": "product_01ktefdv94e51tzj2a8pfc7tg1",
+      "name": "600 Echo Beads"
+     },
+     "bp_elite": {
+      "product": "product_01ktefdv9defhvg5dhsbe7n673",
+      "name": "Elite Battle Pass"
+     },
+     "n900": {
+      "product": "product_01ktefdv9pfnh9breb593x60a2",
+      "name": "900 Echo Beads"
+     },
+     "n1800": {
+      "product": "product_01ktefdva9e5rscjsyyv78xvmz",
+      "name": "1800 Echo Beads"
+     },
+     "n3000": {
+      "product": "product_01ktefdvakf288pt149ft2e67t",
+      "name": "3000 Echo Beads"
+     }
+    }
+   },
+   "blood-strike": {
+    "note": {
+     "account_id": "account"
+    },
+    "packages": {
+     "g105": {
+      "product": "product_01ktef3psvem19tnxzrnfvbnca",
+      "name": "105 Gold"
+     },
+     "g320": {
+      "product": "product_01ktef3pt2evss92wzfz8kzy86",
+      "name": "320 Gold"
+     },
+     "pass_elite": {
+      "product": "product_01ktef3q0xe18b9b6wkz33z3zs",
+      "name": "Strike Pass Elite"
+     },
+     "g540": {
+      "product": "product_01ktef3pt9f59ab7ht6j07feny",
+      "name": "540 Gold"
+     },
+     "pass_premium": {
+      "product": "product_01ktef3q17edgvwts56emyte6v",
+      "name": "Strike Pass Premium"
+     },
+     "g1100": {
+      "product": "product_01ktef3pthfn8rrtyfxgfxdccs",
+      "name": "1100 Gold"
+     },
+     "g2260": {
+      "product": "product_01ktef3ptseqrv2e2vb2bv1mb9",
+      "name": "2260 Gold"
+     },
+     "g5800": {
+      "product": "product_01ktef3pv2fw1tvt9pgqve0wj5",
+      "name": "5800 Gold"
+     }
+    }
+   },
+   "honor-of-kings": {
+    "note": {
+     "account_id": "account"
+    },
+    "packages": {
+     "t80": {
+      "product": "product_01ktef4j25eq9se6pkkwz0qyha",
+      "name": "80 Tokens"
+     },
+     "weekly": {
+      "product": "product_01ktef4j2ce3gb78ypc7a3rf6f",
+      "name": "Weekly Card"
+     },
+     "t240": {
+      "product": "product_01ktef4j2ve41aajqvz3nsenet",
+      "name": "240 Tokens"
+     },
+     "weekly_plus": {
+      "product": "product_01ktef4j31eqrb3ne4pvb0nf0z",
+      "name": "Weekly Card Plus"
+     },
+     "t400": {
+      "product": "product_01ktef4j39fes8e4pm2f0addxy",
+      "name": "400 Tokens"
+     },
+     "t560": {
+      "product": "product_01ktef4j3hf999wr73n66p38w1",
+      "name": "560 Tokens"
+     },
+     "t830": {
+      "product": "product_01ktef4j3rf68br678mtnxq4gd",
+      "name": "830 Tokens"
+     },
+     "t1245": {
+      "product": "product_01ktef4j3zes1bkxp5gw8yqt1m",
+      "name": "1245 Tokens"
+     },
+     "t2508": {
+      "product": "product_01ktef4j45fxrs6kj4j2qtbmf3",
+      "name": "2508 Tokens"
+     },
+     "t4180": {
+      "product": "product_01ktef4j4depgsnh1p34xxmdmf",
+      "name": "4180 Tokens"
+     },
+     "t8360": {
+      "product": "product_01ktef4j4pefrby70ejprmtxjk",
+      "name": "8360 Tokens"
+     }
+    }
+   },
+   "arena-breakout": {
+    "note": {
+     "account_id": "account"
+    },
+    "packages": {
+     "b66": {
+      "product": "product_01ktef3dzmeb8vb2wrwc2btyp5",
+      "name": "66 Bonds"
+     },
+     "b335": {
+      "product": "product_01ktef3e00fg08vb0zd0jd1p88",
+      "name": "335 Bonds"
+     },
+     "b675": {
+      "product": "product_01ktef3e0ceasvk7f47tbq4ctk",
+      "name": "675 Bonds"
+     },
+     "b1690": {
+      "product": "product_01ktef3e0reh1v9dzbpkjqwwpe",
+      "name": "1690 Bonds"
+     },
+     "b3400": {
+      "product": "product_01ktef3e12frsrrqf7c5bxkzt5",
+      "name": "3400 Bonds"
+     },
+     "b6820": {
+      "product": "product_01ktef3e1efyss12f66zj7bn9g",
+      "name": "6820 Bonds"
+     }
+    }
+   },
+   "arena-breakout-infinite": {
+    "note": {
+     "account_id": "account"
+    },
+    "packages": {
+     "b100": {
+      "product": "product_01ktef3e4eea9a1rxenwsdxx0m",
+      "name": "100 Bonds"
+     },
+     "bp_adv": {
+      "product": "product_01kz58wtmhfks9dqy9eha0bzd4",
+      "name": "Advanced Battle Pass Activation Card"
+     },
+     "b500": {
+      "product": "product_01ktef3e4rezrb6qhnxxtp27kg",
+      "name": "500 Bonds"
+     },
+     "b1000": {
+      "product": "product_01ktef3e52ey1an4x0zpts8zr8",
+      "name": "1000 Bonds"
+     },
+     "bp_prem": {
+      "product": "product_01kz58wxweej8b938nhcg1y6qg",
+      "name": "Premium Battle Pass Activation Card"
+     },
+     "b2500": {
+      "product": "product_01ktef3e59e61ve2x9b85cwf8j",
+      "name": "2500 Bonds"
+     },
+     "b5000": {
+      "product": "product_01ktef3e5hev187mnjzmas5249",
+      "name": "5000 Bonds"
+     },
+     "b10000": {
+      "product": "product_01ktef3e5sfd9vjh37c5znth43",
+      "name": "10000 Bonds"
+     }
+    }
+   },
+   "marvel-rivals": {
+    "note": {
+     "account_id": "account"
+    },
+    "packages": {
+     "l100": {
+      "product": "product_01ktef8e1nefrs0ask16fyb8w4",
+      "name": "100 Lattices"
+     },
+     "l500": {
+      "product": "product_01ktef8e22e1g9krmw5eg7wsm9",
+      "name": "500 Lattices"
+     },
+     "l1000": {
+      "product": "product_01ktef8e2ffh18ef9mz7xayye4",
+      "name": "1000 Lattices"
+     },
+     "l2180": {
+      "product": "product_01ktef8e2yetgrd57fwqwgap08",
+      "name": "2180 Lattices"
+     },
+     "l5680": {
+      "product": "product_01ktef8e3cfvgrxkf5kvgm12af",
+      "name": "5680 Lattices"
+     },
+     "l11680": {
+      "product": "product_01ktef8e3secrszhf7c6gt6s31",
+      "name": "11680 Lattices"
+     }
+    }
+   },
+   "whiteout-survival": {
+    "note": {
+     "account_id": "account"
+    },
+    "packages": {
+     "fs99": {
+      "product": "product_01ktefdvd1e39af1b9p4nhf5mg",
+      "name": "99 Frost Stars"
+     },
+     "fs299": {
+      "product": "product_01ktefdvdgf8rsk0ps9tfzv8cp",
+      "name": "299 Frost Stars"
+     },
+     "fs499": {
+      "product": "product_01ktefdvdze11sjatkfny1an20",
+      "name": "499 Frost Stars"
+     },
+     "fs999": {
+      "product": "product_01ktefdvedfmgt1h4d6xfpnbxx",
+      "name": "999 Frost Stars"
+     },
+     "fs1999": {
+      "product": "product_01ktefdvf0ekg9ezyvase3b6kh",
+      "name": "1999 Frost Stars"
+     },
+     "fs4999": {
+      "product": "product_01ktefdvkrfyhswzqb8dt0gqdg",
+      "name": "4999 Frost Stars"
+     },
+     "fs7499": {
+      "product": "product_01ktefdvm5e0hsjg05crfarrw0",
+      "name": "7499 Frost Stars"
+     },
+     "fs9999": {
+      "product": "product_01ktefdvmheah89ggc1hnh5e6w",
+      "name": "9999 Frost Stars"
+     }
+    }
+   },
+   "stumble-guys": {
+    "note": {
+     "account_id": "account"
+    },
+    "packages": {
+     "g250": {
+      "product": "product_01ktefdnm9e89a4c5yfpdkfrba",
+      "name": "250 Gems"
+     },
+     "g800": {
+      "product": "product_01ktefdnmnfghskt6gnz9pr0mf",
+      "name": "800 Gems"
+     },
+     "g1600": {
+      "product": "product_01ktefdnnbemgamw80yqdwgxja",
+      "name": "1600 Gems + 75 Tokens"
+     },
+     "g5000": {
+      "product": "product_01ktefdnnpfqgbg7f7ebbbyt1n",
+      "name": "5000 Gems + 275 Tokens"
+     }
+    }
+   },
+   "playstation": {
+    "code": true,
+    "packages": {
+     "tr250": {
+      "product": "product_01kba2j4gnf719gf7kc3qmgd43",
+      "name": "PlayStation Store 250 TRY (Турция)"
+     },
+     "tr500": {
+      "product": "product_01kba2j4gtf99ap61qf1j2dgdb",
+      "name": "PlayStation Store 500 TRY (Турция)"
+     },
+     "tr750": {
+      "product": "product_01kba2j4gzfp1vabhsmx4zdb7q",
+      "name": "PlayStation Store 750 TRY (Турция)"
+     },
+     "tr1000": {
+      "product": "product_01kba2j4h3etrtgfx6y1xjmm7k",
+      "name": "PlayStation Store 1000 TRY (Турция)"
+     },
+     "tr1500": {
+      "product": "product_01kba2j4h7fr9tpsbmsndres3c",
+      "name": "PlayStation Store 1500 TRY (Турция)"
+     },
+     "tr2000": {
+      "product": "product_01kba2j4hbfq08h0r9r55zeat4",
+      "name": "PlayStation Store 2000 TRY (Турция)"
+     },
+     "tr3000": {
+      "product": "product_01kba2j4hmf0rt1w8zbdn6qp3w",
+      "name": "PlayStation Store 3000 TRY (Турция)"
+     },
+     "us5": {
+      "product": "product_01kba2j4e6ftr8vaj5mz4px580",
+      "name": "PlayStation Store 5 USD (США)"
+     },
+     "us10": {
+      "product": "product_01kba2j4e9errrs9e6a722tetk",
+      "name": "PlayStation Store 10 USD (США)"
+     },
+     "us25": {
+      "product": "product_01kba2j4ece80vy7x2w6r75qar",
+      "name": "PlayStation Store 25 USD (США)"
+     },
+     "us50": {
+      "product": "product_01kba2j4effdsbw0trzerna6t7",
+      "name": "PlayStation Store 50 USD (США)"
+     },
+     "us75": {
+      "product": "product_01kmznhhyse0sb0gx2m4371t6r",
+      "name": "PlayStation Store 75 USD (США)"
+     },
+     "us100": {
+      "product": "product_01kba2j4ejfqgt2hk8aq26nx0r",
+      "name": "PlayStation Store 100 USD (США)"
+     },
+     "pl100": {
+      "product": "product_01kptt9yybfchrm8h0ag0419f6",
+      "name": "PlayStation Store 100 PLN (Польша)"
+     }
+    }
+   },
+   "xbox-game-pass": {
+    "code": true,
+    "packages": {
+     "ess1": {
+      "product": "product_01m2ekxe5zf80s9fw49cy9cw3f",
+      "name": "Xbox Game Pass Essential 1 месяц (США)"
+     },
+     "prem1": {
+      "product": "product_01ktb0xbj3f7htp1j8py116zbr",
+      "name": "Xbox Game Pass Premium 1 месяц (США)"
+     },
+     "ess3": {
+      "product": "product_01ks0kttahfth95mww2haxcnsh",
+      "name": "Xbox Game Pass Essential 3 месяца (США)"
+     },
+     "ess6": {
+      "product": "product_01ktb0xbg5f7htg383vagbq4zq",
+      "name": "Xbox Game Pass Essential 6 месяцев (США)"
+     },
+     "prem3": {
+      "product": "product_01ktb0xbk1f3rvfck2agj345v7",
+      "name": "Xbox Game Pass Premium 3 месяца (США)"
+     },
+     "ult3": {
+      "product": "product_01ktb0xbn1fz98x5x6j6nmnf96",
+      "name": "Xbox Game Pass Ultimate 3 месяца (США)"
+     },
+     "ess12": {
+      "product": "product_01ktb0xbh3f5gvgpkg3p9b9eqb",
+      "name": "Xbox Game Pass Essential 12 месяцев (США)"
+     }
+    }
+   },
+   "app-store": {
+    "code": true,
+    "packages": {
+     "tr50": {
+      "product": "product_01kba2j3jpes99qgq92n8dtrwp",
+      "name": "Apple Gift Card 50 TRY (Турция)"
+     },
+     "tr100": {
+      "product": "product_01kba2j3jtfr9s721cq9vwvzkv",
+      "name": "Apple Gift Card 100 TRY (Турция)"
+     },
+     "tr200": {
+      "product": "product_01kpzq4w7yfx0bm7nf10aecwxc",
+      "name": "Apple Gift Card 200 TRY (Турция)"
+     },
+     "tr250": {
+      "product": "product_01kba2j3jxfr0bymxtrpnbkety",
+      "name": "Apple Gift Card 250 TRY (Турция)"
+     },
+     "tr400": {
+      "product": "product_01kpzqj77be6rbzwqt7kn4frxe",
+      "name": "Apple Gift Card 400 TRY (Турция)"
+     },
+     "tr500": {
+      "product": "product_01kpzvajkhfk186zb3g44x8ywx",
+      "name": "Apple Gift Card 500 TRY (Турция)"
+     },
+     "tr750": {
+      "product": "product_01kpzwksysexhscw8e24pwdc4n",
+      "name": "Apple Gift Card 750 TRY (Турция)"
+     },
+     "tr1000": {
+      "product": "product_01kpzqj7erff0t42fx1cgv7fhx",
+      "name": "Apple Gift Card 1000 TRY (Турция)"
+     },
+     "tr1500": {
+      "product": "product_01kpzq4w72enh96frtsy64z69f",
+      "name": "Apple Gift Card 1500 TRY (Турция)"
+     },
+     "tr2000": {
+      "product": "product_01ksp5fs9cf61a4qdthncvnv6e",
+      "name": "Apple Gift Card 2000 TRY (Турция)"
+     }
+    }
+   },
+   "google-play": {
+    "code": true,
+    "packages": {
+     "us5": {
+      "product": "product_01kr8hscdwey9aabja4rp19tjb",
+      "name": "Google Play Gift Card 5 USD (США)"
+     },
+     "us10": {
+      "product": "product_01kr8hsceafkhrksyd7jga2spx",
+      "name": "Google Play Gift Card 10 USD (США)"
+     },
+     "us15": {
+      "product": "product_01kr8hsceqf19v98jpfss7aqw5",
+      "name": "Google Play Gift Card 15 USD (США)"
+     },
+     "us25": {
+      "product": "product_01kr8hscfjf899kj9nvjmbs7ax",
+      "name": "Google Play Gift Card 25 USD (США)"
+     },
+     "us50": {
+      "product": "product_01kr8hscfzeag8jayptbt4h17c",
+      "name": "Google Play Gift Card 50 USD (США)"
+     },
+     "us100": {
+      "product": "product_01kr8hscgpft0td2vnp5htd0j5",
+      "name": "Google Play Gift Card 100 USD (США)"
+     },
+     "tr100": {
+      "product": "product_01kpzz2sz5eygvfx25fqyvxsnw",
+      "name": "Google Play Gift Card 100 TRY (Турция)"
+     },
+     "tr250": {
+      "product": "product_01kr8hscjnes89hb992zmcbcen",
+      "name": "Google Play Gift Card 250 TRY (Турция)"
+     },
+     "tr500": {
+      "product": "product_01kr8hsck0e71rx7z3pqynbaxw",
+      "name": "Google Play Gift Card 500 TRY (Турция)"
+     },
+     "tr1000": {
+      "product": "product_01kr8hsckfepgs5fpnb9pay1f9",
+      "name": "Google Play Gift Card 1000 TRY (Турция)"
+     }
+    }
+   },
+   "discord-nitro": {
+    "code": true,
+    "packages": {
+     "basic1": {
+      "product": "product_01ktaztscjf298z5tmm34dz18x",
+      "name": "Discord Basic 1 месяц (Global)"
+     },
+     "nitro1": {
+      "product": "product_01ks0qnjy4e38s2chp6dqk6mdd",
+      "name": "Discord Nitro 1 месяц (Global)"
+     }
+    }
+   },
+   "pubg-battlegrounds": {
+    "code": true,
+    "packages": {
+     "gc100": {
+      "product": "product_01ktb0hwp4f91vgxezs7aanw34",
+      "name": "PUBG: 100 G-Coin"
+     },
+     "gc510": {
+      "product": "product_01ktb0hwqrfeh974ygyqxb2c88",
+      "name": "PUBG: 510 G-Coin"
+     },
+     "gc1050": {
+      "product": "product_01ktb0hws6ej19mkm7h7wjz3k5",
+      "name": "PUBG: 1050 G-Coin"
+     },
+     "gc2700": {
+      "product": "product_01ktb0hwtned9a88d76qb29ce8",
+      "name": "PUBG: 2700 G-Coin"
+     },
+     "gc5500": {
+      "product": "product_01ktb0hww2ejgs2653shgarapd",
+      "name": "PUBG: 5500 G-Coin"
+     },
+     "gc11200": {
+      "product": "product_01ktb0hwxget1a5h5d7qqqdwbs",
+      "name": "PUBG: 11200 G-Coin"
+     }
+    }
+   },
+   "ea-fc": {
+    "code": true,
+    "packages": {
+     "p2800": {
+      "product": "product_01kba2j4r6ec9bh2e90zyzfas8",
+      "name": "FC 26 PC 2800 Points"
+     },
+     "p5900": {
+      "product": "product_01kba2j4rae21a37mfwsn5tr63",
+      "name": "FC 26 PC 5900 Points"
+     },
+     "p12000": {
+      "product": "product_01kba2j4rdew9rdr4nsqvq3d5y",
+      "name": "FC 26 PC 12000 Points"
+     }
+    }
+   },
+   "apex-legends": {
+    "code": true,
+    "packages": {
+     "c1000": {
+      "product": "product_01m4xjk9qxfsst5qjekp6q4cef",
+      "name": "Apex Legends 1000 Coins (ПК)"
+     },
+     "c6700": {
+      "product": "product_01kba2j53wfx8rge67g57qq0ya",
+      "name": "Apex Legends 6700 Coins (ПК)"
+     },
+     "c11500": {
+      "product": "product_01ks48bs6pfgrre1wcr0w4dsda",
+      "name": "Apex Legends 11500 Coins (ПК)"
+     }
+    }
+   },
+   "league-of-legends": {
+    "code": true,
+    "packages": {
+     "rp575": {
+      "product": "product_01ktazv5c7f09re5kvaw3pbp0v",
+      "name": "League of Legends 575 RP (Европа)"
+     },
+     "rp1240": {
+      "product": "product_01ktazv5fjesrte9q09btf3c19",
+      "name": "League of Legends 1240 RP (Европа)"
+     },
+     "rp2540": {
+      "product": "product_01ktazv5e7eqgsbar4x5q7hx9j",
+      "name": "League of Legends 2540 RP (Европа)"
+     },
+     "rp4500": {
+      "product": "product_01ktazv5gafp1rq5cxdf90j9cz",
+      "name": "League of Legends 4500 RP (Европа)"
+     },
+     "rp6500": {
+      "product": "product_01ktazv5dje5gtttt3d7r6fybs",
+      "name": "League of Legends 6500 RP (Европа)"
+     }
+    }
+   },
+   "wild-rift": {
+    "code": true,
+    "packages": {
+     "wc392": {
+      "product": "product_01m4w79ve7evhv6j68jd9ats2d",
+      "name": "Wild Rift 392 Wild Cores (Россия)"
+     },
+     "wc785": {
+      "product": "product_01m4w79vjjfkrt3wzvv74vn0ap",
+      "name": "Wild Rift 785 Wild Cores (Россия)"
+     },
+     "wc1570": {
+      "product": "product_01m4w79vgrfhsaxebkbr8664x0",
+      "name": "Wild Rift 1570 Wild Cores (Россия)"
+     },
+     "wc1962": {
+      "product": "product_01m4w79vfpfc0vp6w0ty15dyv6",
+      "name": "Wild Rift 1962 Wild Cores (Россия)"
+     },
+     "wc3925": {
+      "product": "product_01m4w79vmmf40rxb0yv4k92w9p",
+      "name": "Wild Rift 3925 Wild Cores (Россия)"
+     }
+    }
+   },
+   "battle-net": {
+    "code": true,
+    "packages": {
+     "us5": {
+      "product": "product_01kgb80n8tewgbbdvhgd7psrng",
+      "name": "Battle.net Gift Card 5 USD (США)"
+     },
+     "us10": {
+      "product": "product_01kgb80n92efr87gvjp34rz914",
+      "name": "Battle.net Gift Card 10 USD (США)"
+     },
+     "us20": {
+      "product": "product_01kgb80n96e3gb0v2jbdk1ebms",
+      "name": "Battle.net Gift Card 20 USD (США)"
+     },
+     "us50": {
+      "product": "product_01kq1py5evez9v0g345833hxxe",
+      "name": "Battle.net Gift Card 50 USD (США)"
+     },
+     "eu20": {
+      "product": "product_01kq1py5dzfps9z6txwgznrn2d",
+      "name": "Battle.net Gift Card 20 EUR (Европа)"
+     },
+     "eu50": {
+      "product": "product_01kx6shd83ff091d2fgb1atp7p",
+      "name": "Battle.net Gift Card 50 EUR (Европа)"
+     },
+     "eu100": {
+      "product": "product_01kx6shekgek8vv8mxrrprtybh",
+      "name": "Battle.net Gift Card 100 EUR (Европа)"
+     },
+     "wow60_eu": {
+      "product": "product_01ky4yh1hwf29t0z620sz9exhh",
+      "name": "World of Warcraft Game Time 60 Days (EU)"
+     }
+    }
+   },
+   "nintendo": {
+    "code": true,
+    "packages": {
+     "us5": {
+      "product": "product_17mt8b6b0t95h8bjkj3cefapqx",
+      "name": "Nintendo eShop Card 5 USD (США)"
+     },
+     "us10": {
+      "product": "product_01kba2j41zeyg85h2cj5k4ydy5",
+      "name": "Nintendo eShop Card 10 USD (США)"
+     },
+     "us20": {
+      "product": "product_01kba2j425f0srtnnwh5k7pzsk",
+      "name": "Nintendo eShop Card 20 USD (США)"
+     },
+     "us35": {
+      "product": "product_01kx6q6v9bef8snf78dj7qnm8v",
+      "name": "Nintendo eShop Card 35 USD (США)"
+     },
+     "us50": {
+      "product": "product_01kfba5k3ded8t5xntt29vcrn2",
+      "name": "Nintendo eShop Card 50 USD (США)"
+     },
+     "eu15": {
+      "product": "product_01ks3m3tsxeshs2mzrt7nc0mmr",
+      "name": "Nintendo eShop Card 15 EUR (Европа)"
+     },
+     "eu25": {
+      "product": "product_01kt12ar4dfjh96dbmt7sj22fc",
+      "name": "Nintendo eShop Card 25 EUR (Европа)"
+     },
+     "eu50": {
+      "product": "product_01kt12b049fjhanhhegcxcm65g",
+      "name": "Nintendo eShop Card 50 EUR (Европа)"
+     }
+    }
+   },
+   "xbox": {
+    "code": true,
+    "packages": {
+     "us5": {
+      "product": "product_01ksp53q2sf10tz1rg8racwrkv",
+      "name": "Xbox Gift Card 5 USD (США)"
+     },
+     "us10": {
+      "product": "product_01kbc0kyxdfs0sj805f4d3wt7j",
+      "name": "Xbox Gift Card 10 USD (США)"
+     },
+     "us15": {
+      "product": "product_01kr8hsj3tegsss01vqyzzpw4e",
+      "name": "Xbox Gift Card 15 USD (США)"
+     },
+     "us20": {
+      "product": "product_01kr8hsj4kfss9xnnhk5hebcph",
+      "name": "Xbox Gift Card 20 USD (США)"
+     },
+     "us25": {
+      "product": "product_01kbc0kyxhfy0a1c1ej8ypg41z",
+      "name": "Xbox Gift Card 25 USD (США)"
+     },
+     "us50": {
+      "product": "product_01kbc0kyxmff0th9bryrwn6b5c",
+      "name": "Xbox Gift Card 50 USD (США)"
+     },
+     "eu10": {
+      "product": "product_01kr8hshr1ex19rapt3xj06ssw",
+      "name": "Xbox Gift Card 10 EUR (Европа)"
+     },
+     "eu25": {
+      "product": "product_01kr8hsht5frsb5qsgfx1pkn1y",
+      "name": "Xbox Gift Card 25 EUR (Европа)"
+     }
+    }
+   },
+   "exitlag": {
+    "code": true,
+    "packages": {
+     "m1": {
+      "product": "product_01kx8gcy1tfy1r04m2x5119572",
+      "name": "ExitLag RU — 1 месяц"
+     }
+    }
+   },
+   "modern-warships": {
+    "note": {
+     "account_id": "account"
+    },
+    "packages": {
+     "prem7": {
+      "product": "product_01ktef9msve5sss2janpfsey15",
+      "name": "Premium Account - 7 Days"
+     },
+     "g500": {
+      "product": "product_01ktef9mfwefg8dnhx6vcak546",
+      "name": "500 Gold"
+     },
+     "prem30": {
+      "product": "product_01ktef9mtgfwsazhpn9tfvmdb0",
+      "name": "Premium Account - 30 Days"
+     },
+     "g1200": {
+      "product": "product_01ktef9mgcfn9a12678nca73me",
+      "name": "1200 Gold"
+     },
+     "g2500": {
+      "product": "product_01ktef9mgwf489gq63yfkycx0e",
+      "name": "2500 Gold"
+     },
+     "g5500": {
+      "product": "product_01ktef9mhdep9atgzqq00aa1zc",
+      "name": "5500 Gold"
+     },
+     "g12000": {
+      "product": "product_01ktef9mhxeq08kp46n0zprhcy",
+      "name": "12000 Gold"
+     }
+    }
+   },
+   "bullet-echo": {
+    "note": {
+     "account_id": "account"
+    },
+    "packages": {
+     "hero": {
+      "product": "product_01ktef3qbbebh9ydv3whymyx6c",
+      "name": "Hero Cards"
+     },
+     "handful": {
+      "product": "product_01ktef3qbkevg8jc9w9qz03vc7",
+      "name": "Handful of Bucks"
+     },
+     "stack": {
+      "product": "product_01ktef3qd6ergaq8dxgc110395",
+      "name": "Stack of Bucks"
+     },
+     "case": {
+      "product": "product_01ktef3qexem9vq726fz8ghybb",
+      "name": "Case of Bucks"
+     },
+     "box": {
+      "product": "product_01ktef3qkefy0tt047xmv3hypf",
+      "name": "Box of Bucks"
+     },
+     "bag": {
+      "product": "product_01ktef3qmff5srpjyqbgsjyfqg",
+      "name": "Bag of Bucks"
+     }
+    }
+   },
+   "pixel-gun-3d": {
+    "note": {
+     "account_id": "account"
+    },
+    "packages": {
+     "gm175": {
+      "product": "product_01ktefcxrzf61v3zq4fy81da7f",
+      "name": "175 Gems"
+     },
+     "c275": {
+      "product": "product_01m1am77pefw19xcmd7thwvjp4",
+      "name": "275 Coins"
+     },
+     "gm375": {
+      "product": "product_01ktefcyste01bdrkby089fp11",
+      "name": "375 Gems"
+     },
+     "c600": {
+      "product": "product_01m1am77pmek9sv1nyp0rdmttc",
+      "name": "600 Coins"
+     },
+     "gm800": {
+      "product": "product_01ktefd0zpf3gv8er54w4nkh25",
+      "name": "800 Gems"
+     },
+     "c1300": {
+      "product": "product_01m1am77psfv88fyede1r0mxjx",
+      "name": "1300 Coins"
+     },
+     "gm2200": {
+      "product": "product_01ktefd1k1eqg92f6wtt85r49j",
+      "name": "2200 Gems"
+     },
+     "gm3500": {
+      "product": "product_01ktefd1j6ep9acbwds40nwcen",
+      "name": "3500 Gems"
+     }
+    }
+   },
+   "lords-mobile": {
+    "note": {
+     "account_id": "account"
+    },
+    "packages": {
+     "weekly": {
+      "product": "product_01ktef8amxe71r53ewh2b13smr",
+      "name": "Weekly Diamond Pass"
+     },
+     "d395": {
+      "product": "product_01ktef8anheq88rcad8370g932",
+      "name": "395 Diamonds"
+     },
+     "d785": {
+      "product": "product_01ktef8ap3e708avtt6tcedgfm",
+      "name": "785 Diamonds"
+     },
+     "d1179": {
+      "product": "product_01ktef8apjears36yh833z5n8e",
+      "name": "1179 Diamonds"
+     },
+     "monthly": {
+      "product": "product_01ktef8aq6f20szy2jc2qmfrx4",
+      "name": "Monthly Diamond Pass"
+     },
+     "d1964": {
+      "product": "product_01ktef8aqrfd18ycgc823ea28t",
+      "name": "1964 Diamonds"
+     },
+     "d3928": {
+      "product": "product_01ktef8arceq0ab7arm3dv5x3c",
+      "name": "3928 Diamonds"
+     }
+    }
+   },
+   "state-of-survival": {
+    "note": {
+     "account_id": "account"
+    },
+    "packages": {
+     "d100": {
+      "product": "product_01ktefdnd2e0s80nxk8zb7fxrp",
+      "name": "100 Diamonds"
+     },
+     "d500": {
+      "product": "product_01ktefdndcf699nhwx8j5hye81",
+      "name": "500 Diamonds"
+     },
+     "d1000": {
+      "product": "product_01ktefdndnem0vefa6v7g67fjj",
+      "name": "1000 Diamonds"
+     },
+     "d2000": {
+      "product": "product_01ktefdndze28tynvjrc6f9rbv",
+      "name": "2000 Diamonds"
+     },
+     "d5000": {
+      "product": "product_01ktefdne9e59bjmc57xm23k9h",
+      "name": "5000 Diamonds"
+     },
+     "d10000": {
+      "product": "product_01ktefdneje518v1zf132znw2e",
+      "name": "10000 Diamonds"
+     }
+    }
+   },
+   "identity-v": {
+    "note": {
+     "account_id": "account",
+     "server_id": "server"
+    },
+    "packages": {
+     "e66": {
+      "product": "product_01ktn2r4dgfxsrjstt04n2378g",
+      "name": "60 + 6 Echoes"
+     },
+     "e203": {
+      "product": "product_01ktn2r70fft08jwjn9a79e8v6",
+      "name": "185 + 18 Echoes"
+     },
+     "e335": {
+      "product": "product_01ktn2r8ate61anwh2y3crje64",
+      "name": "305 + 30 Echoes"
+     },
+     "e759": {
+      "product": "product_01ktn2rbaffa8vh6s29dx40xw3",
+      "name": "690 + 69 Echoes"
+     },
+     "e2227": {
+      "product": "product_01ktn2re95fxg9y6xaz564haxn",
+      "name": "2025 + 202 Echoes"
+     },
+     "e3663": {
+      "product": "product_01ktn2rfqne3994mtqgd10dgas",
+      "name": "3330 + 333 Echoes"
+     }
+    }
+   },
+   "8-ball-pool": {
+    "note": {
+     "account_id": "account"
+    },
+    "packages": {
+     "cash20": {
+      "product": "product_01ktef3cqrek99h5785n15j3cq",
+      "name": "20 Cash"
+     },
+     "cash50": {
+      "product": "product_01ktef3cs2ee1af6qgs7r0e74q",
+      "name": "50 Cash"
+     },
+     "coins52k": {
+      "product": "product_01ktef3csafehv6pqk4mjvfs8m",
+      "name": "52 000 Coins"
+     },
+     "cash110": {
+      "product": "product_01ktef3cskea1vv1ernpdb46e7",
+      "name": "110 Cash"
+     },
+     "coins112k": {
+      "product": "product_01ktef3cswfn09bvby7vh46vwx",
+      "name": "112 000 Coins"
+     },
+     "cash250": {
+      "product": "product_01ktef3ct5e499xf72rdbv9cea",
+      "name": "250 Cash"
+     },
+     "coins256k": {
+      "product": "product_01ktef3ctee0ha9d4ypwyc9wer",
+      "name": "256 000 Coins"
+     }
+    }
+   },
+   "farlight-84": {
+    "note": {
+     "account_id": "account"
+    },
+    "packages": {
+     "d80": {
+      "product": "product_01ktef42pkf1ssg8t1vebdw7rp",
+      "name": "80 Diamonds"
+     },
+     "d165": {
+      "product": "product_01ktef42q6f9rt5tqsqxvj56sv",
+      "name": "165 Diamonds"
+     },
+     "d330": {
+      "product": "product_01ktef42qtekgs8f6qy9bapa5r",
+      "name": "330 Diamonds"
+     },
+     "d880": {
+      "product": "product_01ktef42rdfp99a6j2ta0czhe4",
+      "name": "880 Diamonds"
+     },
+     "d2240": {
+      "product": "product_01ktef42rzfwhb4whgrt49xmfd",
+      "name": "2240 Diamonds"
+     },
+     "d4700": {
+      "product": "product_01ktef42s7fd8thg1xvwk1tc1n",
+      "name": "4700 Diamonds"
+     }
+    }
+   },
+   "love-and-deepspace": {
+    "note": {
+     "account_id": "account",
+     "server_id": "server"
+    },
+    "packages": {
+     "c60": {
+      "product": "product_01ktn2smhkfn0v87yvs0q22v2a",
+      "name": "60 Crystals"
+     },
+     "aurum": {
+      "product": "product_01ktn2sq9dft0skx2xs1thrg3r",
+      "name": "Aurum Pass"
+     },
+     "c330": {
+      "product": "product_01ktn2snx9f9gb1a5mk4gb4h85",
+      "name": "300 Crystals + 30 Diamonds"
+     },
+     "c540": {
+      "product": "product_01ktn2srk1fhh901fsrdkt6j2x",
+      "name": "450 Crystals + 90 Diamonds"
+     },
+     "c1130": {
+      "product": "product_01ktn2sswseg19tf2bs3910fy4",
+      "name": "980 Crystals + 150 Diamonds"
+     },
+     "c2340": {
+      "product": "product_01ktn2swhzexgvw0408n9t8n3r",
+      "name": "1980 Crystals + 360 Diamonds"
+     },
+     "c4000": {
+      "product": "product_01ktn2sxyjeh0v8q3saqw5tk4s",
+      "name": "3280 Crystals + 720 Diamonds"
+     }
+    }
+   },
+   "nikke": {
+    "note": {
+     "account_id": "account",
+     "region": "region"
+    },
+    "packages": {
+     "pass": {
+      "product": "product_01ktef4dqkezh9a4sy8cpjpmfx",
+      "name": "Monthly Pass"
+     },
+     "g330": {
+      "product": "product_01ktef4dqyf09rgrvy972rmphg",
+      "name": "330 Gems"
+     },
+     "g840": {
+      "product": "product_01ktef4drafdsb1ysm68tnxs0q",
+      "name": "840 Gems"
+     },
+     "g1760": {
+      "product": "product_01ktef4drpfmgv0kqefrk1gts3",
+      "name": "1760 Gems"
+     },
+     "g2700": {
+      "product": "product_01ktef4ds1e71ttfjbks86s6c7",
+      "name": "2700 Gems"
+     },
+     "g5200": {
+      "product": "product_01ktef4dscfsrayhxs7c01s2rg",
+      "name": "5200 Gems"
+     },
+     "g7700": {
+      "product": "product_01ktef4dssff8ssjvmdc73aynx",
+      "name": "7700 Gems"
+     }
+    }
+   },
+   "afk-journey": {
+    "note": {
+     "account_id": "account"
+    },
+    "packages": {
+     "c21": {
+      "product": "product_01ktef3d1bepgrntfxy16mypas",
+      "name": "21 Dragon Crystals"
+     },
+     "c126": {
+      "product": "product_01ktef3d1ke18by5c9hkgna3k6",
+      "name": "126 Dragon Crystals"
+     },
+     "gazette": {
+      "product": "product_01ktefx0c6fc9rqq5n89n2b1px",
+      "name": "Esperia Monthly - Classic Gazette"
+     },
+     "c294": {
+      "product": "product_01ktef3d28e6haxdc3nqmsbmcp",
+      "name": "294 Dragon Crystals"
+     },
+     "gazette_p": {
+      "product": "product_01ktef3d2gf3hvd7wccg7z0neg",
+      "name": "Esperia Monthly - Premium Gazette"
+     },
+     "c588": {
+      "product": "product_01ktef3d2qfzhbcsaxh8fwfz7y",
+      "name": "588 Dragon Crystals"
+     },
+     "c1554": {
+      "product": "product_01ktef3d34f1hb1dk1drjr8zzm",
+      "name": "1554 Dragon Crystals"
+     }
+    }
+   },
+   "eggy-party": {
+    "note": {
+     "account_id": "account"
+    },
+    "packages": {
+     "e63": {
+      "product": "product_01ktef41ade3rv1w27555shbb6",
+      "name": "63 Egg Coins"
+     },
+     "e126": {
+      "product": "product_01ktef41eyep8r7n1s4wpcy71d",
+      "name": "126 Egg Coins"
+     },
+     "yoyo": {
+      "product": "product_01ktef41f5fw9vp2ff6nyd6955",
+      "name": "Yoyo Membership"
+     },
+     "e324": {
+      "product": "product_01ktef41ftf1gte65tc47d3fpb",
+      "name": "324 Egg Coins"
+     },
+     "e757": {
+      "product": "product_01ktef41g6eyg8jykmfb968h9f",
+      "name": "757 Egg Coins"
+     },
+     "e1524": {
+      "product": "product_01ktef41h3fh1sb0zxeyhdesx3",
+      "name": "1524 Egg Coins"
+     },
+     "e3873": {
+      "product": "product_01ktef41hkf7hb2gagmcfdarvn",
+      "name": "3873 Egg Coins"
+     }
+    }
+   },
+   "pubg-new-state": {
+    "note": {
+     "account_id": "account"
+    },
+    "packages": {
+     "nc300": {
+      "product": "product_01ktefd61tf6sb0vqa1pn5xav8",
+      "name": "PUBG: New State 300 NC"
+     },
+     "nc1580": {
+      "product": "product_01ktefd62aft1bandcybtgwn48",
+      "name": "PUBG: New State 1580 NC"
+     },
+     "nc3850": {
+      "product": "product_01ktefd633erhtn0bzhw8mmxr3",
+      "name": "PUBG: New State 3850 NC"
+     },
+     "nc10230": {
+      "product": "product_01ktefd63gf1hb11avn2v57rrd",
+      "name": "PUBG: New State 10230 NC"
+     },
+     "nc16800": {
+      "product": "product_01ktefd640ex8ta49nad75gre2",
+      "name": "PUBG: New State 16800 NC"
+     }
+    }
+   },
+   "super-sus": {
+    "note": {
+     "account_id": "account"
+    },
+    "packages": {
+     "gs100": {
+      "product": "product_01ktefdnsdf2g8hcntpkackj5n",
+      "name": "100 Goldstar"
+     },
+     "gs310": {
+      "product": "product_01ktefdntbec19n4d63fs66qwt",
+      "name": "310 Goldstar"
+     },
+     "gs520": {
+      "product": "product_01ktefdntqf3r9xyshy2qkrqy8",
+      "name": "520 Goldstar"
+     },
+     "pass": {
+      "product": "product_01ktefdnv1exrrt3zxj8j5w90t",
+      "name": "SUPER PASS"
+     },
+     "gs1060": {
+      "product": "product_01ktefdnvnehr9reapd1v8jwg1",
+      "name": "1060 Goldstar"
+     },
+     "gs2180": {
+      "product": "product_01ktefdny3fnhtzb9m3227v80y",
+      "name": "2180 Goldstar"
+     },
+     "gs5600": {
+      "product": "product_01ktefdnyfec1rs4dzerdnb3g0",
+      "name": "5600 Goldstar"
+     }
+    }
+   },
+   "crossout-mobile": {
+    "note": {
+     "account_id": "account"
+    },
+    "packages": {
+     "few": {
+      "product": "product_01ktef3vghengvkbwhczmkev9a",
+      "name": "A few shards"
+     },
+     "fistful": {
+      "product": "product_01ktef3vgseyhvn6nf8br36dcz",
+      "name": "A fistful of shards"
+     },
+     "bunch": {
+      "product": "product_01ktef3vh6eysa66rfy9k7ev31",
+      "name": "A bunch of shards"
+     },
+     "pile": {
+      "product": "product_01ktef3vhgea1rn42mzp86kk3e",
+      "name": "A pile of shards"
+     },
+     "mountain": {
+      "product": "product_01ktef3vjfe0htrhvys0ec9wqn",
+      "name": "A mountain of shards"
+     }
+    }
+   },
+   "modern-strike": {
+    "note": {
+     "account_id": "account"
+    },
+    "packages": {
+     "vip7": {
+      "product": "product_01ktef9m90e7gb5swy29zw9dpp",
+      "name": "VIP 7 Days"
+     },
+     "g10k": {
+      "product": "product_01ktef9m9jey1az1cyf1tqn0f9",
+      "name": "10000 Gold"
+     },
+     "bp": {
+      "product": "product_01ktef9marevhvqe2pvqtpzbwe",
+      "name": "Battle Pass Premium"
+     },
+     "vip30": {
+      "product": "product_01ktef9mb8fy1as5kba3jzhfay",
+      "name": "VIP 30 Days"
+     },
+     "g16k": {
+      "product": "product_01ktef9mbrfns8v7vknbh2dpsr",
+      "name": "16000 Gold"
+     },
+     "g35k": {
+      "product": "product_01ktef9mdjf6svvna26rv1631m",
+      "name": "35000 Gold"
+     },
+     "g60k": {
+      "product": "product_01ktef9meefjhtxfdfmvx1rq6c",
+      "name": "60000 Gold"
+     }
+    }
+   },
+   "magic-chess-go-go": {
+    "note": {
+     "account_id": "account",
+     "server_id": "zone"
+    },
+    "int": [
+     "server_id"
+    ],
+    "packages": {
+     "d55": {
+      "product": "product_01ktef8d8zfx1ac7b7gap48eb8",
+      "name": "55 Diamonds"
+     },
+     "weekly": {
+      "product": "product_01ktef8dbpex0avtbk9fyv3j9w",
+      "name": "Weekly Diamond Pass"
+     },
+     "d165": {
+      "product": "product_01ktef8dccf48rcg4zzkwkry7w",
+      "name": "165 Diamonds"
+     },
+     "d275": {
+      "product": "product_01ktef8de2fmrsd264jr47pz59",
+      "name": "275 Diamonds"
+     },
+     "d565": {
+      "product": "product_01ktef8dfhf20sv41kafnghg7z",
+      "name": "565 Diamonds"
+     },
+     "d1155": {
+      "product": "product_01ktef8dhjer1bkxzdnv0y5bgj",
+      "name": "1155 Diamonds"
+     },
+     "d1765": {
+      "product": "product_01ktef8dj5ev08gmywy0e57wqg",
+      "name": "1765 Diamonds"
+     }
+    }
+   },
+   "r6-mobile": {
+    "note": {
+     "account_id": "account"
+    },
+    "packages": {
+     "p110": {
+      "product": "product_01ktefdfxwexg8f8wn50k6tcby",
+      "name": "110 Platinum"
+     },
+     "p300": {
+      "product": "product_01ktefdfy6fyh9g6t1vjnsb36b",
+      "name": "300 Platinum"
+     },
+     "p650": {
+      "product": "product_01ktefdfz4ecgt9xpwtayatph2",
+      "name": "650 Platinum"
+     },
+     "p1350": {
+      "product": "product_01ktefdfzqfy9agn6cjdr2dwec",
+      "name": "1350 Platinum"
+     },
+     "p3500": {
+      "product": "product_01ktefdg0ff2h91d143nt6076r",
+      "name": "3500 Platinum"
+     },
+     "p7250": {
+      "product": "product_01ktefdg17fy986f26cxzewrk5",
+      "name": "7250 Platinum"
+     }
+    }
+   },
+   "kingshot": {
+    "note": {
+     "account_id": "account"
+    },
+    "packages": {
+     "g999": {
+      "product": "product_01ktef4kh5e3984mrdfv2b130k",
+      "name": "999 Gold"
+     },
+     "g1999": {
+      "product": "product_01ktef4khgf8hsj0qcqqxata3r",
+      "name": "1999 Gold"
+     },
+     "g4999": {
+      "product": "product_01ktef4khrf7ga9yrdgr182d55",
+      "name": "4999 Gold"
+     },
+     "g9999": {
+      "product": "product_01ktef4khzft1s3kcbkjg387xe",
+      "name": "9999 Gold"
+     }
+    }
+   },
+   "steam": {
+    "note": {
+     "login": "account"
+    },
+    "currencies": {
+     "RUB": [
+      "product_01kjp6vtkme90ba0r0dpdvkapv",
+      "product_01m41eakpyfh09epsfc0tvp566"
+     ],
+     "KZT": [
+      "product_01kjp6vtm9ez19ckmjwxdgy7ky",
+      "product_01m41eakqbff18xbgy7e0v35ty"
+     ],
+     "UAH": [
+      "product_01kv84qc6tfxsbkn4t50etgbt4",
+      "product_01m41eakr4fws9h66qdgvp1rjk"
+     ],
+     "USD": [
+      "product_01kjp6vtmjf8rbbxw88719wz3b",
+      "product_01m41eakqqfbsb42bmsy7n7yj8"
+     ]
+    }
+   }
+  }
  }
 }
