@@ -1264,8 +1264,9 @@ async function foxBalances() {
   return b;
 }
 
-// Цена закупки у одного поставщика сейчас: { sid, cur, costRub, costUsd, costText, payable, short, body }.
-// Доллары переводим в рубли по курсу для себестоимости — так цены поставщиков можно сравнить.
+// Цена закупки у одного поставщика сейчас: { sid, cur, cmpUsd, costRub, costUsd, costText, payable, short, body }.
+// Поставщиков сравниваем по цене в долларах (cmpUsd): у Bulk Epin она одна, у FoxReload — из его долларового прайса.
+// costUsd/costRub — сколько реально спишется (в $ или ₽; рублёвый эквивалент — для проверки на убыток).
 async function supplierQuote(spec, o, force) {
   const sid = spec.supplier, rate = usdRate();
   if (sid === 'bulkepin') {
@@ -1273,35 +1274,39 @@ async function supplierQuote(spec, o, force) {
     const q = (await withRetry(() => bulkepin('POST', '/quote', body), force)).quote;
     const usd = Number(q?.total_usd);
     if (!(usd > 0)) throw new SupplierError('не назвал цену');
-    return { sid, cur: 'usd', costUsd: usd, costRub: usd * rate, costText: usdText(usd), payable: q.can_pay !== false,
+    return { sid, cur: 'usd', cmpUsd: usd, costUsd: usd, costRub: usd * rate, costText: usdText(usd), payable: q.can_pay !== false,
       short: `не хватает денег на балансе: нужно ${usdText(usd)}, есть ${usdText(q.balance)}`, body };
   }
   if (sid !== 'foxreload') throw new SupplierError('неизвестный поставщик');
   const item = foxItem(spec, o);
   const bal = await withRetry(foxBalances, force);
-  const text = x => x.cur === 'rub' ? rubText(x.total) : usdText(x.total);
+  const get = async (pid, cur) => {
+    const p = await withRetry(() => foxreload('GET', `/api/products/${encodeURIComponent(pid)}`, { currency: cur }), force);
+    return String(p?.currency).toLowerCase() === cur && p.price != null ? p : null;
+  };
   let why = 'нет в наличии';
   for (const pid of item.products) {
-    const opts = [];
-    // Цену в $ спрашиваем, только если на долларовом балансе что-то есть.
-    for (const cur of bal.usd > 0 ? ['rub', 'usd'] : ['rub']) {
-      let p;
-      try { p = await withRetry(() => foxreload('GET', `/api/products/${encodeURIComponent(pid)}`, { currency: cur }), force); }
-      catch (e) { if (e.status === 404) { why = 'товар пропал у поставщика'; break; } throw e; }
-      if (String(p.currency).toLowerCase() !== cur || p.price == null) continue;
-      if (!(p.quantity >= item.quantity)) { why = 'нет в наличии'; continue; }
-      const min = p.orderMinQuantity || 1, max = p.orderMaxQuantity;
-      if (item.quantity < min || (max && item.quantity > max)) { why = `сумма вне пределов поставщика: от ${min.toLocaleString('ru-RU')}${max ? ` до ${max.toLocaleString('ru-RU')}` : ''}`; continue; }
-      const total = decMul(p.price, item.quantity);
-      if (total) opts.push({ cur, total, costRub: cur === 'rub' ? Number(total) : Number(total) * rate, payable: bal[cur] >= Number(total) });
-    }
-    if (!opts.length) continue;
-    opts.sort((a, b) => a.costRub - b.costRub);
-    const best = opts.find(x => x.payable) || opts[0];
+    // Цена в $ — для сравнения и оплаты с долларового баланса; в ₽ — если долларов на балансе не хватает.
+    let pu, pr = null;
+    try {
+      pu = await get(pid, 'usd');
+      if (!(pu && bal.usd >= Number(decMul(pu.price, item.quantity)))) pr = await get(pid, 'rub');
+    } catch (e) { if (e.status === 404) { why = 'товар пропал у поставщика'; continue; } throw e; }
+    const p = pu || pr;
+    if (!p) continue;
+    if (!(p.quantity >= item.quantity)) { why = 'нет в наличии'; continue; }
+    const min = p.orderMinQuantity || 1, max = p.orderMaxQuantity;
+    if (item.quantity < min || (max && item.quantity > max)) { why = `сумма вне пределов поставщика: от ${min.toLocaleString('ru-RU')}${max ? ` до ${max.toLocaleString('ru-RU')}` : ''}`; continue; }
+    const usdT = pu ? decMul(pu.price, item.quantity) : null, rubT = pr ? decMul(pr.price, item.quantity) : null;
+    if (!usdT && !rubT) continue;
+    const cur = usdT && bal.usd >= Number(usdT) ? 'usd' : rubT && bal.rub >= Number(rubT) ? 'rub' : usdT && bal.usd > 0 ? 'usd' : rubT ? 'rub' : 'usd';
+    const total = cur === 'usd' ? usdT : rubT;
     return {
-      sid, cur: best.cur, costUsd: best.cur === 'usd' ? Number(best.total) : null, costRub: best.costRub, costText: text(best), payable: best.payable,
-      short: `не хватает денег на балансе: нужно ${opts.map(text).join(' или ')}, есть ${rubText(bal.rub)}${bal.usd > 0 ? ` и ${usdText(bal.usd)}` : ''}`,
-      body: { items: [{ itemId: pid, quantity: item.quantity, totalPrice: best.total, ...(Object.keys(item.note).length ? { note: item.note } : {}) }] },
+      sid, cur, cmpUsd: usdT ? Number(usdT) : Number(rubT) / rate,
+      costUsd: cur === 'usd' ? Number(total) : null, costRub: cur === 'usd' ? Number(total) * rate : Number(total),
+      costText: cur === 'usd' ? usdText(total) : rubText(total), payable: bal[cur] >= Number(total),
+      short: `не хватает денег на балансе: нужно ${[usdT && usdText(usdT), rubT && rubText(rubT)].filter(Boolean).join(' или ')}, есть ${rubText(bal.rub)}${bal.usd > 0 ? ` и ${usdText(bal.usd)}` : ''}`,
+      body: { items: [{ itemId: pid, quantity: item.quantity, totalPrice: total, ...(Object.keys(item.note).length ? { note: item.note } : {}) }] },
     };
   }
   throw new SupplierError(why);
@@ -1345,11 +1350,11 @@ async function supplierFulfill(orderId, { force = false, only = null } = {}) {
 
   supBusy.add(o.id);
   try {
-    // Цены у всех сразу, потом от дешёвого к дорогому: убыток, баланс. Кто прошёл — по очереди, пока кто-то не примет заказ.
+    // Цены у всех сразу, потом от дешёвого к дорогому (в долларах): убыток, баланс. Кто прошёл — по очереди, пока кто-то не примет заказ.
     const quotes = await Promise.all(ready.map(spec => supplierQuote(spec, o, force).catch(error => ({ sid: spec.supplier, error }))));
     const why = [], go = [];
     const net = o.amount * (1 - shopFeeFor(o.pay_method) / 100);
-    for (const q of quotes.filter(q => !q.error).sort((a, b) => a.costRub - b.costRub)) {
+    for (const q of quotes.filter(q => !q.error).sort((a, b) => a.cmpUsd - b.cmpUsd)) {
       const nm = supplierName(q.sid);
       if (!force && net - q.costRub < -o.amount * supMaxLossPct() / 100) {
         why.push(`${nm}: закупка в убыток — ${q.costText}${q.cur === 'rub' ? '' : ` ≈ ${Math.round(q.costRub).toLocaleString('ru-RU')} ₽`}, а покупатель заплатил ${o.amount.toLocaleString('ru-RU')} ₽`);
@@ -1721,7 +1726,7 @@ function refreshFoxCache(force = false) {
       const bal = await foxBalances();
       const want = foxProductIds(), prices = new Map();
       let fails = 0, lastErr = null;
-      for (const cur of bal.usd > 0 ? ['rub', 'usd'] : ['rub']) {
+      for (const cur of ['usd', 'rub']) {
         for (const cat of SUPPLIERS.foxreload.cats || []) {
           let cursor = null, pages = 0;
           try {
@@ -1740,8 +1745,11 @@ function refreshFoxCache(force = false) {
         }
       }
       for (const id of [...want].filter(id => !prices.has(id)).slice(0, 30)) {
-        try { prices.set(id, { rub: foxStockRow(await foxreload('GET', `/api/products/${encodeURIComponent(id)}`, { currency: 'rub' })) }); }
-        catch (e) { if (e.status === 404) prices.set(id, { missing: true }); }
+        try {
+          const e = {};
+          for (const cur of ['usd', 'rub']) e[cur] = foxStockRow(await foxreload('GET', `/api/products/${encodeURIComponent(id)}`, { currency: cur }));
+          prices.set(id, e);
+        } catch (e) { if (e.status === 404) prices.set(id, { missing: true }); }
       }
       // Категория не ответила — держим её старые цены.
       for (const [id, v] of foxCache.prices) if (!prices.has(id)) prices.set(id, v);
@@ -1772,20 +1780,23 @@ function refreshFoxCache(force = false) {
 // Позиция FoxReload для товара (qty — сумма Steam в валюте кошелька): цена в той валюте, которой заплатим при закупке.
 function foxOfferInfo(spec, { cur = 'RUB', qty = 1 } = {}) {
   const ids = spec.currencies ? spec.currencies[cur] || [] : [spec.product];
-  if (!ids.length) return { ref: '', offerName: `Нет пополнения в ${cur}`, costRub: null, stock: null, available: false };
+  if (!ids.length) return { ref: '', offerName: `Нет пополнения в ${cur}`, cmpUsd: null, costRub: null, stock: null, available: false };
   // У Steam — первый товар, в пределы которого помещается сумма (основной, потом резервный).
-  const fits = id => { const x = foxCache.prices.get(id)?.rub || foxCache.prices.get(id)?.usd; return x && qty >= x.min && (!x.max || qty <= x.max); };
+  const fits = id => { const x = foxCache.prices.get(id)?.usd || foxCache.prices.get(id)?.rub; return x && qty >= x.min && (!x.max || qty <= x.max); };
   const pid = ids.find(fits) || ids[0];
   const e = foxCache.prices.get(pid), rate = usdRate(), bal = foxCache.balances || { rub: 0, usd: 0 };
-  const opts = ['rub', 'usd'].map(c => e?.[c]).filter(x => x && x.price != null && (x.cur === 'rub' || x.cur === 'usd'))
-    .map(x => { const total = Number(decMul(x.price, qty)); return { cur: x.cur, total, costRub: x.cur === 'rub' ? total : total * rate }; })
-    .sort((a, b) => a.costRub - b.costRub);
-  const best = opts.find(x => bal[x.cur] >= x.total) || opts[0] || null;
-  const x = e?.rub || e?.usd;
+  const tot = c => e?.[c] && e[c].price != null && e[c].cur === c ? Number(decMul(e[c].price, qty)) : null;
+  const usdT = tot('usd'), rubT = tot('rub');
+  // Сравниваем по цене в $; платим долларами, если их хватает, иначе рублями.
+  const pay = usdT != null && bal.usd >= usdT ? 'usd' : rubT != null && bal.rub >= rubT ? 'rub' : null;
+  const cmpUsd = usdT ?? (rubT != null ? rubT / rate : null);
+  const x = e?.usd || e?.rub;
   return {
     ref: pid, offerName: spec.name || (spec.currencies ? `Steam Wallet, ${cur}` : null),
-    costRub: best?.costRub ?? null, costUsd: best?.cur === 'usd' ? best.total : null, payable: best ? bal[best.cur] >= best.total : null,
-    stock: x ? x.qty : null, available: !!best && x.qty >= qty && fits(pid), missing: !!e?.missing,
+    cmpUsd, payCur: pay || (usdT != null && bal.usd > 0 ? 'usd' : rubT != null ? 'rub' : 'usd'),
+    costUsd: pay === 'usd' ? usdT : null, costRub: pay === 'rub' ? rubT : usdT != null ? usdT * rate : rubT,
+    payable: cmpUsd == null ? null : !!pay,
+    stock: x ? x.qty : null, available: cmpUsd != null && x.qty >= qty && fits(pid), missing: !!e?.missing,
     offersError: !e && foxCache.error ? foxCache.error : null,
   };
 }
@@ -3025,17 +3036,19 @@ const routes = {
           info = supplierOfferInfo(spec, p);
           if (info.costUsd == null && supCosts.get(`${gId}/${p.id}`) > 0) info.costUsd = supCosts.get(`${gId}/${p.id}`); // последняя известная
         }
+        info.cmpUsd = info.costUsd ?? null;
+        info.payCur = 'usd';
         info.costRub = info.costUsd != null ? info.costUsd * rate : null;
         info.payable = info.costUsd == null || supCache.balance == null ? null : info.costUsd <= supCache.balance;
       }
       return { sid: spec.supplier, name: supplierName(spec.supplier), ready: supplierReady(spec.supplier), ...info };
     };
-    // Как при закупке: выбранный для товара поставщик или самый дешёвый из тех, у кого есть и хватает баланса.
+    // Как при закупке: выбранный для товара поставщик или самый дешёвый в $ из тех, у кого есть и хватает баланса.
     const attach = (row, specs, offers, lot) => {
       const cand = offers.filter(x => x.ready && (!lot.pick || x.sid === lot.pick));
-      const byCost = (a, b) => a.costRub - b.costRub;
-      const use = cand.filter(x => x.costRub != null && x.available && x.payable !== false).sort(byCost)[0]
-        || cand.filter(x => x.costRub != null).sort(byCost)[0] || cand[0] || offers.find(x => !lot.pick || x.sid === lot.pick) || offers[0];
+      const byCost = (a, b) => a.cmpUsd - b.cmpUsd;
+      const use = cand.filter(x => x.cmpUsd != null && x.available && x.payable !== false).sort(byCost)[0]
+        || cand.filter(x => x.cmpUsd != null).sort(byCost)[0] || cand[0] || offers.find(x => !lot.pick || x.sid === lot.pick) || offers[0];
       use.use = true;
       Object.assign(row, { supplier: use.sid, supplierName: use.name, offers, pick: lot.pick, auto: lot.auto,
         noStock: cand.length > 0 && cand.every(x => x.missing || x.stock === 0) });

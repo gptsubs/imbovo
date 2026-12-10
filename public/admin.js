@@ -525,8 +525,9 @@
         : x.stock != null ? `${x.stock.toLocaleString('ru-RU')} шт.`
         : x.costRub != null ? '<span class="pos">есть</span>'
         : `<small${x.offersError ? ` title="${esc(x.offersError)}"` : ''}>нет данных</small>`;
-      const costOf = x => x.costRub == null ? '<small>нет данных</small>'
-        : `${x.costUsd != null ? `${usd(x.costUsd)} <small>≈ ${rub(Math.round(x.costRub))}</small>` : rub(Math.round(x.costRub))}${x.payable === false ? ' <small class="neg" title="На балансе у поставщика меньше, чем стоит товар">мало баланса</small>' : ''}`;
+      // Цена в $ — по ней сравниваем поставщиков; рядом — сколько это в ₽ (или сколько спишется с рублёвого баланса FoxReload).
+      const costOf = x => x.cmpUsd == null ? '<small>нет данных</small>'
+        : `${usd(x.cmpUsd)} ${x.payable !== false && x.payCur === 'rub' ? `<small title="Сравниваем по цене в $, а спишется с рублёвого баланса поставщика">платим ${rub(Math.round(x.costRub))}</small>` : `<small>≈ ${rub(Math.round(x.costRub))}</small>`}${x.payable === false ? ' <small class="neg" title="На балансе у поставщика меньше, чем стоит товар">мало баланса</small>' : ''}`;
       const refOf = (r, x) => `${many(r) ? `<b class="sof-n">${esc(x.name)}</b> ` : ''}${x.offerName ? esc(x.offerName) : '<span class="mut">—</span>'}${many(r) ? '' : `<small class="mono sof-ref">${esc(x.ref)}</small>`}`;
       const whoCell = r => !r.offers ? '<span class="adm-pill">Вручную</span>'
         : !many(r) ? `<span class="adm-pill adm-p">${esc(r.offers[0].name)}</span>`
@@ -567,7 +568,7 @@
               <label><span>Курс $, ₽ (пусто — курс Bulk Epin)</span><input type="number" step="0.01" min="0" id="supRate" value="${d.rateSource === 'manual' ? d.rate : ''}" placeholder="${d.supplierRate ? Number(d.supplierRate).toFixed(2) : ''}"></label>
               <label><span>Допустимый убыток, % от заказа</span><input type="number" step="0.5" min="0" max="50" id="supLoss" value="${d.maxLossPct}"></label>
             </div>
-            <div class="sup-save"><small class="mut">Если закупка выйдет в минус больше допустимого, автозакуп не сработает и заказ придёт вам.${d.suppliers.length > 1 ? ' Товар, который есть у нескольких поставщиков, покупается у того, у кого дешевле, — или только у выбранного в таблице.' : ''}</small><button type="button" class="adm-btn adm-btn-accent adm-btn-sm" id="supSave">Сохранить</button></div>
+            <div class="sup-save"><small class="mut">Если закупка выйдет в минус больше допустимого, автозакуп не сработает и заказ придёт вам.${d.suppliers.length > 1 ? ' Товар, который есть у нескольких поставщиков, покупается у того, у кого дешевле в долларах, — или только у выбранного в таблице.' : ''}</small><button type="button" class="adm-btn adm-btn-accent adm-btn-sm" id="supSave">Сохранить</button></div>
           </div>
         </div>
         <div class="adm-panel price-panel">
