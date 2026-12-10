@@ -196,6 +196,7 @@ body.adm{min-height:100vh}
 .sup-table .sof-n{font-weight:600;font-size:12px;color:var(--ink-2)}
 .sup-table .sof.alt .sof-n{color:var(--muted)}
 .sup-table .sup-ref .sof{white-space:normal}
+.sup-table .sof .sof-ref{display:block;white-space:normal;overflow-wrap:anywhere}
 .sup-who small{display:block;margin-top:3px}
 .sup-pick{height:32px;max-width:190px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 8px;font-size:13px}
 .sup-cell .sup-pick{margin-top:3px}

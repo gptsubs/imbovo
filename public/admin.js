@@ -516,8 +516,8 @@
         : x.costRub != null ? '<span class="pos">есть</span>'
         : `<small${x.offersError ? ` title="${esc(x.offersError)}"` : ''}>нет данных</small>`;
       const costOf = x => x.costRub == null ? '<small>нет данных</small>'
-        : `${x.costUsd != null ? `${usd(x.costUsd)} <small>≈ ${rub(Math.round(x.costRub))}</small>` : rub(Math.round(x.costRub))}${x.payable === false ? ' <small class="neg" title="Не хватает баланса у поставщика">баланс</small>' : ''}`;
-      const refOf = (r, x) => `${many(r) ? `<b class="sof-n">${esc(x.name)}</b> ` : ''}${x.offerName ? esc(x.offerName) : '<span class="mut">—</span>'}${many(r) ? '' : `<small class="mono">${esc(x.ref)}</small>`}`;
+        : `${x.costUsd != null ? `${usd(x.costUsd)} <small>≈ ${rub(Math.round(x.costRub))}</small>` : rub(Math.round(x.costRub))}${x.payable === false ? ' <small class="neg" title="На балансе у поставщика меньше, чем стоит товар">мало баланса</small>' : ''}`;
+      const refOf = (r, x) => `${many(r) ? `<b class="sof-n">${esc(x.name)}</b> ` : ''}${x.offerName ? esc(x.offerName) : '<span class="mut">—</span>'}${many(r) ? '' : `<small class="mono sof-ref">${esc(x.ref)}</small>`}`;
       const whoCell = r => !r.offers ? '<span class="adm-pill">Вручную</span>'
         : !many(r) ? `<span class="adm-pill adm-p">${esc(r.offers[0].name)}</span>`
         : `<select class="sup-pick" data-pick-g="${esc(r.gameId)}" data-pick-p="${esc(r.packageId)}" aria-label="У кого покупать: ${esc(r.gameName)}, ${esc(r.title)}">
@@ -528,14 +528,19 @@
         : d.pricing.auto && r.autoPrice ? '<small>по наценке</small>'
         : !d.pricing.auto && r.markupPrice && r.markupPrice !== r.price ? `<small title="Такой будет цена, если включить цены по наценке">с наценкой ${rub(r.markupPrice)}</small>` : '';
       const chip = (k, label, n, cls = '') => `<button type="button" class="sup-chip${f === k ? ' on' : ''}${cls && n ? ' ' + cls : ''}" data-sf="${k}">${label} <b>${n}</b></button>`;
-      const balText = s => s.balances ? s.balances.map(b => b.cur === 'usd' ? usd(b.amount) : rub(Math.round(b.amount * 100) / 100)).join(' + ') : '—';
       const balRub = s => s.balances ? Math.round(s.balances.reduce((t, b) => t + (b.cur === 'usd' ? b.amount * d.rate : b.amount), 0)) : null;
+      // Баланс в двух валютах: крупно тот, где больше денег, второй и сумма — строкой ниже (иначе не влезает в карточку).
+      const balCell = s => {
+        if (!s.balances || !s.balances.length) return '<b>—</b><span>нет данных</span>';
+        const [a, ...rest] = s.balances.map(b => ({ text: b.cur === 'usd' ? '$' + Number(b.amount).toFixed(2) : rub(Math.round(b.amount * 100) / 100), eq: b.cur === 'usd' ? b.amount * d.rate : b.amount })).sort((x, y) => y.eq - x.eq);
+        return `<b>${a.text}</b><span>${rest.length ? `+ ${rest.map(x => x.text).join(' + ')} · всего ≈ ${rub(balRub(s))}` : s.balances[0].cur === 'usd' ? `≈ ${rub(balRub(s))}` : 'в рублях'}</span>`;
+      };
       box.innerHTML = `
         <div class="sup-top">
           <div class="sup-cards">${d.suppliers.map(s => `<div class="adm-panel">
               <div class="sup-head"><h3>${esc(s.name)}</h3>${!s.connected ? '<span class="adm-pill bad">нет API-ключа</span>' : s.error ? '<span class="adm-pill bad">нет связи</span>' : '<span class="adm-pill ok">подключён</span>'}</div>
               <div class="sup-kv">
-                <div><small>Баланс</small><b title="${esc(balText(s))}">${balText(s)}</b><span>${s.balances && s.balances.length > 1 ? `всего ≈ ${rub(balRub(s))}` : s.balances && s.balances[0].cur === 'usd' ? `≈ ${rub(balRub(s))}` : s.balances ? 'в рублях' : 'нет данных'}</span></div>
+                <div><small>Баланс</small>${balCell(s)}</div>
                 <div><small>Курс для расчёта</small><b>${Number(d.rate).toLocaleString('ru-RU', { maximumFractionDigits: 2 })} ₽</b><span>${esc(rateSrc)}</span></div>
                 <div><small>Товаров у него</small><b>${s.lots}</b><span>вручную: ${cnt.manual}</span></div>
                 <div><small>Цены проверены</small><b>${s.checkedAt ? when(s.checkedAt) : '—'}</b><span>обновляются автоматически</span></div>

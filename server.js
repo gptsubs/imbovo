@@ -1350,7 +1350,7 @@ async function supplierFulfill(orderId, { force = false, only = null } = {}) {
     for (const q of quotes.filter(q => !q.error).sort((a, b) => a.costRub - b.costRub)) {
       const nm = supplierName(q.sid);
       if (!force && net - q.costRub < -o.amount * supMaxLossPct() / 100) {
-        why.push(`${nm}: закупка в убыток — ${q.costText}${q.cur === 'rub' ? '' : ` ≈ ${Math.round(q.costRub)} ₽`}, а покупатель заплатил ${o.amount} ₽`);
+        why.push(`${nm}: закупка в убыток — ${q.costText}${q.cur === 'rub' ? '' : ` ≈ ${Math.round(q.costRub).toLocaleString('ru-RU')} ₽`}, а покупатель заплатил ${o.amount.toLocaleString('ru-RU')} ₽`);
       } else if (!q.payable) why.push(`${nm}: ${q.short}`);
       else go.push(q);
     }
