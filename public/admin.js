@@ -28,7 +28,7 @@
     'promo.create': 'новый промокод', 'promo.toggle': 'промокод вкл/выкл', 'promo.delete': 'удалён промокод',
     'review.hide': 'отзыв скрыт/показан', 'review.delete': 'удалён отзыв', 'review.reply.delete': 'удалён ответ на отзыв',
     'request.clear': 'заявки очищены', 'request.delete': 'удалена заявка', 'broadcast': 'рассылка',
-    'suppliers.auto': 'автозакуп вкл/выкл', 'suppliers.pick': 'поставщик товара', 'suppliers.markup': 'наценка', 'suppliers.settings': 'настройки поставщика',
+    'suppliers.auto': 'автозакуп вкл/выкл', 'suppliers.pick': 'поставщик товара', 'suppliers.data': 'данные от поставщика', 'suppliers.markup': 'наценка', 'suppliers.settings': 'настройки поставщика',
     'ref.settings': 'рефералы: условия', 'ref.payout': 'рефералы: выплата', 'ref.reject': 'рефералы: отказ в выводе', 'user.ref': 'рефералы: пользователь',
   };
   // Операции по балансу покупателя

@@ -1289,7 +1289,7 @@ async function supplierQuote(spec, o, force) {
       if (String(p.currency).toLowerCase() !== cur || p.price == null) continue;
       if (!(p.quantity >= item.quantity)) { why = 'нет в наличии'; continue; }
       const min = p.orderMinQuantity || 1, max = p.orderMaxQuantity;
-      if (item.quantity < min || (max && item.quantity > max)) { why = `сумма вне пределов поставщика: от ${min}${max ? ` до ${max}` : ''}`; continue; }
+      if (item.quantity < min || (max && item.quantity > max)) { why = `сумма вне пределов поставщика: от ${min.toLocaleString('ru-RU')}${max ? ` до ${max.toLocaleString('ru-RU')}` : ''}`; continue; }
       const total = decMul(p.price, item.quantity);
       if (total) opts.push({ cur, total, costRub: cur === 'rub' ? Number(total) : Number(total) * rate, payable: bal[cur] >= Number(total) });
     }
@@ -1424,7 +1424,7 @@ async function foxCreate(o, inPlan, more) {
       if (e.code !== 'ORDER_ALREADY_EXISTS') {
         // До оплаты денег не списано: при отказе — к следующему поставщику; при сбое связи — тоже, если он есть, иначе повторим.
         if (e.transient && !(inPlan && more)) return supplierRetry(o, e.message);
-        if (e.transient) foxDrop(o).catch(() => {});
+        if (e.transient) await foxDropOrphan(o);
         return giveUp(`не принял заказ: ${e.message}`);
       }
       try { fo = await foxByKey(o.sup_key); } catch (e2) { return supplierRetry(o, e2.message); }
@@ -1447,7 +1447,7 @@ async function foxCreate(o, inPlan, more) {
         try { now = await foxGetOrder(fo.id); } catch (e2) { return supplierRetry(o, e2.message); }
         if (now.status === 'active' || now.status === 'cancelled') {
           // Оплата не прошла (например, не хватило баланса) — деньги не списаны. Неоплаченный заказ отменяем.
-          if (now.status === 'active') foxreload('POST', `/api/orders/${encodeURIComponent(fo.id)}/cancel`).catch(() => {});
+          if (now.status === 'active') await foxreload('POST', `/api/orders/${encodeURIComponent(fo.id)}/cancel`).catch(() => {});
           return giveUp(e.message);
         }
         fo = now;
@@ -1469,6 +1469,14 @@ async function foxDrop(o) {
   const fo = o.sup_order_id ? await foxGetOrder(o.sup_order_id) : await foxByKey(o.sup_key);
   if (fo?.status === 'active') await foxreload('POST', `/api/orders/${encodeURIComponent(fo.id)}/cancel`);
 }
+// Связь оборвалась на создании заказа: он мог у FoxReload создаться (неоплаченным — денег это не стоит).
+// Отменяем его до перехода к другому поставщику; не вышло за 10 секунд — ещё раз через минуту.
+// Если FoxReload недоступен и тогда, неоплаченный заказ он сам отменит через 30 минут.
+async function foxDropOrphan(o) {
+  const done = foxDrop(o).then(() => true, () => false);
+  const ok = await Promise.race([done, new Promise(r => setTimeout(r, 10e3, false))]);
+  if (!ok) setTimeout(() => foxDrop(o).catch(e => console.error(`foxreload: не отменён заказ с ключом ${o.sup_key}:`, e.message)), 60e3).unref();
+}
 
 // Поставщик принял заказ (деньги у него списаны): наш заказ — «В работе».
 function supplierAccepted(o, supOrderId) {
@@ -1488,6 +1496,7 @@ function foxNorm(fo) {
   return {
     id: fo.id, status: FOX_STATUS[fo.status] || 'processing', raw: fo.status,
     codes: items.flatMap(i => Array.isArray(i.externalData) ? i.externalData : []),
+    codeDelivery: items.some(i => i.product?.deliveryType === 'code'),
     error: items.map(i => i.error).filter(Boolean).join('; ') || cancel || null,
     costUsd: String(fo.currency).toLowerCase() === 'usd' ? Number(fo.price) || null : null,
   };
@@ -1511,11 +1520,13 @@ async function applySupplierOrder(orderId, so) {
   const nm = supplierName(o.sup_supplier);
   if (so.status === 'completed') {
     const spec = supplierSpec(o.game_id, o.package_id, o.sup_supplier);
-    const needCode = spec?.kind === 'giftcards' || !!spec?.code;
-    // У FoxReload в externalData бывают и не коды (данные о пополнении) — в заказ пишем только у товаров с кодом.
-    const codes = o.sup_supplier === 'foxreload' && !needCode ? [] : (Array.isArray(so.codes) ? so.codes : [])
+    const needCode = spec?.kind === 'giftcards' || !!spec?.code || !!so.codeDelivery;
+    const got = (Array.isArray(so.codes) ? so.codes : [])
       .map(c => typeof c === 'string' ? c : c && (c.code || c.pin || c.key || c.value || c.link) || '')
       .map(c => String(c).trim()).filter(Boolean);
+    // У FoxReload в externalData бывают и не коды (данные о пополнении): покупателю — только у товаров с кодом, остальное — в журнал.
+    const codes = o.sup_supplier === 'foxreload' && !needCode ? [] : got;
+    if (o.sup_supplier === 'foxreload' && !needCode && got.length) logAdmin({ name: 'Автозакуп' }, 'suppliers.data', o.id, `FoxReload, заказ ${so.id}: ${got.join(' | ')}`.slice(0, 1000));
     if (codes.length && !o.code) {
       db.prepare(`UPDATE orders SET code = ?, code_set_at = datetime('now'), updated_at = datetime('now') WHERE id = ?`).run(codes.join('\n').slice(0, 2000), o.id);
     }
