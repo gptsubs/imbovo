@@ -210,6 +210,37 @@
   }
   await loadCatalog();
 
+  // ───────── Популярность — тот же порядок, что на витрине (rank.js) ─────────
+  // Своих счётчиков продаж нет: порядок игр и товаров — по рейтингу витрин конкурентов, как на сайте.
+  // game, lot — место игры и товара в этом порядке (скрытые — на своём месте).
+  // w — вес товара, как в «Популярном» на главной: игра — по месту среди видимых на сайте, товар — по месту в игре; скрытое — без веса.
+  // Steam — один товар со строкой на регион: w — все его быстрые суммы, region — суммы региона.
+  function popularity() {
+    const R = window.VGRank, game = new Map(), lot = new Map(), w = new Map(), region = new Map();
+    if (!R) return { game, lot, w, region };
+    R.sortGames(fullCatalog.games).forEach((g, i) => {
+      game.set(g.id, i);
+      R.sortPackages(g.id, (g.packages || []).slice()).forEach((p, j) => lot.set(g.id + '|' + p.id, j));
+    });
+    // Как в каталоге для покупателей: без скрытых игр и товаров и без игр, где не осталось товаров.
+    const shown = fullCatalog.games.filter(g => !g.hidden && (g.custom || g.partner || (g.packages || []).some(p => !p.hidden)));
+    R.sortGames(shown).forEach((g, rank) => {
+      const month = R.gameMonth(rank);
+      if (g.custom) {
+        const q = (g.custom.regions || []).filter(r => r.cur === 'RUB' || r.rate > 0)
+          .flatMap(r => (r.quick || []).map((a, i) => ({ cur: r.cur, s: R.steamScore(r.cur, i) }))).sort((a, b) => b.s - a.s);
+        R.lotWeights(month, q.length).forEach((x, j) => {
+          region.set(g.id + '|' + q[j].cur, (region.get(g.id + '|' + q[j].cur) || 0) + x);
+          w.set(g.id + '|', (w.get(g.id + '|') || 0) + x);
+        });
+        return;
+      }
+      const ps = R.sortPackages(g.id, g.packages.filter(p => !p.hidden));
+      R.lotWeights(month, ps.length).forEach((x, j) => w.set(g.id + '|' + ps[j].id, x));
+    });
+    return { game, lot, w, region };
+  }
+
   // ───────── Статистика за период ─────────
   // Период выбирается над карточками и запоминается в этом браузере. Карточки сравнивают его с таким же прошлым периодом
   // на тот же момент (сегодня — со вчера до этого часа). Вкладка «Статистика» — график и разбивка за тот же период.
@@ -477,6 +508,8 @@
   let tab = 'orders';
   const expandedGames = new Set();
   let supLoaded = false, supForce = false;
+  // Порядок товаров во вкладке «Поставщики»: 'pop' — все подряд по популярности, 'games' — по играм. Запоминается в браузере.
+  let supOrder = store.get('vaigame-adm-suporder') === 'games' ? 'games' : 'pop';
 
   const supNameOf = (s, id) => s.options.find(x => x.id === id)?.name || id;
   // Закупка у поставщика по заказу: статус, номер у поставщика, ошибка и кнопки «Закупить» / «Проверить».
@@ -622,7 +655,7 @@
       await loadCatalog();
       box.innerHTML = `<div class="cat-bar"><button type="button" class="adm-btn adm-btn-accent" id="addGame">+ Добавить игру или сервис</button>
         <small class="mut">Ручные игры и товары выдаёте вы: после оплаты заказ появится во вкладке «Заказы» и будет ждать выдачи.</small></div>
-        <div class="cat-list">${fullCatalog.games.map(catCard).join('')}</div><p class="empty" id="catNone" hidden>Игр не найдено.</p>`;
+        <div class="cat-list">${(window.VGRank ? VGRank.sortGames(fullCatalog.games) : fullCatalog.games).map(catCard).join('')}</div><p class="empty" id="catNone" hidden>Игр не найдено.</p>`;
       $('#addGame').onclick = () => openGameModal(null);
       bindCatalog(box.querySelector('.cat-list'));
       box.querySelectorAll('.cat-card').forEach(initCard);
@@ -653,6 +686,13 @@
         if (f === 'off' && !off(r)) return false;
         return !ql || [r.gameName, r.title, ...(r.offers || [{ name: 'вручную' }]).flatMap(x => [x.name, x.ref || '', x.offerName || ''])].join(' ').toLowerCase().includes(ql);
       });
+      // Порядок как на сайте. «Популярные сверху» — все товары подряд, от самых покупаемых к редким (скрытые на сайте — в конце);
+      // «По играм» — игры и товары в игре в том же порядке. Регионы Steam — один товар: держатся вместе, самый покупаемый регион первым.
+      const pop = popularity(), byPop = supOrder === 'pop';
+      const gi = r => pop.game.get(r.gameId) ?? 1e6, li = r => pop.lot.get(r.gameId + '|' + r.packageId) ?? 1e6;
+      const wt = r => (r.hidden ? 0 : pop.w.get(r.gameId + '|' + r.packageId) || 0), rw = r => (r.region && pop.region.get(r.gameId + '|' + r.region)) || 0;
+      rows.sort(byPop ? (a, b) => wt(b) - wt(a) || gi(a) - gi(b) || li(a) - li(b) || rw(b) - rw(a)
+        : (a, b) => gi(a) - gi(b) || li(a) - li(b) || rw(b) - rw(a));
       // Регионы Steam — один товар у поставщиков: выбор поставщика и автозакуп общие, переключатели только в первой строке.
       const keyN = new Map(), keySeen = new Set();
       for (const r of rows) keyN.set(r.gameId + '|' + r.packageId, (keyN.get(r.gameId + '|' + r.packageId) || 0) + 1);
@@ -699,6 +739,20 @@
         const [a, ...rest] = s.balances.map(b => ({ text: b.cur === 'usd' ? '$' + Number(b.amount).toFixed(2) : rub(Math.round(b.amount * 100) / 100), eq: b.cur === 'usd' ? b.amount * d.rate : b.amount })).sort((x, y) => y.eq - x.eq);
         return `<b>${a.text}</b><span>${rest.length ? `+ ${rest.map(x => x.text).join(' + ')} · всего ≈ ${rub(balRub(s))}` : s.balances[0].cur === 'usd' ? `≈ ${rub(balRub(s))}` : 'в рублях'}</span>`;
       };
+      // Строки таблицы: заголовок игры (только «По играм») и товар; в общем списке у товара — иконка и название игры.
+      const hidPill = r => (r.hidden ? ' <span class="adm-pill">скрыт на сайте</span>' : '');
+      const groupTr = g => `<tr class="sup-g"><td colspan="8"><div class="gm"><img src="${esc(gIcon(g))}" alt=""><b>${esc(g.name)}</b><small>${g.rows.length} ${plural(g.rows.length, 'товар', 'товара', 'товаров')}</small>
+            ${!g.custom && g.rows.some(r => r.supplier) ? `<label class="mk-in" title="Своя наценка для этой игры. Пусто — общая ${d.pricing.markup}%">наценка <input type="number" min="0" max="300" step="1" data-mk="${esc(g.id)}" value="${g.markup ?? ''}" placeholder="${d.pricing.markup}">%</label>` : ''}</div></td></tr>`;
+      const rowTr = r => `<tr class="${r.hidden ? 'row-muted' : ''}">
+            <td>${byPop ? `<div class="gm sup-gm"><img src="${esc(gIcon(r))}" alt=""><span><b>${esc(r.title)}</b>${hidPill(r)}<small>${esc(r.gameName)}</small></span></div>` : `<b>${esc(r.title)}</b>${hidPill(r)}`}</td>
+            <td class="num">${rub(r.price)}${priceNote(r)}</td>
+            <td class="sup-who">${whoCell(r)}</td>
+            <td class="sup-ref">${r.offers ? per(r, x => refOf(r, x)) : '<small>выдаёт оператор</small>'}</td>
+            <td class="num">${r.offers ? per(r, costOf) : '—'}</td>
+            <td class="num ${r.profitRub == null ? '' : r.profitRub < 0 ? 'neg' : 'pos'}">${r.profitRub != null ? `${r.profitRub > 0 ? '+' : ''}${rub(r.profitRub)}<small>${r.marginPct}%</small>` : '—'}</td>
+            <td>${r.offers ? per(r, stockOf) : '—'}</td>
+            <td>${r.supplier && r.shared && !r.lead ? '<small>как в первой строке</small>' : r.supplier ? `<button type="button" class="tgl${r.auto ? ' on' : ''}" data-auto-g="${esc(r.gameId)}" data-auto-p="${esc(r.packageId)}" aria-pressed="${r.auto}" aria-label="Автозакуп: ${esc(r.gameName)}, ${esc(r.title)}" title="${r.auto ? 'Автозакуп включён' : 'Выключен — выдача вручную'}"></button>` : '—'}</td>
+          </tr>`;
       box.innerHTML = `
         <div class="sup-top">
           <div class="sup-cards">${d.suppliers.map(s => `<div class="adm-panel">
@@ -740,20 +794,9 @@
             </div>
           </div>
         </div>
-        <div class="sup-chips">${chip('', 'Все', cnt.all)}${chip('sup', 'Через поставщика', cnt.sup)}${chip('manual', 'Вручную', cnt.manual)}${chip('loss', 'В минус', cnt.loss, 'bad')}${chip('stock', 'Нет в наличии', cnt.stock, 'bad')}${chip('off', 'Автозакуп выкл.', cnt.off)}</div>
-        <div class="adm-table sup-table">${rows.length ? `<table><thead><tr><th>Товар</th><th class="num">Цена</th><th>Поставщик</th><th>Позиция у поставщика</th><th class="num">Себестоимость</th><th class="num">Прибыль</th><th>Наличие</th><th>Автозакуп</th></tr></thead><tbody>${groups.map(g => `
-          <tr class="sup-g"><td colspan="8"><div class="gm"><img src="${esc(gIcon(g))}" alt=""><b>${esc(g.name)}</b><small>${g.rows.length} ${plural(g.rows.length, 'товар', 'товара', 'товаров')}</small>
-            ${!g.custom && g.rows.some(r => r.supplier) ? `<label class="mk-in" title="Своя наценка для этой игры. Пусто — общая ${d.pricing.markup}%">наценка <input type="number" min="0" max="300" step="1" data-mk="${esc(g.id)}" value="${g.markup ?? ''}" placeholder="${d.pricing.markup}">%</label>` : ''}</div></td></tr>
-          ${g.rows.map(r => `<tr class="${r.hidden ? 'row-muted' : ''}">
-            <td><b>${esc(r.title)}</b>${r.hidden ? ' <span class="adm-pill">скрыт на сайте</span>' : ''}</td>
-            <td class="num">${rub(r.price)}${priceNote(r)}</td>
-            <td class="sup-who">${whoCell(r)}</td>
-            <td class="sup-ref">${r.offers ? per(r, x => refOf(r, x)) : '<small>выдаёт оператор</small>'}</td>
-            <td class="num">${r.offers ? per(r, costOf) : '—'}</td>
-            <td class="num ${r.profitRub == null ? '' : r.profitRub < 0 ? 'neg' : 'pos'}">${r.profitRub != null ? `${r.profitRub > 0 ? '+' : ''}${rub(r.profitRub)}<small>${r.marginPct}%</small>` : '—'}</td>
-            <td>${r.offers ? per(r, stockOf) : '—'}</td>
-            <td>${r.supplier && r.shared && !r.lead ? '<small>как в первой строке</small>' : r.supplier ? `<button type="button" class="tgl${r.auto ? ' on' : ''}" data-auto-g="${esc(r.gameId)}" data-auto-p="${esc(r.packageId)}" aria-pressed="${r.auto}" aria-label="Автозакуп: ${esc(r.gameName)}, ${esc(r.title)}" title="${r.auto ? 'Автозакуп включён' : 'Выключен — выдача вручную'}"></button>` : '—'}</td>
-          </tr>`).join('')}`).join('')}</tbody></table>` : '<p class="empty">Товаров не найдено.</p>'}</div>`;
+        <div class="sup-chips">${chip('', 'Все', cnt.all)}${chip('sup', 'Через поставщика', cnt.sup)}${chip('manual', 'Вручную', cnt.manual)}${chip('loss', 'В минус', cnt.loss, 'bad')}${chip('stock', 'Нет в наличии', cnt.stock, 'bad')}${chip('off', 'Автозакуп выкл.', cnt.off)}
+          <div class="st-seg sup-order" role="group" aria-label="Порядок товаров">${[['pop', 'Популярные сверху', 'Все товары подряд — от самых покупаемых к редким, в том же порядке, что «Популярное» на сайте (рейтинг витрин конкурентов, не наши продажи). Скрытые на сайте — в конце'], ['games', 'По играм', 'По играм, как на сайте: популярные игры выше, внутри игры — популярные товары выше. Здесь же — своя наценка для игры']].map(([k, label, tip]) => `<button type="button" data-so="${k}" class="${supOrder === k ? 'on' : ''}" aria-pressed="${supOrder === k}" title="${tip}">${label}</button>`).join('')}</div></div>
+        <div class="adm-table sup-table">${rows.length ? `<table><thead><tr><th>Товар</th><th class="num">Цена</th><th>Поставщик</th><th>Позиция у поставщика</th><th class="num">Себестоимость</th><th class="num">Прибыль</th><th>Наличие</th><th>Автозакуп</th></tr></thead><tbody>${byPop ? rows.map(rowTr).join('') : groups.map(g => groupTr(g) + g.rows.map(rowTr).join('')).join('')}</tbody></table>` : '<p class="empty">Товаров не найдено.</p>'}</div>`;
       box.querySelectorAll('[data-pick-g]').forEach(sel => (sel.onchange = async () => {
         sel.disabled = true;
         try {
@@ -793,6 +836,7 @@
         } catch (e) { toast(e.message); }
       }));
       box.querySelectorAll('[data-sf]').forEach(b => (b.onclick = () => { $('#supFilter').value = b.dataset.sf; renderTab(); }));
+      box.querySelectorAll('[data-so]').forEach(b => (b.onclick = () => { supOrder = b.dataset.so; store.set('vaigame-adm-suporder', supOrder); renderTab(); }));
       box.querySelectorAll('[data-auto-g]').forEach(b => (b.onclick = async () => {
         const on = !b.classList.contains('on');
         b.disabled = true;
@@ -1416,7 +1460,7 @@
     return `<div class="cat-body">
       <div class="pkg-table">
         <div class="pkg-head" aria-hidden="true"><span>Товар</span><span>Цена, ₽</span><span title="Как во вкладке «Поставщики»: цена с комиссией за оплату минус доля платёжной системы и закупка у поставщика">Прибыль</span><span>На сайте</span><span></span></div>
-        ${(g.packages || []).map(pkgRow).join('')}
+        ${(window.VGRank ? VGRank.sortPackages(g.id, (g.packages || []).slice()) : g.packages || []).map(pkgRow).join('')}
       </div>
       <p class="cat-hint">Пустая цена — не закреплена: серым видна цена сейчас (из каталога или по наценке). Пустое название — как в каталоге. Описание покупатель видит в «Ваш заказ», когда выбирает товар.</p>
       ${bar}</div>`;

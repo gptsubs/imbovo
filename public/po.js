@@ -17,52 +17,9 @@
   };
   const svg = (id, cls) => `<svg class="i${cls ? ' ' + cls : ''}"><use href="#i-${id}"/></svg>`;
 
-  /* Порядок игр — от самых покупаемых. Сводный рейтинг (Борда) по витринам конкурентов, декабрь 2026:
-     Plati.market — счётчик «Продано» (вес ×2) и раздел «Популярные»; Kupikod — «Хиты» и список игровой валюты;
-     Playerok — ряд популярных игр; RuStore Киоск — «Популярно», «Рекомендуем», «Игровая валюта»;
-     LootBar — «Популярные игры с пополнением»; DTF Маркет — витрина. Учитывались только игры, которые есть у нас.
-     Игр, которых нет на этих витринах, — в порядке нашего каталога, после остальных. */
-  const GAME_ORDER = ['steam', 'playstation', 'app-store', 'roblox', 'pubg', 'xbox-game-pass', 'genshin', 'free-fire', 'mlbb',
-    'xbox', 'battle-net', 'delta-force', 'telegram-premium', 'nintendo', 'hsr', 'zzz', 'arena-breakout', 'fortnite', 'blood-strike',
-    'valorant', 'minecraft', 'wuthering-waves', 'arena-breakout-infinite', 'apex-legends', 'discord-nitro', 'arknights-endfield',
-    'league-of-legends', 'marvel-rivals', 'ea-fc', 'super-sus', 'where-winds-meet', 'pubg-new-state', 'state-of-survival',
-    'honor-of-kings', 'google-play'];
-  PO.GAME_ORDER = GAME_ORDER;
-
-  /* Порядок товаров внутри игры: метки «Популярный»/«Best seller» у Midasbuy и Codashop, товар по умолчанию у Kupikod,
-     первые позиции у LootBar и Playerok. Пропуски и подписки обычно продаются чаще всего. Остальные — после, как в каталоге. */
-  const PKG_ORDER = {
-    roblox: ['r500', 'r1000', 'r800', 'gc10_us', 'r2000', 'r300', 'r4500', 'r10000', 'plus1m'],
-    pubg: ['u325', 'u60', 'u660', 'ep50', 'u1800', 'prime1', 'u3850', 'u8100'],
-    genshin: ['welkin', 'c60', 'c330', 'c1090', 'c2240', 'c3880', 'c8080'],
-    hsr: ['pass', 'o60', 'o330', 'o1090', 'o2240', 'o3880'],
-    mlbb: ['wpass_ru', 'd275_ru', 'd165_ru', 'd565_ru', 'wpass_gl', 'd86_gl', 'd257_gl', 'd1155_ru', 'd55_ru', 'twilight_gl'],
-    'free-fire': ['d110_cis', 'd341_cis', 'week_cis', 'd572_cis', 'month_cis', 'd1166_cis', 'd520_gl'],
-    valorant: ['vp475_ru', 'vp1000_ru', 'vp1000_eu', 'vp2050_ru', 'vp240_ru', 'vp10_us', 'vp500_tr', 'vp3650_ru'],
-    minecraft: ['java_pc', 'm1720', 'm330', 'm3500'],
-    'telegram-premium': ['m3', 'm6', 'm12'],
-    'arknights-endfield': ['mpass', 'o6', 'o26', 'o40', 'o68'],
-    'delta-force': ['c320', 'c60', 'c460', 'c750', 'c1480'],
-    zzz: ['interknot', 'm60', 'm330', 'm1090', 'm2240', 'm3880'],
-    'wuthering-waves': ['sub', 'l60', 'l330', 'l1090', 'l2240'],
-    'where-winds-meet': ['mpass', 'n60', 'n180', 'n300', 'n600', 'n900'],
-    'blood-strike': ['g105', 'g320', 'pass_elite', 'g540', 'g1100', 'g2260'],
-    'honor-of-kings': ['weekly', 't80', 't240', 't400', 't560', 't830', 't1245', 't2508'],
-    'arena-breakout': ['b66', 'b335', 'b675', 'b1690', 'b3400', 'b6820'],
-    'arena-breakout-infinite': ['b100', 'b500', 'bp_adv', 'b1000', 'b2500', 'b5000'],
-    'marvel-rivals': ['l500', 'l100', 'l1000', 'l2180', 'l5680', 'l11680'],
-    'whiteout-survival': ['fs99', 'fs299', 'fs499', 'fs999', 'fs1999', 'fs4999'],
-    'stumble-guys': ['g800', 'g250', 'g1600', 'g5000'],
-    playstation: ['tr250', 'tr500', 'tr1000', 'us10', 'tr750', 'tr1500', 'us25', 'tr2000', 'us5', 'us50', 'tr3000', 'us100', 'pl100', 'us75'],
-    'xbox-game-pass': ['prem1', 'ult3', 'ess1', 'prem3', 'ess3', 'ess6', 'ess12'],
-    'app-store': ['tr100', 'tr200', 'tr250', 'tr400', 'tr50', 'tr500', 'tr750', 'tr1000', 'tr1500', 'tr2000'],
-    'google-play': ['us10', 'us5', 'tr100', 'us15', 'tr250', 'us25', 'tr500', 'us50', 'tr1000', 'us100'],
-    'discord-nitro': ['nitro1', 'basic1'],
-    fortnite: ['vb800', 'vb2400', 'crew1m', 'vb4500', 'vb12500', 'starter', 'eu10', 'eu25', 'eu50'],
-    'battle-net': ['us20', 'eu20', 'us10', 'wow60_eu', 'us50', 'eu50', 'us5', 'eu100'],
-    nintendo: ['us10', 'us20', 'eu15', 'us5', 'eu25', 'us35', 'us50', 'eu50'],
-    xbox: ['us10', 'us20', 'us25', 'eu10', 'us15', 'eu25', 'us50', 'us5'],
-  };
+  // Порядок игр и товаров по популярности — общий с админкой, в rank.js. Не загрузился — порядок каталога, витрина работает.
+  const RANK = window.VGRank || { GAME_ORDER: [], sortGames: gs => gs.slice(), sortPackages: (id, ps) => ps, gameMonth: () => 1, lotWeights: (m, n) => new Array(n).fill(7), steamScore: () => 0 };
+  PO.GAME_ORDER = RANK.GAME_ORDER;
 
   const GROUP = { steam: 'wallets', playstation: 'wallets', 'app-store': 'wallets', 'google-play': 'wallets', xbox: 'wallets',
     'battle-net': 'wallets', nintendo: 'wallets', 'telegram-premium': 'subs', 'xbox-game-pass': 'subs', 'discord-nitro': 'subs', exitlag: 'subs' };
@@ -205,11 +162,10 @@
 
   // Steam продаётся на любую сумму; для витрины берём быстрые суммы каждого региона.
   function steamLots(g) {
-    const RW = { RUB: 1, KZT: 0.36, USD: 0.26, UAH: 0.2 }, AW = [0.78, 1, 0.56, 0.36, 0.16];
     const out = [];
     PO.steamRegions(g).forEach(r => (r.quick || []).forEach((a, i) => out.push({
       id: r.cur.toLowerCase() + '-' + a, title: `${money(a, r.sign)} на баланс Steam`, price: steamPrice(g, a, r),
-      _sub: [r.cur.toLowerCase(), `${r.label} · ${r.sign}`], _score: (RW[r.cur] || 0.15) * (AW[i] == null ? 0.1 : AW[i]),
+      _sub: [r.cur.toLowerCase(), `${r.label} · ${r.sign}`], _score: RANK.steamScore(r.cur, i),
       steam: { cur: r.cur, sign: r.sign, amount: a },
     })));
     return out.sort((a, b) => b._score - a._score);
@@ -221,23 +177,18 @@
   // Вес товара только для порядка (игра — по месту в рейтинге, товар — по Ципфу). Нигде не показывается.
   PO.prepare = games => {
     const raw = games.filter(g => !g.hidden);
-    list = raw.map((g, i) => ({ g, r: GAME_ORDER.includes(g.id) ? GAME_ORDER.indexOf(g.id) : 100 + i })).sort((a, b) => a.r - b.r).map(x => x.g);
+    list = RANK.sortGames(raw);
     all = [];
     list.forEach((g, rank) => {
-      if (g.packages && g.packages.length) {
-        // Самый покупаемый товар — первым: он же выбран по умолчанию на странице игры.
-        const ord = PKG_ORDER[g.id] || [];
-        const pos = new Map(g.packages.map((p, i) => [p, ord.includes(p.id) ? ord.indexOf(p.id) : 50 + i]));
-        g.packages.sort((a, b) => pos.get(a) - pos.get(b));
-      }
+      // Самый покупаемый товар — первым: он же выбран по умолчанию на странице игры.
+      if (g.packages && g.packages.length) RANK.sortPackages(g.id, g.packages);
       const ps = g.custom ? steamLots(g) : (g.packages || []);
-      const month = Math.round((4800 * Math.pow(0.85, rank) + 40) * 4.3);
-      const w = ps.map((_, i) => 1 / Math.pow(i + 1, 0.95)), sw = w.reduce((a, b) => a + b, 0) || 1;
+      const lw = RANK.lotWeights(RANK.gameMonth(rank), ps.length);
       const items = ps.map((p, i) => {
         const pt = parseTitle(p.title);
         const [sub, subName] = subOf(g, p);
         const it = { id: p.id, g, title: p.title, price: p.price, sub, subName, big: pt.big, unit: pt.unit, note: pt.note,
-          w: Math.max(7, Math.round(month * w[i] / sw)), steam: p.steam };
+          w: lw[i], steam: p.steam };
         if (p.steam) { it.big = money(p.steam.amount, p.steam.sign); it.unit = 'на баланс Steam'; it.note = subName.split(' · ')[0]; }
         return it;
       });

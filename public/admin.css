@@ -231,6 +231,10 @@ body.adm{min-height:100vh}
 .sup-table .mk-in{margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted);font-weight:600;white-space:nowrap}
 .sup-table .mk-in input{width:64px;height:30px;border-radius:9px;border:1px solid var(--line);background:var(--surface);padding:0 8px;font-weight:700;font-size:13px;color:var(--ink);text-align:right}
 .sup-table tr.sup-g .gm{min-width:0}
+/* Порядок товаров: «Популярные сверху» — общий список, у товара иконка и название игры */
+.sup-chips .sup-order{margin-left:auto}
+.sup-table .sup-gm{min-width:0;gap:9px}
+.sup-table .sup-gm img{width:22px;height:22px;border-radius:6px}
 .cat-hint{margin-top:10px;font-size:12.5px;color:var(--muted);line-height:1.45}
 @media (max-width:960px){
   .price-grid{grid-template-columns:1fr}
