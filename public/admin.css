@@ -235,6 +235,11 @@ body.adm{min-height:100vh}
 .sup-chips .sup-order{margin-left:auto}
 .sup-table .sup-gm{min-width:0;gap:9px}
 .sup-table .sup-gm img{width:22px;height:22px;border-radius:6px}
+/* «По играм»: игра свёрнута до строки со сводкой, нажатие показывает её товары (как во вкладке «Товары и цены») */
+.sup-table .sup-gt{display:flex;align-items:center;gap:10px;flex:1;min-width:0;flex-wrap:wrap;text-align:left;padding:2px 0}
+.sup-table .sup-gt svg{flex:none;color:var(--muted);transition:transform .15s}
+.sup-table tr.sup-g.open .sup-gt svg{transform:rotate(90deg)}
+.sup-table tr.sup-g:hover td{background:var(--chip-hover)}
 .cat-hint{margin-top:10px;font-size:12.5px;color:var(--muted);line-height:1.45}
 @media (max-width:960px){
   .price-grid{grid-template-columns:1fr}

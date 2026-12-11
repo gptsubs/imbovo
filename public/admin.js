@@ -510,6 +510,9 @@
   let supLoaded = false, supForce = false;
   // Порядок товаров во вкладке «Поставщики»: 'pop' — все подряд по популярности, 'games' — по играм. Запоминается в браузере.
   let supOrder = store.get('vaigame-adm-suporder') === 'games' ? 'games' : 'pop';
+  // «По играм» игры свёрнуты, как во вкладке «Товары и цены»: здесь — раскрытые (до перезагрузки страницы).
+  const supOpen = new Set();
+  const ICON_CHEV = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
   const supNameOf = (s, id) => s.options.find(x => x.id === id)?.name || id;
   // Закупка у поставщика по заказу: статус, номер у поставщика, ошибка и кнопки «Закупить» / «Проверить».
@@ -740,10 +743,15 @@
         return `<b>${a.text}</b><span>${rest.length ? `+ ${rest.map(x => x.text).join(' + ')} · всего ≈ ${rub(balRub(s))}` : s.balances[0].cur === 'usd' ? `≈ ${rub(balRub(s))}` : 'в рублях'}</span>`;
       };
       // Строки таблицы: заголовок игры (только «По играм») и товар; в общем списке у товара — иконка и название игры.
+      // «По играм» игра свёрнута до строки со сводкой, нажатие показывает товары. При поиске и фильтре раскрыто всё найденное.
+      const filtering = !!(f || ql), isOpen = id => filtering || supOpen.has(id);
       const hidPill = r => (r.hidden ? ' <span class="adm-pill">скрыт на сайте</span>' : '');
-      const groupTr = g => `<tr class="sup-g"><td colspan="8"><div class="gm"><img src="${esc(gIcon(g))}" alt=""><b>${esc(g.name)}</b><small>${g.rows.length} ${plural(g.rows.length, 'товар', 'товара', 'товаров')}</small>
+      const groupFlags = g => [[g.rows.filter(loss).length, 'в минус', ' bad'], [g.rows.filter(noStock).length, 'нет в наличии', ' bad'], [g.rows.filter(off).length, 'автозакуп выкл.', '']]
+        .filter(([n]) => n).map(([n, label, cls]) => `<span class="adm-pill${cls}">${label}: ${n}</span>`).join('');
+      const groupTr = g => `<tr class="sup-g${isOpen(g.id) ? ' open' : ''}"><td colspan="8"><div class="gm">
+            <button type="button" class="sup-gt" data-sup-g="${esc(g.id)}" aria-expanded="${isOpen(g.id)}">${ICON_CHEV}<img src="${esc(gIcon(g))}" alt=""><b>${esc(g.name)}</b><small>${g.rows.length} ${plural(g.rows.length, 'товар', 'товара', 'товаров')}</small>${groupFlags(g)}</button>
             ${!g.custom && g.rows.some(r => r.supplier) ? `<label class="mk-in" title="Своя наценка для этой игры. Пусто — общая ${d.pricing.markup}%">наценка <input type="number" min="0" max="300" step="1" data-mk="${esc(g.id)}" value="${g.markup ?? ''}" placeholder="${d.pricing.markup}">%</label>` : ''}</div></td></tr>`;
-      const rowTr = r => `<tr class="${r.hidden ? 'row-muted' : ''}">
+      const rowTr = (r, g) => `<tr class="${r.hidden ? 'row-muted' : ''}"${g ? ` data-g="${esc(g.id)}"${isOpen(g.id) ? '' : ' hidden'}` : ''}>
             <td>${byPop ? `<div class="gm sup-gm"><img src="${esc(gIcon(r))}" alt=""><span><b>${esc(r.title)}</b>${hidPill(r)}<small>${esc(r.gameName)}</small></span></div>` : `<b>${esc(r.title)}</b>${hidPill(r)}`}</td>
             <td class="num">${rub(r.price)}${priceNote(r)}</td>
             <td class="sup-who">${whoCell(r)}</td>
@@ -795,8 +803,8 @@
           </div>
         </div>
         <div class="sup-chips">${chip('', 'Все', cnt.all)}${chip('sup', 'Через поставщика', cnt.sup)}${chip('manual', 'Вручную', cnt.manual)}${chip('loss', 'В минус', cnt.loss, 'bad')}${chip('stock', 'Нет в наличии', cnt.stock, 'bad')}${chip('off', 'Автозакуп выкл.', cnt.off)}
-          <div class="st-seg sup-order" role="group" aria-label="Порядок товаров">${[['pop', 'Популярные сверху', 'Все товары подряд — от самых покупаемых к редким, в том же порядке, что «Популярное» на сайте (рейтинг витрин конкурентов, не наши продажи). Скрытые на сайте — в конце'], ['games', 'По играм', 'По играм, как на сайте: популярные игры выше, внутри игры — популярные товары выше. Здесь же — своя наценка для игры']].map(([k, label, tip]) => `<button type="button" data-so="${k}" class="${supOrder === k ? 'on' : ''}" aria-pressed="${supOrder === k}" title="${tip}">${label}</button>`).join('')}</div></div>
-        <div class="adm-table sup-table">${rows.length ? `<table><thead><tr><th>Товар</th><th class="num">Цена</th><th>Поставщик</th><th>Позиция у поставщика</th><th class="num">Себестоимость</th><th class="num">Прибыль</th><th>Наличие</th><th>Автозакуп</th></tr></thead><tbody>${byPop ? rows.map(rowTr).join('') : groups.map(g => groupTr(g) + g.rows.map(rowTr).join('')).join('')}</tbody></table>` : '<p class="empty">Товаров не найдено.</p>'}</div>`;
+          <div class="st-seg sup-order" role="group" aria-label="Порядок товаров">${[['pop', 'Популярные сверху', 'Все товары подряд — от самых покупаемых к редким, в том же порядке, что «Популярное» на сайте (рейтинг витрин конкурентов, не наши продажи). Скрытые на сайте — в конце'], ['games', 'По играм', 'По играм, как на сайте: популярные игры выше, внутри игры — популярные товары выше. Игры свёрнуты — нажмите на игру, чтобы увидеть товары. Здесь же — своя наценка для игры']].map(([k, label, tip]) => `<button type="button" data-so="${k}" class="${supOrder === k ? 'on' : ''}" aria-pressed="${supOrder === k}" title="${tip}">${label}</button>`).join('')}</div></div>
+        <div class="adm-table sup-table">${rows.length ? `<table><thead><tr><th>Товар</th><th class="num">Цена</th><th>Поставщик</th><th>Позиция у поставщика</th><th class="num">Себестоимость</th><th class="num">Прибыль</th><th>Наличие</th><th>Автозакуп</th></tr></thead><tbody>${byPop ? rows.map(r => rowTr(r)).join('') : groups.map(g => groupTr(g) + g.rows.map(r => rowTr(r, g)).join('')).join('')}</tbody></table>` : '<p class="empty">Товаров не найдено.</p>'}</div>`;
       box.querySelectorAll('[data-pick-g]').forEach(sel => (sel.onchange = async () => {
         sel.disabled = true;
         try {
@@ -837,6 +845,13 @@
       }));
       box.querySelectorAll('[data-sf]').forEach(b => (b.onclick = () => { $('#supFilter').value = b.dataset.sf; renderTab(); }));
       box.querySelectorAll('[data-so]').forEach(b => (b.onclick = () => { supOrder = b.dataset.so; store.set('vaigame-adm-suporder', supOrder); renderTab(); }));
+      box.querySelectorAll('[data-sup-g]').forEach(b => (b.onclick = () => {
+        const id = b.dataset.supG, open = b.getAttribute('aria-expanded') !== 'true';
+        if (!filtering) open ? supOpen.add(id) : supOpen.delete(id);
+        b.setAttribute('aria-expanded', open);
+        b.closest('tr').classList.toggle('open', open);
+        box.querySelectorAll(`tr[data-g="${CSS.escape(id)}"]`).forEach(tr => (tr.hidden = !open));
+      }));
       box.querySelectorAll('[data-auto-g]').forEach(b => (b.onclick = async () => {
         const on = !b.classList.contains('on');
         b.disabled = true;
