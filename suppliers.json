@@ -1716,7 +1716,10 @@
    "019fcbc5-7f4c-78f0-87c7-61b398a66429",
    "019e9cf6-bf9e-7050-9cb1-b535553003da",
    "019e9cf2-4e24-7931-bf24-b447965f8b9e",
-   "019cac6d-ea66-7683-bdf4-c88098cdeaa0"
+   "019cac6d-ea66-7683-bdf4-c88098cdeaa0",
+   "019fed82-12f4-7511-9ee9-d0e6c0fb0c6a",
+   "019fa4d2-8a94-7bf3-a897-88771778ee17",
+   "019b7b48-df52-7e03-bd76-8e83e9e26a2f"
   ],
   "games": {
    "roblox": {
@@ -1753,6 +1756,10 @@
      "r2500": {
       "product": "product_01ky63whecff1ap825ewr3am1m",
       "name": "Roblox 2500 Robux (Global)"
+     },
+     "r4500": {
+      "product": "product_01ky4yh30dfb9brv462gx3h16p",
+      "name": "Roblox 4500 Robux (Global)"
      },
      "r10000": {
       "product": "product_01ky4yh290fq0bcstcnsp8hdv0",
@@ -2062,6 +2069,10 @@
    "minecraft": {
     "code": true,
     "packages": {
+     "java_pc": {
+      "product": "product_01m0baj3txfp18ct7dznmhc1qg",
+      "name": "Minecraft: Java & Bedrock Edition (Microsoft Store, Global)"
+     },
      "m330": {
       "product": "product_01ky63hkw5ew9shs0893j8p9en",
       "name": "Minecraft 330 Minecoins (GLOBAL)"
@@ -2077,6 +2088,38 @@
      "m8800": {
       "product": "product_01ktb0csk0epsbnm9e3qarhshf",
       "name": "Minecraft Minecoins 8800"
+     }
+    }
+   },
+   "telegram-stars": {
+    "note": {
+     "username": "account"
+    },
+    "packages": {
+     "st50": {
+      "product": "product_01kj6xhpn3e29bcw1n69p5mwc5",
+      "quantity": 50,
+      "name": "Telegram Stars × 50"
+     },
+     "st100": {
+      "product": "product_01kj6xhpn3e29bcw1n69p5mwc5",
+      "quantity": 100,
+      "name": "Telegram Stars × 100"
+     },
+     "st250": {
+      "product": "product_01kj6xhpn3e29bcw1n69p5mwc5",
+      "quantity": 250,
+      "name": "Telegram Stars × 250"
+     },
+     "st500": {
+      "product": "product_01kj6xhpn3e29bcw1n69p5mwc5",
+      "quantity": 500,
+      "name": "Telegram Stars × 500"
+     },
+     "st1000": {
+      "product": "product_01kj6xhpn3e29bcw1n69p5mwc5",
+      "quantity": 1000,
+      "name": "Telegram Stars × 1000"
      }
     }
    },
@@ -2696,6 +2739,23 @@
      "nitro1": {
       "product": "product_01ks0qnjy4e38s2chp6dqk6mdd",
       "name": "Discord Nitro 1 месяц (Global)"
+     }
+    }
+   },
+   "fortnite": {
+    "code": true,
+    "packages": {
+     "eu10": {
+      "product": "product_01ktaztzqzehsv8c88s6k4a1wh",
+      "name": "Fortnite Gift Card 10 EUR (Epic Games, EU)"
+     },
+     "eu25": {
+      "product": "product_01ktaztzq7fz1r0b99pnxkc0p1",
+      "name": "Fortnite Gift Card 25 EUR (Epic Games, EU)"
+     },
+     "eu50": {
+      "product": "product_01ktaztzrhfr89rps8baj84jyz",
+      "name": "Fortnite Gift Card 50 EUR (Epic Games, EU)"
      }
     }
    },

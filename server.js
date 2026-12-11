@@ -1283,7 +1283,8 @@ function foxItem(spec, o) {
     }
     note[field] = v;
   }
-  if (!spec.currencies) return { products: [spec.product], quantity: 1, note };
+  // Поштучный товар (Telegram Stars: 1 шт. = 1 звезда) — количество из записи товара в suppliers.json.
+  if (!spec.currencies) return { products: [spec.product], quantity: spec.quantity || 1, note };
   // Steam: количество — сумма пополнения в валюте кошелька.
   const cur = String(data.currency || 'RUB').toUpperCase();
   const sum = steamSum(o, data);
@@ -2012,8 +2013,9 @@ function refreshFoxCache(force = false) {
   return foxCacheBusy;
 }
 
-// Позиция FoxReload для товара (qty — сумма Steam в валюте кошелька): цена в той валюте, которой заплатим при закупке.
-function foxOfferInfo(spec, { cur = 'RUB', qty = 1 } = {}) {
+// Позиция FoxReload для товара (qty — сумма Steam в валюте кошелька, у поштучного товара — его количество):
+// цена в той валюте, которой заплатим при закупке.
+function foxOfferInfo(spec, { cur = 'RUB', qty = spec.quantity || 1 } = {}) {
   const ids = spec.currencies ? spec.currencies[cur] || [] : [spec.product];
   if (!ids.length) return { ref: '', offerName: `Нет пополнения в ${cur}`, cmpUsd: null, costRub: null, stock: null, available: false };
   // У Steam — первый товар, в пределы которого помещается сумма (основной, потом резервный).
