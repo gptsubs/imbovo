@@ -426,7 +426,7 @@
   }
   function setMode(m) {
     authMode = m;
-    $$('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
+    $$('.tabs button[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
     const reg = m === 'register';
     $('#nameField').hidden = !reg;
     $('#consentRow').hidden = !reg;
@@ -434,7 +434,7 @@
     $('#authSubmit').textContent = reg ? 'Создать аккаунт' : 'Войти';
     $('#authPass').autocomplete = reg ? 'new-password' : 'current-password';
   }
-  $$('.tabs button').forEach(b => (b.onclick = () => setMode(b.dataset.mode)));
+  $$('.tabs button[data-mode]').forEach(b => (b.onclick = () => setMode(b.dataset.mode)));
 
   // ───────── Быстрый вход: Telegram, Google, Steam, Discord ─────────
   const PROVIDER_NAMES = { google: 'Google', discord: 'Discord', steam: 'Steam', telegram: 'Telegram' };
@@ -684,9 +684,10 @@
       <div class="pay-sum">${rub(order.amount)}</div>
       ${order.fee ? `<p class="pay-fee">${rub(order.amount - order.fee)} + комиссия ${esc(FEE_NAME[order.payMethod] || 'платёжной системы')} ${rub(order.fee)}</p>` : ''}
       ${order.refDisc ? `<p class="pay-fee">Скидка друга ${rub(order.refDisc)} уже учтена.</p>` : ''}
-      <div class="pay-box">Заказ <b>${esc(order.id)}</b>. ${g?.recordWarning ? 'После оплаты код появится в разделе «Мои покупки».' : 'После оплаты заказ сразу уйдёт в выдачу, статус будет в разделе «Мои покупки».'}</div>
+      <div class="pay-box">Заказ <b>${esc(order.id)}</b>. ${order.act ? `После оплаты войдёте в свой аккаунт ${ACT_ACC[order.act.kind] || ''} прямо на сайте — и мы подключим покупку. Активация будет ждать вас и в «Моих покупках».`
+        : g?.recordWarning ? 'После оплаты код появится в разделе «Мои покупки».' : 'После оплаты заказ сразу уйдёт в выдачу, статус будет в разделе «Мои покупки».'}</div>
       ${payMethods ? `<p class="pay-via">${payViaText(order.payMethod || (payMethods.length === 1 ? payMethods[0] : null))}</p>` : ''}
-      ${g?.recordWarning ? `<p class="rec-note"><svg class="i"><use href="#i-rec"/></svg><span>Код выдаётся в «Моих покупках». Перед открытием кода обязательно включите запись экрана — без видеозаписи претензии «код уже активирован» не принимаются. После открытия кода возврат невозможен.</span></p>` : ''}
+      ${g?.recordWarning && !order.act ? `<p class="rec-note"><svg class="i"><use href="#i-rec"/></svg><span>Код выдаётся в «Моих покупках». Перед открытием кода обязательно включите запись экрана — без видеозаписи претензии «код уже активирован» не принимаются. После открытия кода возврат невозможен.</span></p>` : ''}
       <p class="err" id="payErr" hidden></p>
       <button class="cta" id="payBtn" type="button">Оплатить ${rub(order.amount)} <svg class="i"><use href="#i-bolt"/></svg></button>`;
     $('#payModal').hidden = false;
@@ -756,6 +757,8 @@
 
   function paid(order, g) {
     refreshOrdersDot();
+    // Активация на сайте: пока покупаем код, покупатель видит «обработку платежа», потом — вход в свой аккаунт.
+    if (order.act) return showAct(order);
     $('#payBody').innerHTML = `
       <button type="button" class="icon-btn x" data-close aria-label="Закрыть"><svg class="i"><use href="#i-x"/></svg></button>
       <div class="big-ok"><svg class="i"><use href="#i-check"/></svg></div>
@@ -774,6 +777,261 @@
         if (o && o.status === 'done') { clearInterval(poll); $('#payStatus').innerHTML = '✅ Готово! Донат уже на аккаунте.'; }
       } catch (e) {}
     }, 1500);
+  }
+
+  // ───────── Активация на сайте (Roblox Plus, Fortnite) ─────────
+  // Купленный код покупатель не видит: он входит в свой аккаунт прямо здесь, а мы подключаем покупку на этот аккаунт.
+  // Состояния (с сервера): prep — платёж ещё обрабатывается (на деле покупаем код); wait — ждём входа; login — вход идёт
+  // (код из письма, выбор аккаунта, вопрос Roblox); confirm — аккаунт найден; relogin — Epic просит войти ещё раз;
+  // queued — подключаем; review — проверяем результат; done — готово; failed — не вышло, разбирается поддержка.
+  const ACT_ACC = { roblox: 'Roblox', fortnite: 'Epic Games' };
+  const ACT_TURN = ['wait', 'login', 'confirm', 'relogin']; // ход покупателя
+  const RB_BUSY = ['starting', 'checking_account']; // Roblox: вход идёт сам, покупатель ждёт
+  // Что-то идёт без покупателя — статус надо опрашивать.
+  const actLive = a => !!a && (a.busy || a.state === 'prep' || a.state === 'queued' || a.state === 'review'
+    || (a.state === 'confirm' && a.sent && !a.error) || (a.kind === 'roblox' && a.state === 'login' && RB_BUSY.includes(a.pstate)));
+  const actOpen = o => !!o?.act && ['paid', 'processing'].includes(o.status);
+  const actWhoText = a => a.kind === 'roblox'
+    ? (a.account ? (a.account.displayName && a.account.name && a.account.displayName !== a.account.name ? `${a.account.displayName} (@${a.account.name})` : a.account.name || a.account.displayName || '') : '')
+    : a.epicName || '';
+  const actItem = o => String(o.title || '').replace(/^[^:]+:\s*/, ''); // «Fortnite: 800 V-Bucks» → «800 V-Bucks»
+  let actTimer = null, actOff = null; // опрос и обработчики открытого окна активации: окно одно, прошлое снимаем
+  function showAct(order) {
+    clearTimeout(actTimer);
+    actOff?.();
+    let o = order, sending = false, recovery = false, shownKey = '', lastQ = null;
+    let rbMethod = 'email', rbPass = ''; // Roblox: способ входа; пароль держим только в памяти окна — вдруг Roblox попросит его ещё раз
+    const picked = new Set();
+    const body = $('#payBody');
+    const gone = () => !body.querySelector('[data-act-box]') || $('#payModal').hidden;
+    const btnX = '<button type="button" class="icon-btn x" data-close aria-label="Закрыть"><svg class="i"><use href="#i-x"/></svg></button>';
+    const help = `<a class="btn-line act-help" href="${supportUrl('order_' + o.id)}" target="_blank" rel="noopener">Поддержка по заказу</a>`;
+    const wait = text => `<div class="pay-box act-wait"><span class="spinner"></span><span>${text}</span></div>`;
+    const errP = a => `<p class="err" id="actErr"${a.error ? '' : ' hidden'}>${esc(a.error || '')}</p>`;
+    const alt = (label = 'Другой аккаунт') => `<button type="button" class="btn-line act-alt" data-step="reset">${label}</button>`;
+    // Вход в Epic: ссылка и поле для authorizationCode — и при первом входе, и при повторном.
+    const epicForm = (a, action, btnText) => `
+      <ol class="act-how">
+        <li>Нажмите «Войти в Epic Games» — откроется сайт Epic. Войдите в аккаунт${a.epicName && action === 'reauth' ? ` <b>${esc(a.epicName)}</b>` : ''}.</li>
+        <li>После входа откроется страница с текстом. Скопируйте значение <b>authorizationCode</b> — 32 буквы и цифры. Можно скопировать и весь текст.</li>
+        <li>Вставьте его сюда. Код действует несколько минут — если не успели, получите новый.</li>
+      </ol>
+      <a class="btn-line act-epic" href="${esc(a.loginUrl || '')}" target="_blank" rel="noopener noreferrer">Войти в Epic Games <svg class="i"><use href="#i-arrow"/></svg></a>
+      <label class="field"><span>Код из Epic Games</span><input id="actCode" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="authorizationCode"></label>
+      ${errP(a)}
+      <button class="cta" type="button" data-step="${action}">${btnText}</button>
+      <p class="note">Пароль вводите только на сайте Epic Games — нам он не передаётся.</p>`;
+    const content = a => {
+      const acc = ACT_ACC[a.kind] || 'аккаунт', who = actWhoText(a), item = actItem(o);
+      if (o.status === 'done' || a.state === 'done') return `
+        <div class="big-ok"><svg class="i"><use href="#i-check"/></svg></div>
+        <h2>Готово!</h2>
+        <p class="sub-t">${esc(item)} — ${a.kind === 'fortnite' ? 'зачислено' : 'подключено'}${who ? ` на аккаунт <b>${esc(who)}</b>` : ''}.${a.credited ? ` Начислено ${esc(Number(a.credited).toLocaleString('ru-RU'))} V-Bucks.` : ''}</p>
+        <a class="cta" href="#/account" data-close>Мои покупки</a>`;
+      const head = `<h2>Активация</h2><p class="sub-t">${esc(item)} · заказ <b>${esc(o.id)}</b></p>`;
+      if (!actOpen(o)) return head + `<div class="pay-box">Заказ не в работе (${esc(ST[o.status] || o.status)}) — активировать его нельзя. Вопрос можно задать в поддержке.</div>${help}`;
+      if (a.state === 'prep') return head + wait(`Обрабатываем платёж — обычно это до минуты. Сразу после этого здесь появится вход в ${acc}.`)
+        + `<p class="note">Окно можно закрыть: активация будет ждать вас в «Моих покупках».</p>`;
+      if (a.busy) return head + wait('Выполняем шаг — иногда это занимает до минуты. Окно можно не закрывать.');
+      if (a.state === 'queued') return head + wait(`${a.kind === 'fortnite' ? 'Зачисляем' : 'Подключаем Roblox Plus'}${who ? ` на аккаунт <b>${esc(who)}</b>` : ''} — обычно это несколько минут.`)
+        + `<p class="note">Окно можно закрыть: когда всё будет готово, заказ станет «Выполнен».</p>`;
+      if (a.state === 'review') return head + wait('Проверяем, что всё подключилось, — иногда это занимает до получаса.')
+        + `<p class="note">Окно можно закрыть: когда проверка закончится, заказ станет «Выполнен». Если это затянется, мы напишем вам сами.</p>${help}`;
+      if (a.state === 'failed') return head + `<div class="pay-box">Активация не прошла. Мы уже разбираемся — напишите в поддержку, номер заказа <b>${esc(o.id)}</b>.</div>${help}`;
+      if (a.kind === 'fortnite') {
+        if (a.state === 'wait') return head + `<p class="act-lead">Войдите в аккаунт Epic Games, на который зачислить покупку.</p>` + epicForm(a, 'start', 'Продолжить');
+        if (a.state === 'relogin') return head + `<p class="act-lead">Epic Games попросил войти ещё раз — в тот же аккаунт. Покупка не потеряется.</p>` + epicForm(a, 'reauth', 'Отправить');
+        if (a.state === 'confirm') {
+          const till = a.until ? new Date(a.until).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) : '';
+          return head + `<p class="act-lead">Зачислить ${esc(item)} на этот аккаунт?</p>
+            <div class="act-who"><b>${esc(a.epicName || '—')}</b><small>Аккаунт Epic Games</small></div>
+            ${a.sent && !a.error ? wait('Отправили подтверждение — ждём ответа…') : `
+            ${errP(a)}
+            <button class="cta" type="button" data-step="confirm">${a.sent ? 'Подтвердить ещё раз' : 'Да, зачислить'}</button>
+            ${a.sent ? '' : alt('Это не мой аккаунт')}`}
+            <p class="note">Проверьте ник: после подтверждения покупку нельзя перенести на другой аккаунт.${till && !a.sent ? ` Подтвердите до ${till}.` : ''}</p>`;
+        }
+      } else {
+        if (a.state === 'wait') {
+          const tabs = `<div class="tabs act-tabs" role="tablist">${[['email', 'Почта и код'], ['password', 'Логин и пароль']].map(([m, t]) =>
+            `<button type="button" role="tab" data-rbm="${m}" class="${rbMethod === m ? 'on' : ''}" aria-selected="${rbMethod === m}">${t}</button>`).join('')}</div>`;
+          if (rbMethod === 'password') return head + `<p class="act-lead">Войдите в аккаунт Roblox, на который подключить Roblox Plus.</p>${tabs}
+            <label class="field"><span>Логин или почта Roblox</span><input id="actLogin" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="254"></label>
+            <label class="field"><span>Пароль Roblox</span><input id="actPass" type="password" autocomplete="off" maxlength="1024"></label>
+            ${errP(a)}
+            <button class="cta" type="button" data-step="start">Войти</button>
+            <p class="note">Пароль нужен только для входа в Roblox — мы его не сохраняем, а после подключения вход завершается. Если включена двухэтапная проверка, следующим шагом попросим код.</p>`;
+          return head + `<p class="act-lead">Войдите в аккаунт Roblox, на который подключить Roblox Plus.</p>${tabs}
+            <label class="field"><span>Почта аккаунта Roblox</span><input id="actEmail" type="email" inputmode="email" autocomplete="email" placeholder="mail@example.ru"></label>
+            ${errP(a)}
+            <button class="cta" type="button" data-step="start">Получить код</button>
+            <p class="note">Roblox пришлёт на эту почту код для входа — пароль не нужен. Почты в аккаунте нет — войдите по логину и паролю.</p>`;
+        }
+        if (a.state === 'login') {
+          const ps = a.pstate;
+          if (RB_BUSY.includes(ps)) return head + wait('Входим в Roblox. Иногда Roblox проверяет вход дольше обычного — до пары минут.') + alt('Начать заново');
+          if (ps === 'email_code' || ps === 'twofa') {
+            if (a.accepted) return head + `<p class="act-lead">Код принят. Осталось продолжить вход.</p>${errP(a)}<button class="cta" type="button" data-step="next">Продолжить вход</button>${alt()}`;
+            const m = recovery ? 'RecoveryCode' : a.media;
+            const label = m === 'RecoveryCode' ? 'Резервный код Roblox' : m === 'SMS' ? 'Код из SMS' : m === 'Authenticator' ? 'Код из приложения-аутентификатора' : 'Код из письма Roblox';
+            const lead = ps === 'email_code' ? 'Roblox отправил код на вашу почту. Письмо приходит за минуту-две — загляните и в «Спам».'
+              : recovery ? 'Введите один из резервных кодов Roblox, которые вы сохраняли при включении двухэтапной проверки.'
+              : `В аккаунте включена двухэтапная проверка. Введите ${m === 'SMS' ? 'код из SMS' : m === 'Authenticator' ? 'код из приложения-аутентификатора' : 'код из письма Roblox'}.`;
+            return head + `<p class="act-lead">${lead}</p>
+              <label class="field"><span>${label}</span><input id="actOtp" inputmode="${recovery ? 'text' : 'numeric'}" autocomplete="one-time-code" maxlength="40" placeholder="${recovery ? '' : '000000'}"></label>
+              ${errP(a)}
+              <button class="cta" type="button" data-step="otp">Войти</button>
+              ${ps === 'twofa' ? `<button type="button" class="act-link" data-recovery>${recovery ? 'Ввести обычный код' : 'Нет доступа — ввести резервный код'}</button>` : ''}
+              ${alt(rbMethod === 'password' ? 'Другой аккаунт' : 'Другая почта')}`;
+          }
+          if (ps === 'choose_account') return head + `<p class="act-lead">К этой почте привязано несколько аккаунтов Roblox. На какой подключить Roblox Plus?</p>
+            <div class="act-list">${(a.choices || []).map(c => `<button type="button" class="act-acc" data-pick="${esc(c.id)}"><b>${esc(c.name)}</b><small>ID ${esc(c.id)}</small></button>`).join('')}</div>
+            ${errP(a)}${alt('Другая почта')}`;
+          if (ps === 'security_question' && a.question) {
+            const q = a.question;
+            return head + `<p class="act-lead">Roblox проверяет, что это вы: отметьте плейсы, в которых вы играли${q.count ? ` — ровно ${q.count}` : ''}.</p>
+              <div class="act-q">${q.choices.map(c => `<button type="button" class="act-qc${picked.has(c.id) ? ' on' : ''}" data-q="${esc(c.id)}" aria-pressed="${picked.has(c.id)}">${c.image ? `<img src="${esc(c.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<i></i>'}<span>${esc(c.name)}</span></button>`).join('')}</div>
+              ${q.needsPassword && !rbPass ? `<label class="field"><span>Пароль Roblox — Roblox просит ввести его ещё раз</span><input id="actQPass" type="password" autocomplete="off" maxlength="1024"></label>` : ''}
+              ${errP(a)}
+              <button class="cta" type="button" data-step="answer">Ответить</button>
+              <button type="button" class="act-link" data-step="question">Не загрузилось — другой вопрос</button>
+              ${alt('Начать заново')}`;
+          }
+          return head + wait('Ждём ответа Roblox…') + errP(a) + alt('Начать заново');
+        }
+        if (a.state === 'confirm') {
+          const acc0 = a.account || {};
+          return head + `<p class="act-lead">Подключить Roblox Plus на этот аккаунт?</p>
+            <div class="act-who"><b>${esc(acc0.displayName || acc0.name || '—')}</b><small>${acc0.name ? `@${esc(acc0.name)} · ` : ''}ID ${esc(acc0.id || '—')}</small></div>
+            ${a.sent && !a.error ? wait('Отправили подтверждение — ждём ответа…') : `
+            ${errP(a)}
+            <button class="cta" type="button" data-step="confirm">${a.sent ? 'Подтвердить ещё раз' : 'Да, подключить'}</button>
+            ${a.sent ? '' : alt('Это не мой аккаунт')}`}
+            <p class="note">После подтверждения подписка закрепится за этим аккаунтом — сменить его будет нельзя.</p>`;
+        }
+      }
+      return head + wait('Обновляем статус…') + help;
+    };
+    // Перерисовываем, только когда что-то поменялось: иначе опрос стирал бы то, что покупатель вводит.
+    const render = force => {
+      const a = o.act || {};
+      if (a.question && a.question.id !== lastQ) { lastQ = a.question.id; picked.clear(); }
+      if (!['wait', 'login'].includes(a.state)) rbPass = ''; // вход закончился — пароль больше не нужен
+      const key = JSON.stringify([o.status, a, recovery, [...picked], rbMethod]);
+      if (!force && key === shownKey && body.querySelector('[data-act-box]')) return;
+      const prevStep = (shownKey && JSON.parse(shownKey)[1]) || {};
+      const keep = prevStep.state === a.state && prevStep.pstate === a.pstate
+        ? Object.fromEntries($$('#payBody [data-act-box] input').map(i => [i.id, i.value])) : {};
+      // Сменили способ входа Roblox — перенесём введённое: почта годится и как логин.
+      if (keep.actEmail && !keep.actLogin) keep.actLogin = keep.actEmail;
+      if (keep.actLogin && !keep.actEmail && keep.actLogin.includes('@')) keep.actEmail = keep.actLogin;
+      shownKey = key;
+      body.innerHTML = `${btnX}<div data-act-box>${content(a)}</div>`;
+      for (const [id, v] of Object.entries(keep)) { const el = document.getElementById(id); if (el && v) el.value = v; }
+      $('#payModal').hidden = false;
+      const first = body.querySelector('[data-act-box] input');
+      if (first && !first.value && !matchMedia('(hover: none)').matches) first.focus({ preventScroll: true });
+    };
+    const schedule = () => {
+      clearTimeout(actTimer);
+      if (actLive(o.act) && actOpen(o)) actTimer = setTimeout(poll, o.act.state === 'prep' ? 2000 : 3000);
+    };
+    const poll = async () => {
+      if (gone()) return;
+      try { o = (await API.orderAct(o.id)).order; if (!gone()) render(); } catch (e) {}
+      if (!gone()) schedule();
+    };
+    const showErr = text => { const el = $('#actErr'); if (el) { el.textContent = text; el.hidden = false; } else toast(text); };
+    const step = async (action, data, btn) => {
+      if (sending) return;
+      sending = true;
+      if (btn) btn.disabled = true;
+      try {
+        const r = await API.actStep(o.id, { action, ...data });
+        o = r.order;
+        if (action === 'reset' || action === 'start') recovery = false;
+        render(true);
+      } catch (ex) {
+        // Не принят ответ с паролем — пусть покупатель введёт пароль сам (поле появится).
+        const passAgain = action === 'answer' && !!data.password;
+        if (passAgain) rbPass = '';
+        // Сервер мог сменить шаг (вход истёк и т. п.) — подтянем его, а причину покажем под формой.
+        try { o = (await API.orderAct(o.id)).order; render(passAgain); } catch (e) {}
+        showErr(ex.message);
+      } finally {
+        sending = false;
+        if (btn && document.body.contains(btn)) btn.disabled = false;
+        if (!gone()) schedule();
+      }
+    };
+    render(true);
+    schedule();
+    const box = () => body.querySelector('[data-act-box]');
+    const onClick = e => {
+      if (!box()) return actOff(); // окно заняла другая форма
+      const qc = e.target.closest('[data-q]');
+      if (qc) {
+        const id = qc.dataset.q, max = o.act?.question?.count;
+        if (picked.has(id)) picked.delete(id);
+        else { if (max === 1) picked.clear(); if (!max || picked.size < max) picked.add(id); }
+        return render();
+      }
+      if (e.target.closest('[data-recovery]')) { recovery = !recovery; return render(); }
+      const tm = e.target.closest('[data-rbm]');
+      if (tm) {
+        if (rbMethod !== tm.dataset.rbm) { rbMethod = tm.dataset.rbm === 'password' ? 'password' : 'email'; render(); $('#actErr')?.setAttribute('hidden', ''); }
+        return;
+      }
+      const pk = e.target.closest('[data-pick]');
+      if (pk) return step('pick', { userId: Number(pk.dataset.pick) }, pk);
+      const b = e.target.closest('[data-step]');
+      if (!b) return;
+      const action = b.dataset.step;
+      if (action === 'start' && o.act?.kind === 'roblox') {
+        if (rbMethod === 'password') {
+          const login = ($('#actLogin')?.value || '').trim(), password = $('#actPass')?.value || '';
+          if (login.length < 3 || /\s/.test(login)) return showErr('Укажите логин или почту аккаунта Roblox.');
+          if (!password.trim()) return showErr('Введите пароль от аккаунта Roblox.');
+          rbPass = password;
+          return step('start', { method: 'password', login, password }, b);
+        }
+        const email = ($('#actEmail')?.value || '').trim();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return showErr('Проверьте почту — похоже, в ней ошибка.');
+        rbPass = '';
+        return step('start', { method: 'email', email }, b);
+      }
+      if (action === 'start' || action === 'reauth') {
+        const code = ($('#actCode')?.value || '').trim();
+        if (!code) return showErr('Вставьте код из Epic Games.');
+        return step(action, { authCode: code }, b);
+      }
+      if (action === 'otp') {
+        const otp = ($('#actOtp')?.value || '').replace(/\s+/g, '');
+        if (!otp) return showErr('Введите код.');
+        return step('otp', { otp, recovery }, b);
+      }
+      if (action === 'answer') {
+        const q = o.act?.question;
+        if (!picked.size) return showErr('Отметьте хотя бы один вариант.');
+        if (q?.count && picked.size !== q.count) return showErr(`Нужно отметить ровно ${q.count}.`);
+        if (!q?.needsPassword) return step('answer', { answers: [...picked] }, b);
+        const password = rbPass || $('#actQPass')?.value || '';
+        if (!password.trim()) return showErr('Введите пароль от аккаунта Roblox.');
+        rbPass = password;
+        return step('answer', { answers: [...picked], password }, b);
+      }
+      if (action === 'reset' && o.act?.state === 'confirm' && !confirm('Начать вход заново с другим аккаунтом?')) return;
+      return step(action, {}, b);
+    };
+    const onKey = e => {
+      if (!box()) return actOff();
+      if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return;
+      e.preventDefault();
+      body.querySelector('[data-act-box] .cta[data-step]')?.click();
+    };
+    body.addEventListener('click', onClick);
+    body.addEventListener('keydown', onKey);
+    actOff = () => { body.removeEventListener('click', onClick); body.removeEventListener('keydown', onKey); clearTimeout(actTimer); actOff = null; };
   }
 
   // Цена пополнения в рублях: сумма в валюте кошелька × курс × (1 + наценка сервиса). Та же формула на сервере.
@@ -805,7 +1063,7 @@
               ? `<label class="field x-field"><span>${esc(f.label)}</span><select data-extra="${esc(f.key)}" required><option value="">Выберите</option>${f.options.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('')}</select></label>`
               : `<label class="field x-field"><span>${esc(f.label)}</span><input data-extra="${esc(f.key)}" placeholder="${esc(f.placeholder || '')}" autocomplete="off"${/\\d/.test(f.pattern || '') ? ' inputmode="numeric"' : ''}></label>${f.hint ? `<p class="note">${esc(f.hint)}</p>` : ''}`).join('')}
             <p class="err" id="gAccErr" hidden></p>
-            <p class="note">${g.field.format === 'steam' ? 'Нужен логин для входа в Steam, а не ник из профиля. ' : ''}${isEmailField ? 'Код появится в «Моих покупках».' : 'Проверьте данные перед оплатой.'} Пароль от аккаунта мы не спрашиваем никогда.</p>
+            <p class="note" id="gAccNote">${g.field.format === 'steam' ? 'Нужен логин для входа в Steam, а не ник из профиля. ' : ''}${isEmailField ? 'Код появится в «Моих покупках».' : 'Проверьте данные перед оплатой.'} Пароль от аккаунта мы не спрашиваем никогда.</p>
           </div>`;
     $('#view-game').innerHTML = `
       <nav class="crumbs"><a href="#/">Главная</a><span>/</span>${cat.name !== g.name ? `<span>${esc(cat.name)}</span><span>/</span>` : ''}<span>${esc(g.name)}</span></nav>
@@ -837,13 +1095,14 @@
           <p class="note bal-note" id="gBalNote" hidden></p>
           <p class="err" id="gErr" hidden></p>
           <button class="cta" id="gBuy" type="button" style="width:100%;margin-top:18px">Перейти к оплате <svg class="i"><use href="#i-arrow"/></svg></button>
-          ${g.recordWarning ? `<p class="rec-note"><svg class="i"><use href="#i-rec"/></svg><span>Код выдаётся в «Моих покупках». Перед открытием кода обязательно включите запись экрана — без видеозаписи претензии «код уже активирован» не принимаются. После открытия кода возврат невозможен.</span></p>` : ''}
+          ${g.recordWarning ? `<p class="rec-note" id="gRecNote"><svg class="i"><use href="#i-rec"/></svg><span>Код выдаётся в «Моих покупках». Перед открытием кода обязательно включите запись экрана — без видеозаписи претензии «код уже активирован» не принимаются. После открытия кода возврат невозможен.</span></p>` : ''}
           <p class="note"><span id="gPayNote">Оплата: ${payMethods ? esc(payMethods.map(m => ({ SBP: 'СБП', CARD: 'карты РФ', CRYPTO: 'криптовалюта' })[m]).filter(Boolean).join(', ')) : 'СБП, карты РФ, криптовалюта'}.</span> Нажимая кнопку, вы принимаете <a class="legal-link" href="legal.html#offer" target="_blank">оферту</a>.</p>
         </aside>
       </div>
       <section class="sec" id="gReviews"></section>
       <div class="m-buy off" id="mBuy"><span><small id="mBuyT">—</small><b id="mBuyP">—</b></span><button type="button" class="cta" id="mBuyGo">Оформить <svg class="i"><use href="#i-arrow"/></svg></button></div>`;
     loadGameReviews(g);
+    const accNoteText = $('#gAccNote')?.textContent || '';
 
     let appliedPromo = null;
     // Скидка друга, которую покупатель видит в «Ваш заказ»: сервер сверит её и не спишет молча другую сумму.
@@ -917,6 +1176,12 @@
         // Описание выбранного товара (задаётся в админке).
         $('#gPackDesc').hidden = !pkg.desc;
         $('#gPackDesc').textContent = pkg.desc || '';
+        // Активация на сайте: кода покупатель не получает — вместо записи экрана и «кода в покупках» объясняем вход в аккаунт.
+        if ($('#gRecNote')) $('#gRecNote').hidden = !!pkg.act;
+        $('#gAccNote').textContent = pkg.act
+          ? `После оплаты войдёте в свой аккаунт ${ACT_ACC[pkg.act] || ''} прямо на сайте — и мы подключим покупку. ${pkg.act === 'roblox'
+            ? 'Войти можно по почте и коду из письма Roblox или по логину и паролю — пароль мы не сохраняем.' : 'Пароль вводится только на сайте Epic Games — нам он не нужен.'}`
+          : accNoteText;
       }
       let finalTotal = rawTotal;
       // Скидка друга: по ссылке приглашения — сама, по коду в поле промокода — как промокод. С промокодом магазина не складывается.
@@ -1173,13 +1438,39 @@
   const minutesSince = s => s ? (Date.now() - new Date(s.replace(' ', 'T') + (/Z|\+/.test(s) ? '' : 'Z')).getTime()) / 60e3 : 0;
   const inWork = o => !!payingSince(o) || o.status === 'paid' || o.status === 'processing';
 
+  // Активация на сайте: ход покупателя — «Ждёт активации» (без крутилки), пока покупаем код — всё ещё «Обработка платежа».
+  const actTurn = o => actOpen(o) && ACT_TURN.includes(o.act.state) && !actLive(o.act);
   function stHtml(o) {
-    const paying = !!payingSince(o);
-    return `<span class="st ${paying ? 'paying' : o.status}">${inWork(o) ? '<span class="spinner"></span>' : ''}${paying ? 'Обработка платежа' : ST[o.status] || o.status}</span>`;
+    const paying = !!payingSince(o) || (actOpen(o) && o.act.state === 'prep');
+    if (actTurn(o)) return `<span class="st act">Ждёт активации</span>`;
+    const label = paying ? 'Обработка платежа' : actOpen(o) ? (o.act.state === 'failed' ? 'Разбираемся' : 'Активация') : ST[o.status] || o.status;
+    return `<span class="st ${paying ? 'paying' : o.status}">${inWork(o) ? '<span class="spinner"></span>' : ''}${label}</span>`;
+  }
+  // Ход заказа с активацией на сайте: обработка платежа (на деле покупаем код) → активация (вход и подключение) → готово.
+  function actTrackHtml(o) {
+    const a = o.act, since = payingSince(o), prep = since || a.state === 'prep', acc = ACT_ACC[a.kind] || 'аккаунт', who = actWhoText(a);
+    const steps = ['Обработка платежа', 'Активация', 'Готово'], step = prep ? 0 : 1;
+    const note = since
+      ? (Date.now() - since > 10 * 60e3
+        ? `Банк подтверждает платёж дольше обычного. Если деньги уже списались — заказ не потеряется, статус обновится сам. Вопрос можно задать в поддержке, номер заказа ${esc(o.id)}.`
+        : 'Банк подтверждает платёж — обычно это занимает до пары минут. Страница обновится сама.')
+      : a.state === 'prep' ? (minutesSince(o.statusAt) > 15
+        ? 'Обработка платежа занимает больше обычного — мы уже разбираемся. Если есть вопросы, напишите в поддержку.'
+        : `Обрабатываем платёж — обычно это до минуты. Потом здесь появится вход в ${acc}.`)
+      : a.state === 'queued' ? `${a.kind === 'fortnite' ? 'Зачисляем' : 'Подключаем'} на аккаунт <b>${esc(who || acc)}</b> — обычно несколько минут.`
+      : a.state === 'review' ? 'Проверяем, что всё подключилось, — иногда это занимает до получаса.'
+      : a.state === 'failed' ? `Активация не прошла — мы уже разбираемся. Если есть вопросы, напишите в поддержку, номер заказа ${esc(o.id)}.`
+      : a.busy || (a.state === 'confirm' && a.sent && !a.error) ? 'Выполняем шаг активации…'
+      : a.state === 'relogin' ? 'Epic Games попросил войти ещё раз — покупка не потеряется.'
+      : `Осталось войти в ваш аккаунт ${acc} — подключим сразу.`;
+    return `<div class="track"><ol>${steps.map((t, i) => `<li class="${i < step ? 'ok' : i === step ? 'now' : ''}">${
+      i < step ? '<svg class="i"><use href="#i-check"/></svg>' : i === step && !actTurn(o) ? '<span class="spinner"></span>' : `<i>${i + 1}</i>`}<span>${t}</span></li>`).join('')}</ol>
+      <p class="tr-note">${note}</p>${!prep && ['paid', 'processing'].includes(o.status) && a.state !== 'failed' ? `<button class="cta act-go" type="button" data-act="${esc(o.id)}">${actTurn(o) ? 'Активировать' : 'Открыть активацию'}</button>` : ''}</div>`;
   }
   // Ход заказа: обработка платежа → выдача (пополнение или код) → готово.
   function trackHtml(o) {
     if (!inWork(o)) return '';
+    if (o.act) return actTrackHtml(o);
     const g = byId[o.gameId], code = !!g?.recordWarning, since = payingSince(o), step = since ? 0 : 1;
     const steps = ['Обработка платежа', code ? 'Выдача кода' : 'Пополнение аккаунта', 'Готово'];
     const note = since
@@ -1215,6 +1506,8 @@
   }
   const ordersHtml = orders => orders.length ? orders.map(orderHtml).join('') : `<div class="blank">Заказов пока нет.<br><a class="cta" href="#/">Выбрать игру</a></div>`;
   let accPoll;
+  let autoAct = null; // заказ с активацией на сайте, с оплаты которого вернулся покупатель: окно активации откроем само
+  let openAct = null;
   async function renderAccount() {
     const v = $('#view-account');
     clearTimeout(accPoll);
@@ -1236,11 +1529,13 @@
       history.replaceState(null, '', location.pathname + location.search + '#/account');
       if (paidId) {
         markPaying(paidId, true);
+        autoAct = paidId;
         try {
           const r = await API.syncOrder(paidId);
           if (r.order && r.order.status !== 'pending') markPaying(paidId, false);
+          if (actOpen(r.order)) { openAct = r.order; autoAct = null; }
           const st = r.order?.status;
-          toast(st === 'pending' ? `Платёж по заказу ${paidId} обрабатывается — статус обновится сам`
+          if (!openAct) toast(st === 'pending' ? `Платёж по заказу ${paidId} обрабатывается — статус обновится сам`
             : st === 'canceled' ? `Заказ ${paidId} отменён. Если деньги списались, напишите в поддержку — вернём.`
             : st === 'refunded' ? `По заказу ${paidId} оформлен возврат.`
             : `Оплата по заказу ${paidId} получена!`);
@@ -1353,11 +1648,14 @@
     $('#logout').onclick = async () => { await API.logout().catch(() => {}); user = null; renderUser(); refreshOrdersDot(); loadHomeReviews(); toast('Вы вышли из аккаунта'); location.hash = '#/'; };
     renderDevices();
     const list = $('#accOrders');
+    // Вернулись с оплаты заказа с активацией: сразу окно активации.
+    if (openAct) { const oa = orders.find(x => x.id === openAct.id) || openAct; openAct = null; if (actOpen(oa)) showAct(oa); }
     list.addEventListener('click', e => {
-      const b = e.target.closest('[data-pay],[data-reveal],[data-review],[data-copy]');
+      const b = e.target.closest('[data-pay],[data-reveal],[data-review],[data-copy],[data-act]');
       if (!b) return;
       const find = id => orders.find(o => o.id === id);
-      if (b.dataset.pay) showPay(find(b.dataset.pay));
+      if (b.dataset.act) showAct(find(b.dataset.act));
+      else if (b.dataset.pay) showPay(find(b.dataset.pay));
       else if (b.dataset.reveal) showReveal(find(b.dataset.reveal));
       else if (b.dataset.review) showReviewForm(find(b.dataset.review));
       else if (b.dataset.copy) navigator.clipboard?.writeText(find(b.dataset.copy).code).then(() => toast('Код скопирован'), () => toast('Не удалось скопировать — выделите код вручную'));
@@ -1366,8 +1664,10 @@
     let shown = list.innerHTML;
     const next = () => {
       const paying = orders.filter(o => payingSince(o));
+      // Активация ждёт покупателя — опрашивать часто незачем: ход за ним.
       const delay = paying.some(o => Date.now() - payingSince(o) < 2 * 60e3) ? 3000
-        : orders.some(o => o.status === 'paid' || o.status === 'processing') ? 5000
+        : orders.some(o => (o.status === 'paid' || o.status === 'processing') && !actTurn(o)) ? 5000
+        : orders.some(o => actTurn(o)) ? 15000
         : paying.length ? 10000
         : orders.some(o => o.status === 'pending' && minutesSince(o.createdAt) < 180) ? 15000 : 0;
       if (delay) accPoll = setTimeout(tick, delay);
@@ -1380,12 +1680,17 @@
           if (paying.length) await Promise.allSettled(paying.map(o => API.syncOrder(o.id)));
           const fresh = (await API.orders()).orders;
           const was = new Map(orders.map(o => [o.id, o.status]));
+          const wasAct = new Map(orders.map(o => [o.id, o.act?.state]));
           for (const o of fresh) {
             const before = was.get(o.id);
             if (o.status !== 'pending') markPaying(o.id, false);
+            // Активация на сайте: покупателю, вернувшемуся с оплаты, как только платёж прошёл, открываем окно активации
+            // (там «обработка платежа», пока покупаем код, потом — вход в аккаунт). Остальным — подсказка, что можно активировать.
+            if (actOpen(o) && autoAct === o.id) { autoAct = null; showAct(o); continue; }
+            if (actOpen(o) && o.act.state !== 'prep' && (wasAct.get(o.id) === 'prep' || before === 'pending')) { toast(`Заказ ${o.id}: можно активировать`); continue; }
             if (!before || before === o.status) continue;
-            if (before === 'pending' && (o.status === 'paid' || o.status === 'processing')) toast(`Оплата по заказу ${o.id} получена — начинаем выдачу`);
-            else if (o.status === 'done') toast(byId[o.gameId]?.recordWarning ? `Заказ ${o.id}: код готов!` : `Заказ ${o.id} выполнен!`);
+            if (before === 'pending' && (o.status === 'paid' || o.status === 'processing')) toast(o.act ? `Оплата по заказу ${o.id} получена` : `Оплата по заказу ${o.id} получена — начинаем выдачу`);
+            else if (o.status === 'done') toast(o.act ? `Заказ ${o.id} выполнен — всё подключено!` : byId[o.gameId]?.recordWarning ? `Заказ ${o.id}: код готов!` : `Заказ ${o.id} выполнен!`);
           }
           orders = fresh;
           if (!document.body.contains(list)) return;

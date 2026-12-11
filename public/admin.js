@@ -501,6 +501,28 @@
     </div>`;
   }
 
+  // Активация на сайте (ByPrice): код у нас, покупатель входит в свой аккаунт; здесь — шаг, код, аккаунт и кнопки.
+  const ACT_ST = { prep: 'код покупается', wait: 'ждёт покупателя', login: 'покупатель входит', confirm: 'ждёт подтверждения', relogin: 'нужен повторный вход в Epic',
+    queued: 'подключается', review: 'проверка у ByPrice', done: 'готово', failed: 'не прошла' };
+  const ACT_CLS = { done: 'ok', failed: 'bad', queued: 'adm-p', review: 'adm-p' };
+  function actCell(o) {
+    const a = o.act, open = ['paid', 'processing'].includes(o.status);
+    if (!a.code) return `<div class="sup-cell"><span class="adm-pill">Активация: ${esc(ACT_ST.prep)}</span>${open ? '<small>код ещё не куплен — смотрите столбец «Поставщик»</small>' : ''}</div>`;
+    return `<div class="sup-cell">
+      <span class="adm-pill ${ACT_CLS[a.state] || ''}">Активация: ${esc(ACT_ST[a.state] || a.state)}</span>
+      <button type="button" class="sup-id" data-copy-code="${esc(a.code)}" title="Скопировать код ByPrice — покупатель его не видит">код <span class="mono">${esc(a.code.slice(0, 6))}•••</span></button>
+      ${a.who ? `<small>аккаунт: <b>${esc(a.who)}</b></small>` : ''}
+      ${a.porder ? `<button type="button" class="sup-id" data-copy-id="${esc(a.porder)}" title="Номер заявки у ByPrice — для их поддержки">заявка <span class="mono">${esc(a.porder)}</span></button>` : ''}
+      ${a.credited ? `<small>начислено ${esc(a.credited)} V-Bucks</small>` : ''}
+      <small>входов: ${esc(a.tries)} из ${esc(a.maxTries)}${a.doneAt ? ` · готово ${when(a.doneAt)}` : ''}</small>
+      ${a.error && a.state !== 'done' ? `<small class="sup-err" data-sup-err title="${esc(a.error)}">${esc(a.error)}</small>` : ''}
+      ${open && ['login', 'confirm', 'relogin', 'queued', 'review'].includes(a.state) ? `<button type="button" class="adm-btn adm-btn-sm" data-act-do="refresh" data-act-id="${esc(o.id)}">Проверить</button>` : ''}
+      ${open && a.canRetry ? `<button type="button" class="adm-btn adm-btn-sm adm-btn-accent" data-act-do="retry" data-act-id="${esc(o.id)}">Повторить начисление</button>` : ''}
+      ${open && a.state !== 'done' && (a.state !== 'wait' || a.tries >= a.maxTries) ? `<button type="button" class="adm-btn adm-btn-sm" data-act-do="reset" data-act-id="${esc(o.id)}" title="Покупатель начнёт вход заново с тем же кодом">Начать заново</button>` : ''}
+      ${open && a.state !== 'done' ? `<button type="button" class="adm-btn adm-btn-sm adm-btn-ghost" data-code="${esc(o.id)}" title="Крайний случай: покупатель увидит код ByPrice и активирует его сам на их сайте. Заказ станет «Выполнен».">+ выдать код</button>` : ''}
+    </div>`;
+  }
+
   function switchTab(next) {
     tab = next;
     $$('.adm-tabs button').forEach(x => x.classList.toggle('on', x.dataset.tab === tab));
@@ -533,7 +555,7 @@
           <td class="who"><button type="button" class="user-link" data-uid="${o.userId}">${esc(o.userName || '—')}</button><small>${esc(o.userEmail || 'id ' + o.userId)}</small></td>
           <td class="num">${rub(o.amount)}${o.fee ? `<small title="Включая комиссию платёжной системы — её оплатил покупатель">комиссия ${esc(PAY_L[o.payMethod] || '')} ${rub(o.fee)}</small>` : ''}${o.payMethod === 'BALANCE' ? '<small title="Оплачен с баланса покупателя. При отмене деньги вернутся на баланс">с баланса</small>' : ''}</td>
           <td>${when(o.createdAt)}</td>
-          <td class="code-cell">${o.code
+          <td class="code-cell">${o.act && !o.code ? actCell(o) : o.code
             ? `<span class="mono code-mask" title="${esc(o.code)}">${esc(o.code.slice(0, 4))}•••</span>${o.codeRevealedAt
               ? `<small class="ok-t" title="IP ${esc(o.codeRevealIp || '—')} · ${esc(o.codeRevealUa || '')}">открыт ${when(o.codeRevealedAt)}</small>`
               : `<small>не открыт</small><button type="button" class="adm-btn adm-btn-sm" data-code="${esc(o.id)}">Заменить</button>`}`
@@ -551,6 +573,23 @@
       // Причина «не закуплен» длинная (по каждому поставщику) — свёрнута до 6 строк, нажатие раскрывает (на телефоне нет подсказки при наведении).
       box.querySelectorAll('[data-sup-err]').forEach(e => (e.onclick = () => e.classList.toggle('open')));
       box.querySelectorAll('[data-copy-id]').forEach(b => (b.onclick = () => navigator.clipboard?.writeText(b.dataset.copyId).then(() => toast('Номер у поставщика скопирован'), () => toast('Не удалось скопировать'))));
+      box.querySelectorAll('[data-copy-code]').forEach(b => (b.onclick = () => navigator.clipboard?.writeText(b.dataset.copyCode).then(() => toast('Код скопирован'), () => toast('Не удалось скопировать'))));
+      // Активация: проверить у ByPrice, повторить начисление Fortnite, дать покупателю начать заново.
+      box.querySelectorAll('[data-act-do]').forEach(b => (b.onclick = async () => {
+        const id = b.dataset.actId, action = b.dataset.actDo;
+        if (action === 'reset' && !confirm(`Заказ ${id}: покупатель начнёт вход заново с тем же кодом, счётчик входов обнулится.\n\nЕсли код уже потрачен, ByPrice его не примет — придёт тревога.`)) return;
+        b.disabled = true;
+        const run = force => API.admin.orderAct(id, action, force);
+        try {
+          let r;
+          try { r = await run(false); } catch (e) {
+            if (e.code !== 'CONFIRM' || !confirm(`${e.message}\n\nВсё равно начать заново?`)) throw e;
+            r = await run(true);
+          }
+          toast(`${id}: активация — ${ACT_ST[r.state] || r.state}`);
+          stats(); renderTab();
+        } catch (e) { toast(e.message); b.disabled = false; }
+      }));
       box.querySelectorAll('[data-sup-buy]').forEach(b => (b.onclick = async () => {
         const o = orders.find(x => x.id === b.dataset.supBuy);
         const only = box.querySelector(`[data-sup-pick="${CSS.escape(o.id)}"]`)?.value || null;

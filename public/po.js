@@ -32,7 +32,7 @@
   /* Порядок товаров внутри игры: метки «Популярный»/«Best seller» у Midasbuy и Codashop, товар по умолчанию у Kupikod,
      первые позиции у LootBar и Playerok. Пропуски и подписки обычно продаются чаще всего. Остальные — после, как в каталоге. */
   const PKG_ORDER = {
-    roblox: ['r500', 'r1000', 'r800', 'gc10_us', 'r2000', 'r300', 'r4500', 'r10000'],
+    roblox: ['r500', 'r1000', 'r800', 'gc10_us', 'r2000', 'r300', 'r4500', 'r10000', 'plus1m'],
     pubg: ['u325', 'u60', 'u660', 'ep50', 'u1800', 'prime1', 'u3850', 'u8100'],
     genshin: ['welkin', 'c60', 'c330', 'c1090', 'c2240', 'c3880', 'c8080'],
     hsr: ['pass', 'o60', 'o330', 'o1090', 'o2240', 'o3880'],
@@ -58,7 +58,7 @@
     'app-store': ['tr100', 'tr200', 'tr250', 'tr400', 'tr50', 'tr500', 'tr750', 'tr1000', 'tr1500', 'tr2000'],
     'google-play': ['us10', 'us5', 'tr100', 'us15', 'tr250', 'us25', 'tr500', 'us50', 'tr1000', 'us100'],
     'discord-nitro': ['nitro1', 'basic1'],
-    fortnite: ['eu10', 'eu25', 'eu50'],
+    fortnite: ['vb800', 'vb2400', 'crew1m', 'vb4500', 'vb12500', 'starter', 'eu10', 'eu25', 'eu50'],
     'battle-net': ['us20', 'eu20', 'us10', 'wow60_eu', 'us50', 'eu50', 'us5', 'eu100'],
     nintendo: ['us10', 'us20', 'eu15', 'us5', 'eu25', 'us35', 'us50', 'eu50'],
     xbox: ['us10', 'us20', 'us25', 'eu10', 'us15', 'eu25', 'us50', 'us5'],
@@ -145,6 +145,7 @@
     if (id === 'discord-nitro') return /basic/i.test(t) ? ['basic', 'Nitro Basic'] : ['nitro', 'Nitro'];
     if (SUB_GAMES.includes(id)) return ['main', g.cur];
     if (isPass(t)) return ['pass', 'Пропуски'];
+    if (id === 'fortnite') return /карта/i.test(t) ? ['cards', 'Подарочные карты'] : /набор/i.test(t) ? ['packs', 'Наборы'] : ['vb', 'V-Bucks'];
     if (id === 'roblox') return /gift card/i.test(t) ? ['cards', 'Подарочные карты'] : ['robux', 'Робуксы'];
     if (id === 'mlbb') return /global/i.test(t) ? ['gl', 'Алмазы · Global'] : ['ru', 'Алмазы · Россия'];
     if (id === 'free-fire') return /global|eu/i.test(t) ? ['gl', 'Global'] : ['cis', 'СНГ / RU'];

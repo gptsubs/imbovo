@@ -377,6 +377,9 @@ window.API = (function () {
     pay: id => call('POST', `orders/${encodeURIComponent(id)}/pay`, {}),
     syncOrder: id => call('POST', `orders/${encodeURIComponent(id)}/sync`, {}),
     revealCode: id => call('POST', `orders/${encodeURIComponent(id)}/reveal`, { confirm: true }),
+    // Активация на сайте (Roblox Plus, Fortnite): шаг активации заказа и действия покупателя (вход, код, подтверждение).
+    orderAct: id => call('GET', `orders/${encodeURIComponent(id)}/act`),
+    actStep: (id, b) => call('POST', `orders/${encodeURIComponent(id)}/act`, b),
     reviews: (params = {}) => call('GET', `reviews?${new URLSearchParams(params)}`),
     reviewOrder: (id, rating, text) => call('POST', `orders/${encodeURIComponent(id)}/review`, { rating, text }),
     providers: () => call('GET', 'auth/providers'),
@@ -441,6 +444,7 @@ window.API = (function () {
       supplierMarkup: b => call('POST', 'admin/suppliers/markup', b),
       supplierPick: b => call('POST', 'admin/suppliers/pick', b),
       orderSupplier: (id, action, supplier) => call('POST', `admin/orders/${encodeURIComponent(id)}/supplier`, { action, supplier: supplier || null }),
+      orderAct: (id, action, force) => call('POST', `admin/orders/${encodeURIComponent(id)}/act`, force ? { action, force: true } : { action }),
     },
   };
 })();

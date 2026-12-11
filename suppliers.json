@@ -4849,5 +4849,48 @@
     }
    }
   }
+ },
+ "byprice": {
+  "name": "ByPrice",
+  "games": {
+   "roblox": {
+    "code": true,
+    "packages": {
+     "plus1m": {
+      "product": "roblox_plus",
+      "name": "Roblox Plus · 1 месяц (активация на сайте)"
+     }
+    }
+   },
+   "fortnite": {
+    "code": true,
+    "packages": {
+     "vb800": {
+      "product": "fortnite_vbucks_800_tr",
+      "name": "Fortnite · 800 V-Bucks (активация на сайте)"
+     },
+     "vb2400": {
+      "product": "fortnite_vbucks_2400_tr",
+      "name": "Fortnite · 2 400 V-Bucks (активация на сайте)"
+     },
+     "vb4500": {
+      "product": "fortnite_vbucks_4500_tr",
+      "name": "Fortnite · 4 500 V-Bucks (активация на сайте)"
+     },
+     "vb12500": {
+      "product": "fortnite_vbucks_12500_tr",
+      "name": "Fortnite · 12 500 V-Bucks (активация на сайте)"
+     },
+     "crew1m": {
+      "product": "fortnite_crew_tr",
+      "name": "Fortnite Crew · 1 месяц (активация на сайте)"
+     },
+     "starter": {
+      "product": "fortnite_starter_mainframe_eg",
+      "name": "Fortnite · Стартовый набор «Искусный взлом» (активация на сайте)"
+     }
+    }
+   }
+  }
  }
 }

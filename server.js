@@ -545,6 +545,8 @@ const publicOrder = o => o && ({
   // Код отдаётся клиенту только после того, как он сам его открыл (POST /api/orders/:id/reveal).
   hasCode: !!o.code, codeRevealedAt: o.code_revealed_at || null,
   ...(o.code && o.code_revealed_at ? { code: o.code } : {}),
+  // Товар активируется на нашем сайте (ByPrice): шаг активации — без кода и без ключей заявки.
+  act: publicAct(o),
 });
 const adminOrderCode = o => ({ code: o.code || null, codeSetAt: o.code_set_at || null, codeRevealedAt: o.code_revealed_at || null, codeRevealIp: o.code_reveal_ip || null, codeRevealUa: o.code_reveal_ua || null });
 const recordWarningFor = gameId => {
@@ -1050,6 +1052,10 @@ const LOOTCODES_KEY_ID = process.env.LOOTCODES_KEY_ID || '';
 const LOOTCODES_SECRET = process.env.LOOTCODES_SECRET || '';
 const LOOTCODES_URL = (process.env.LOOTCODES_API_URL || 'https://wholesale-api.lootcodes.com').replace(/\/$/, '');
 const LOOTCODES_ON = !!(LOOTCODES_KEY_ID && LOOTCODES_SECRET);
+// ByPrice: магазин кодов (Bearer-токен, суммы в micro-USDT) и отдельный сайт активации, где ключ — сам купленный код.
+const BYPRICE_TOKEN = process.env.BYPRICE_API_TOKEN || '';
+const BYPRICE_URL = (process.env.BYPRICE_API_URL || 'https://287.bypriceactivate.pro/api/v1/store').replace(/\/$/, '');
+const BYPRICE_ACT_URL = (process.env.BYPRICE_ACT_URL || 'https://bypriceactivate.pro').replace(/\/$/, '');
 const SUP_KEY_PREFIX = process.env.SUP_KEY_PREFIX || 'vaigame'; // ключи идемпотентности; у копии сайта для проверок — свой
 const PAY_FEE_PCT = Number(process.env.PAY_FEE_PCT ?? 4); // комиссия платёжки, для расчёта маржи
 const SUP_ACTIVE = ['creating', 'pending', 'processing'];
@@ -1185,8 +1191,87 @@ async function lootcodes(method, urlPath, { body, idem, etag, onEtag } = {}) {
   return data;
 }
 
+// ByPrice, магазин: ошибка — { error: { code, message } }. Повтор POST /orders с тем же Idempotency-Key и телом
+// возвращает тот же заказ без второго списания (так написано в документации).
+const BP_ERR = {
+  VALIDATION_ERROR: 'поставщик не принял запрос', UNAUTHORIZED: 'неверный API-токен', INSUFFICIENT_SCOPE: 'у API-токена нет нужного права',
+  NOT_FOUND: 'не найдено', IDEMPOTENCY_CONFLICT: 'с этим ключом заказа уже создан другой заказ', INSUFFICIENT_BALANCE: 'не хватает денег на балансе',
+  STOCK_UNAVAILABLE: 'нет в наличии', CONFLICT: 'заказ у поставщика в другом состоянии', PAYLOAD_TOO_LARGE: 'слишком большой запрос',
+  RATE_LIMITED: 'слишком много запросов', INTERNAL_ERROR: 'сбой у поставщика', SERVICE_UNAVAILABLE: 'поставщик временно недоступен', MAINTENANCE: 'у поставщика техработы',
+};
+// Отказы, после которых заказа у ByPrice нет и деньги не списаны: только после них идём к другому поставщику.
+const BP_NO_HOLD = new Set(['VALIDATION_ERROR', 'UNAUTHORIZED', 'INSUFFICIENT_SCOPE', 'NOT_FOUND', 'INSUFFICIENT_BALANCE', 'STOCK_UNAVAILABLE', 'PAYLOAD_TOO_LARGE']);
+let bpPauseUntil = 0; // после 429 — пауза, сколько попросил ByPrice (Retry-After)
+async function byprice(method, urlPath, { body, idem } = {}) {
+  const wait = bpPauseUntil - Date.now();
+  if (wait > 0) throw new SupplierError(`слишком много запросов — пауза ещё ${Math.ceil(wait / 1000)} с`, { status: 429, code: 'RATE_LIMITED', transient: true });
+  let r;
+  try {
+    r = await fetch(BYPRICE_URL + urlPath, {
+      method,
+      headers: {
+        Authorization: `Bearer ${BYPRICE_TOKEN}`, Accept: 'application/json',
+        ...(body ? { 'Content-Type': 'application/json' } : {}), ...(idem ? { 'Idempotency-Key': idem } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(30_000),
+    });
+  } catch (e) {
+    throw new SupplierError(`поставщик не ответил (${e.name === 'TimeoutError' ? 'таймаут' : e.message})`, { transient: true });
+  }
+  if (r.status === 429) bpPauseUntil = Date.now() + Math.min(Math.max(Number(r.headers.get('retry-after')) || 10, 1), 300) * 1000;
+  // Ответ не дочитан или это не JSON (обрыв, страница прокси) — исход неизвестен: заказ повторим с тем же ключом.
+  let data;
+  try { data = JSON.parse(await r.text()); } catch {
+    throw new SupplierError(`поставщик прислал неполный ответ (HTTP ${r.status})`, { status: r.status, transient: true });
+  }
+  if (!r.ok) {
+    const code = typeof data?.error?.code === 'string' ? data.error.code : '';
+    throw new SupplierError(BP_ERR[code] || (typeof data?.error?.message === 'string' && data.error.message) || `ошибка ${r.status}`,
+      { status: r.status, code, transient: r.status === 429 || r.status >= 500 });
+  }
+  return data;
+}
+
+// ByPrice, сайт активации: Bearer не нужен — ключ сам код. Ответы без обёртки data, ошибки — { error }, { detail } или { ok: false, error_code }.
+// Пока у них обновляется воркер, шлюз отвечает «принято, ждите» со ссылкой /_queue/… — ждём настоящий ответ по ней (до 3 минут).
+async function bpAct(method, urlPath, body) {
+  const once = async (m, p, b) => {
+    let r;
+    try {
+      r = await fetch(BYPRICE_ACT_URL + p, {
+        method: m, headers: { Accept: 'application/json', ...(b ? { 'Content-Type': 'application/json' } : {}) },
+        body: b ? JSON.stringify(b) : undefined, signal: AbortSignal.timeout(100_000), // вход в Roblox с проверкой может идти больше минуты
+      });
+    } catch (e) {
+      throw new SupplierError(e.name === 'TimeoutError' ? 'сервис активации слишком долго не отвечает' : 'сервис активации недоступен', { transient: true });
+    }
+    let data = null;
+    try { data = JSON.parse(await r.text()); } catch { /* страница прокси или пустое тело */ }
+    return { r, data };
+  };
+  let { r, data } = await once(method, urlPath, body);
+  for (const t0 = Date.now(); data?.accepted === true && typeof data.status_url === 'string' && data.status_url.startsWith('/_queue/') && Date.now() - t0 < 180e3;) {
+    if (data.status === 'expired' || data.status === 'unknown') break;
+    await new Promise(res => setTimeout(res, Math.min(Math.max(Number(r.headers.get('retry-after')) || 2, 1), 15) * 1000));
+    ({ r, data } = await once('GET', data.status_url));
+  }
+  if (data?.accepted === true && String(data.status_url || '').startsWith('/_queue/')) {
+    throw new SupplierError('сервис активации обновляется — попробуйте через минуту', { status: r.status, transient: true });
+  }
+  if (!r.ok || !data || data.ok === false) {
+    const msg = typeof data?.error === 'string' ? data.error : typeof data?.detail === 'string' ? data.detail
+      : !data ? `сервис активации ответил не так, как ожидалось (HTTP ${r.status})` : `ошибка ${r.status}`;
+    const e = new SupplierError(msg, { status: r.status, code: typeof data?.error_code === 'string' ? data.error_code : '', transient: !data || r.status === 429 || r.status >= 500 });
+    e.data = data;
+    throw e;
+  }
+  return data;
+}
+
 const supplierName = id => SUPPLIERS[id]?.name || id;
-const supplierReady = id => (id === 'bulkepin' && !!BULKEPIN_KEY) || (id === 'foxreload' && !!FOXRELOAD_KEY) || (id === 'lootcodes' && LOOTCODES_ON);
+const supplierReady = id => (id === 'bulkepin' && !!BULKEPIN_KEY) || (id === 'foxreload' && !!FOXRELOAD_KEY) || (id === 'lootcodes' && LOOTCODES_ON)
+  || (id === 'byprice' && !!BYPRICE_TOKEN);
 const anySupplierReady = () => SUP_IDS.some(supplierReady);
 
 // У кого и что закупать для товара: по записи на каждого поставщика, у которого он есть. Пусто — выдаётся вручную.
@@ -1353,6 +1438,28 @@ function lcWallet() {
   return lcWalletP;
 }
 
+// Сколько можно потратить у ByPrice, в micro-USDT: свой баланс плюс доступный кредит. Как у LootCodes — один запрос на всех.
+let bpWalletP = null;
+function bpWallet() {
+  if (bpWalletP) return bpWalletP;
+  bpWalletP = byprice('GET', '/wallet').then(w => {
+    const m = Number(w?.data?.purchasing_power_micro) || 0;
+    bpCache.balance = m / 1e6;
+    return m;
+  }).finally(() => { bpWalletP = null; });
+  bpWalletP.catch(() => {});
+  return bpWalletP;
+}
+// Сколько активаций ByPrice примет прямо сейчас (их сайт активации, без токена): число или null, если не знаем.
+async function bpActStock(product) {
+  const roblox = product.startsWith('roblox_');
+  const r = await bpAct('GET', roblox ? '/api/roblox/stock' : '/api/fortnite/stock');
+  const x = roblox ? r : r?.products?.[product];
+  const n = x && Number.isFinite(Number(x.available)) ? Number(x.available) : x?.in_stock === false ? 0 : null;
+  if (n != null) bpCache.stock.set(product, { available: n, at: Date.now() });
+  return n;
+}
+
 // Сколько можно потратить у FoxReload: { rub, usd }.
 async function foxBalances() {
   const list = await foxreload('GET', '/api/access/me/balances/');
@@ -1397,6 +1504,25 @@ async function supplierQuote(spec, o, force) {
       : { path: '/v1/orders', order: { items: [{ variant_id: spec.variant, quantity: 1, max_unit_price_cents: cents }] } };
     return { sid, cur: 'usd', cmpUsd: usd, costUsd: usd, costRub: usd * rate, costText: usdText(usd), payable: avail == null || avail >= cents,
       short: `не хватает денег на балансе: нужно ${usdText(usd)}, есть ${usdText((avail || 0) / 100)}`, body };
+  }
+  if (sid === 'byprice') {
+    // Цена — для нашего токена (бывает своя), баланс — с учётом кредита. Активации на их стороне кончились —
+    // код не покупаем: покупатель не смог бы его активировать, а деньги остались бы у поставщика.
+    const [p, power, free] = await Promise.all([
+      withRetry(() => byprice('GET', `/products/${encodeURIComponent(spec.product)}`), force)
+        .catch(e => { throw e.status === 404 ? new SupplierError('товар пропал у поставщика', { status: 404 }) : e; }),
+      bpWallet().catch(() => null),
+      actKindOf(o.game_id, o.package_id) ? bpActStock(spec.product).catch(() => null) : null,
+    ]);
+    const d = p?.data || {};
+    if (d.active === false) throw new SupplierError('товар выключен у поставщика');
+    const micro = Number(d.price_micro_usdt);
+    if (!(micro > 0)) throw new SupplierError('не назвал цену');
+    if (free === 0) throw new SupplierError('у поставщика кончились активации — код не покупаем, пока они не появятся');
+    const usd = micro / 1e6;
+    return { sid, cur: 'usd', cmpUsd: usd, costUsd: usd, costRub: usd * rate, costText: usdText(usd), payable: power == null || power >= micro,
+      short: `не хватает денег на балансе: нужно ${usdText(usd)}, есть ${usdText((power || 0) / 1e6)}`,
+      body: { items: [{ product_key: spec.product, quantity: 1 }], allow_backorder: false } };
   }
   if (sid !== 'foxreload') throw new SupplierError('неизвестный поставщик');
   const item = foxItem(spec, o);
@@ -1535,9 +1661,11 @@ async function supplierStart(orderId, q, more) {
   const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
   const attempt = (o.sup_attempts || 0) + 1;
   const key = `${SUP_KEY_PREFIX}-${o.id}-${attempt}`;
-  // Ключ идемпотентности: у Bulk Epin и FoxReload — в теле, у LootCodes — в заголовке (и как partner_reference — для поиска в их кабинете).
+  // Ключ идемпотентности: у Bulk Epin и FoxReload — в теле, у LootCodes — в заголовке (и как partner_reference — для поиска в их кабинете),
+  // у ByPrice — только в заголовке.
   const req = q.sid === 'foxreload' ? { cur: q.cur, body: { ...q.body, idempotencyKey: key } }
-    : q.sid === 'lootcodes' ? { path: q.body.path, order: { partner_reference: key, ...q.body.order } } : { ...q.body, idempotency_key: key };
+    : q.sid === 'lootcodes' ? { path: q.body.path, order: { partner_reference: key, ...q.body.order } }
+    : q.sid === 'byprice' ? { order: q.body } : { ...q.body, idempotency_key: key };
   const claimed = db.prepare(`UPDATE orders SET sup_supplier = ?, sup_status = 'creating', sup_key = ?, sup_request = ?, sup_attempts = ?, sup_order_id = NULL,
       sup_error = NULL, sup_cost_usd = ?, sup_cost_rub = ?, sup_cur = ?, sup_started_at = datetime('now'), sup_updated_at = datetime('now')
     WHERE id = ? AND (sup_status IS NULL OR sup_status NOT IN ('creating', 'pending', 'processing'))`)
@@ -1559,7 +1687,8 @@ async function supplierCreate(orderId, { inPlan = false, more = false } = {}) {
     return supplierFail(o, `заказ в статусе «${ORDER_STATUS_RU[o.status] || o.status}» — закупку остановили. Проверьте в кабинете ${nm} заказ с ключом ${o.sup_key}`, { alert: false });
   }
   supLastTry.set(o.id, Date.now());
-  return o.sup_supplier === 'foxreload' ? foxCreate(o, inPlan, more) : o.sup_supplier === 'lootcodes' ? lcCreate(o, inPlan) : bulkepinCreate(o, inPlan);
+  return o.sup_supplier === 'foxreload' ? foxCreate(o, inPlan, more) : o.sup_supplier === 'lootcodes' ? lcCreate(o, inPlan)
+    : o.sup_supplier === 'byprice' ? bpCreate(o, inPlan) : bulkepinCreate(o, inPlan);
 }
 
 // Bulk Epin: создание заказа сразу списывает деньги.
@@ -1678,9 +1807,35 @@ async function lcCreate(o, inPlan) {
   return { ok: true, supplierOrderId: lo.order_id };
 }
 
-// Поставщик принял заказ (деньги у него списаны): наш заказ — «В работе».
+// ByPrice: создание заказа сразу списывает деньги и обычно тут же отдаёт код. Повтор после обрыва — с тем же Idempotency-Key.
+async function bpCreate(o, inPlan) {
+  const req = JSON.parse(o.sup_request);
+  let r;
+  try { r = await byprice('POST', '/orders', { body: req.order, idem: o.sup_key }); } catch (e) {
+    // Сбой связи, 5xx, 429, неполный ответ: заказ мог создаться — повторим с тем же ключом, ByPrice вернёт его же.
+    if (e.transient) return supplierRetry(o, e.message);
+    // Отказ до списания (нет денег, нет товара, неверный запрос или токен) — заказа нет.
+    if (e instanceof SupplierError && BP_NO_HOLD.has(e.code)) {
+      return inPlan ? supplierRelease(o, `отклонил заказ: ${e.message}`) : supplierFail(o, `ByPrice отклонил заказ: ${e.message}`);
+    }
+    return supplierFail(o, `ByPrice: ${e.message}. Проверьте в кабинете поставщика, нет ли заказа по ${o.id}`);
+  }
+  const bo = r?.data;
+  if (!bo?.public_id) return supplierRetry(o, 'не вернул номер заказа'); // повтор с тем же ключом вернёт заказ, если он есть
+  const usd = Number(bo.total_micro) > 0 ? Number(bo.total_micro) / 1e6 : null;
+  db.prepare(`UPDATE orders SET sup_order_id = ?, sup_cost_usd = COALESCE(?, sup_cost_usd), sup_cost_rub = COALESCE(?, sup_cost_rub), sup_error = NULL,
+    sup_updated_at = datetime('now') WHERE id = ?`).run(bo.public_id, usd, usd && Math.round(usd * usdRate() * 100) / 100, o.id);
+  supplierAccepted(o, bo.public_id);
+  let so;
+  try { so = await bpState(bo); } catch { so = { ...bpNorm(bo), status: 'processing' }; } // код заберёт следующая проверка
+  await applySupplierOrder(o.id, so);
+  return { ok: true, supplierOrderId: bo.public_id };
+}
+
+// Поставщик принял заказ (деньги у него списаны): наш заказ — «В работе». У товара с активацией на сайте
+// покупателю напишем, когда придёт код: тогда уже можно активировать.
 function supplierAccepted(o, supOrderId) {
-  if (moveStatus(o.id, ['paid'], 'processing')) notifyCustomerOrderStatus(o, 'processing').catch(() => {});
+  if (moveStatus(o.id, ['paid'], 'processing') && !actKindOf(o.game_id, o.package_id)) notifyCustomerOrderStatus(o, 'processing').catch(() => {});
   const now = db.prepare('SELECT status FROM orders WHERE id = ?').get(o.id)?.status;
   if (!['paid', 'processing'].includes(now)) {
     alertAdmin(`Заказ ${o.id} (${o.title}) перевели в «${ORDER_STATUS_RU[now] || now}», пока ${supplierName(o.sup_supplier)} создавал закупку ${supOrderId}. Если товар придёт, он останется у заказа для вас — покупателю код не откроется. При необходимости отмените закупку в кабинете поставщика.`);
@@ -1734,7 +1889,30 @@ async function lcState(lo) {
   const want = (lo.items || []).reduce((t, i) => t + (Number(i.delivered_quantity ?? i.quantity) || 0), 0);
   return s.codes.length >= Math.max(1, want) ? s : { ...s, status: 'processing', error: null };
 }
+// ByPrice: paid и awaiting_stock — ещё выдаёт, manual_review — проверяет вручную, fulfilled — коды готовы.
+// «Выдано» — только когда коды на руках: в ответе их нет — берём выдачу отдельным запросом (до выдачи она отвечает 409).
+const BP_STATUS = { paid: 'processing', awaiting_stock: 'processing', manual_review: 'processing', fulfilled: 'completed', cancelled: 'cancelled' };
+function bpNorm(bo) {
+  const codes = (Array.isArray(bo.deliveries) ? bo.deliveries : [])
+    .filter(d => d && (d.status == null || d.status === 'ready') && typeof d.code === 'string' && d.code.trim()).map(d => d.code.trim());
+  const want = (Array.isArray(bo.items) ? bo.items : []).reduce((t, i) => t + (Number(i.quantity) || 0), 0) || 1;
+  let status = BP_STATUS[bo.status] || 'processing';
+  if (status === 'completed' && codes.length < want) status = 'processing';
+  const usd = Number(bo.total_micro) > 0 ? Number(bo.total_micro) / 1e6 : null;
+  return { id: bo.public_id, status, raw: bo.status, codes, codeDelivery: true, error: bo.status === 'cancelled' ? 'заказ отменён у поставщика' : null, costUsd: usd };
+}
+async function bpState(bo) {
+  const n = bpNorm(bo);
+  if (bo.status !== 'fulfilled' || n.status === 'completed') return n;
+  let d;
+  try { d = await byprice('GET', `/orders/${encodeURIComponent(bo.public_id)}/deliveries`); } catch (e) {
+    if (e.status === 409) return n;
+    throw e;
+  }
+  return bpNorm({ ...bo, deliveries: Array.isArray(d?.data) ? d.data : [] });
+}
 async function supplierGet(o) {
+  if (o.sup_supplier === 'byprice') return bpState((await byprice('GET', `/orders/${encodeURIComponent(o.sup_order_id)}`))?.data || {});
   if (o.sup_supplier === 'foxreload') return foxNorm(await foxGetOrder(o.sup_order_id));
   if (o.sup_supplier === 'lootcodes') return lcState({ kind: lcKind(o), ...await lootcodes('GET', `/v1/orders/${encodeURIComponent(o.sup_order_id)}`) });
   return beNorm((await bulkepin('GET', `/orders/${encodeURIComponent(o.sup_order_id)}`)).order);
@@ -1744,8 +1922,12 @@ async function supplierGet(o) {
 async function applySupplierOrder(orderId, so) {
   const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
   if (!o || !so) return;
+  const spec = supplierSpec(o.game_id, o.package_id, o.sup_supplier);
+  // Товар активируется у нас на сайте (ByPrice): код покупателю не выдаём, а кладём в активацию — с ним сервер и активирует.
+  const act = o.sup_supplier === 'byprice' ? actKindOf(o.game_id, o.package_id) : null;
+  const hasCode = act ? !!actRow(o.id) : !!o.code;
   // Выполнен у поставщика, а кода в заказе так и нет: при новой проверке (кнопка в админке) — ещё раз, вдруг код уже есть.
-  const again = o.sup_status === 'completed' && so.status === 'completed' && !o.code && ['paid', 'processing'].includes(o.status);
+  const again = o.sup_status === 'completed' && so.status === 'completed' && !hasCode && ['paid', 'processing'].includes(o.status);
   // Заказ у поставщика в работе или выполнен — прошлая ошибка (например, «не удаётся проверить») больше не актуальна.
   const clearErr = SUP_ACTIVE.includes(so.status) || so.status === 'completed' ? 1 : 0;
   if (o.sup_status === so.status && !again) { // ничего не поменялось — только отметка времени опроса
@@ -1753,7 +1935,6 @@ async function applySupplierOrder(orderId, so) {
     return;
   }
   const nm = supplierName(o.sup_supplier);
-  const spec = supplierSpec(o.game_id, o.package_id, o.sup_supplier);
   const needCode = spec?.kind === 'giftcards' || !!spec?.code || !!so.codeDelivery;
   const got = so.status !== 'completed' ? [] : (Array.isArray(so.codes) ? so.codes : [])
     .map(c => typeof c === 'string' ? c : c && (c.code || c.pin || c.key || c.value || c.link) || '')
@@ -1761,11 +1942,14 @@ async function applySupplierOrder(orderId, so) {
   // У FoxReload в externalData бывают и не коды (данные о пополнении): покупателю — только у товаров с кодом, остальное — в журнал.
   const codes = o.sup_supplier === 'foxreload' && !needCode ? [] : got;
   // Статус закупки и код — вместе: не бывает «выполнен» без записанного кода, который поставщик уже прислал.
+  let actNew = false;
   db.exec('BEGIN');
   try {
     db.prepare(`UPDATE orders SET sup_status = ?, sup_cost_usd = COALESCE(?, sup_cost_usd), sup_updated_at = datetime('now'),
       sup_error = CASE WHEN ? THEN NULL ELSE sup_error END WHERE id = ?`).run(so.status, so.costUsd ?? null, clearErr, o.id);
-    if (codes.length && !o.code) {
+    if (codes.length && act) {
+      actNew = db.prepare('INSERT OR IGNORE INTO activations (order_id, kind, code) VALUES (?, ?, ?)').run(o.id, act, codes[0].slice(0, 200)).changes > 0;
+    } else if (codes.length && !o.code) {
       db.prepare(`UPDATE orders SET code = ?, code_set_at = datetime('now'), updated_at = datetime('now') WHERE id = ?`).run(codes.join('\n').slice(0, 2000), o.id);
     }
     db.exec('COMMIT');
@@ -1777,8 +1961,14 @@ async function applySupplierOrder(orderId, so) {
       alertAdmin(`${nm} выдал товар по заказу ${o.id}, но он уже в статусе «${o.status}». Проверьте вручную.`);
       return;
     }
-    if (needCode && !codes.length && !o.code) {
+    if (needCode && !codes.length && !hasCode) {
       alertAdmin(`${nm} завершил заказ ${o.id} (${o.title}), но не прислал код. Посмотрите заказ ${so.id} в кабинете поставщика и выдайте код вручную.`);
+      return;
+    }
+    // Код для активации у нас: дальше покупатель входит в свой аккаунт в «Моих покупках». Заказ «В работе», пока активация не пройдёт.
+    if (act) {
+      moveStatus(o.id, ['paid'], 'processing');
+      if (actNew) notifyCustomerOrderStatus(o, 'processing').catch(() => {});
       return;
     }
     if (moveStatus(o.id, ['paid', 'processing'], 'done')) notifyCustomerOrderStatus(db.prepare('SELECT * FROM orders WHERE id = ?').get(o.id), 'done').catch(() => {});
@@ -2103,6 +2293,66 @@ function lcOfferInfo(spec) {
   };
 }
 
+// Кэш ByPrice для таблицы в админке и проверки при оформлении: баланс (с кредитом), цены товаров из suppliers.json
+// и сколько активаций их сайт примет сейчас. prices: товар → { usd, active } или { missing: true }; stock: товар → { available, at }.
+const bpCache = { at: 0, error: null, balance: null, prices: new Map(), stock: new Map(), stockAt: 0 };
+let bpCacheBusy = null, bpStockBusy = null;
+const bpProducts = () => new Set(Object.values(SUPPLIERS.byprice?.games || {}).flatMap(g => Object.values(g.packages || {}).map(p => p.product)).filter(Boolean));
+// Наличие активаций — с их открытого сайта (без токена): раз в 5 минут, у тех товаров, что у нас продаются.
+function refreshBpStock(force = false) {
+  const want = [...bpProducts()];
+  if (!want.length) return Promise.resolve();
+  if (bpStockBusy) return bpStockBusy;
+  if (Date.now() - bpCache.stockAt < (force ? 30_000 : 5 * 60_000)) return Promise.resolve();
+  bpStockBusy = (async () => {
+    const set = (p, x) => { if (x) bpCache.stock.set(p, { available: Number.isFinite(Number(x.available)) ? Number(x.available) : x.in_stock === false ? 0 : null, at: Date.now() }); };
+    const jobs = [];
+    // У Roblox Plus — свой ответ на один товар, у Fortnite — один ответ на все товары.
+    if (want.some(p => p.startsWith('roblox_'))) jobs.push(bpAct('GET', '/api/roblox/stock').then(r => { for (const p of want) if (p.startsWith('roblox_')) set(p, r); }));
+    if (want.some(p => !p.startsWith('roblox_'))) jobs.push(bpAct('GET', '/api/fortnite/stock').then(r => { for (const p of want) set(p, r?.products?.[p]); }));
+    for (const x of await Promise.allSettled(jobs)) if (x.status === 'rejected') console.error('byprice stock:', x.reason?.message);
+    bpCache.stockAt = Date.now();
+  })().finally(() => { bpStockBusy = null; });
+  return bpStockBusy;
+}
+function refreshBpCache(force = false) {
+  if (!BYPRICE_TOKEN || !SUPPLIERS.byprice) return Promise.resolve();
+  if (Date.now() - bpCache.at < (force ? 60_000 : 10 * 60_000)) return Promise.resolve();
+  if (bpCacheBusy) return bpCacheBusy;
+  bpCacheBusy = (async () => {
+    bpCache.error = null;
+    try {
+      const want = bpProducts();
+      const [, list] = await Promise.all([bpWallet(), byprice('GET', '/products?limit=200'), refreshBpStock(force)]);
+      const prices = new Map();
+      for (const p of Array.isArray(list?.data) ? list.data : []) {
+        if (want.has(p.product_key)) prices.set(p.product_key, { usd: Number(p.price_micro_usdt) > 0 ? Number(p.price_micro_usdt) / 1e6 : null, active: p.active !== false });
+      }
+      for (const id of want) if (!prices.has(id)) prices.set(id, { missing: true });
+      bpCache.prices = prices;
+    } catch (e) {
+      bpCache.error = e.message;
+    } finally {
+      bpCache.at = Date.now() - (bpCache.error ? 9 * 60_000 : 0); // после ошибки — снова через минуту
+      bpCacheBusy = null;
+    }
+  })();
+  return bpCacheBusy;
+}
+// Активаций нет — по свежим (до 15 минут) данным. Не знаем — не мешаем покупке: перед закупкой проверим ещё раз.
+const bpSoldOut = product => { const s = bpCache.stock.get(product); return !!s && s.available === 0 && Date.now() - s.at < 15 * 60_000; };
+// Позиция ByPrice для товара в админке: цена в $, остаток активаций, хватает ли баланса.
+function bpOfferInfo(spec) {
+  const e = bpCache.prices.get(spec.product), s = bpCache.stock.get(spec.product);
+  const usd = e?.usd ?? null;
+  return {
+    ref: spec.product, offerName: spec.name || null, cmpUsd: usd, payCur: 'usd', costUsd: usd, costRub: usd != null ? usd * usdRate() : null,
+    payable: usd == null || bpCache.balance == null ? null : usd <= bpCache.balance,
+    stock: s?.available ?? null, available: usd != null && e.active && !(s && s.available === 0), missing: !!e?.missing,
+    offersError: !e && bpCache.error ? bpCache.error : null,
+  };
+}
+
 // Что показать в админке по закупке заказа у поставщика.
 function adminOrderSup(o) {
   const specs = supplierSpecs(o.game_id, o.package_id || '');
@@ -2139,15 +2389,15 @@ async function supplierTick() {
       try {
         if (o.sup_status === 'creating') {
           const stuck = ageSec(o.sup_started_at) > 30 * 60;
-          if (stuck && sid !== 'lootcodes') {
+          if (stuck && sid !== 'lootcodes' && sid !== 'byprice') {
             if (sid === 'foxreload') foxDrop(o).catch(() => {});
             supplierFail(o, `${supplierName(sid)} не отвечал 30 минут. Перед повтором проверьте в кабинете поставщика, нет ли заказа с ключом ${o.sup_key}`);
             continue;
           }
-          // LootCodes: повтор с тем же ключом безопасен (вернёт тот же заказ, второго не будет) — не бросаем, а повторяем раз в 5 минут.
+          // LootCodes и ByPrice: повтор с тем же ключом безопасен (вернёт тот же заказ, второго не будет) — не бросаем, а повторяем раз в 5 минут.
           if (stuck && !supLastTry.has('stuck:' + o.id)) {
             supLastTry.set('stuck:' + o.id, Date.now());
-            alertAdmin(`LootCodes уже 30 минут не подтверждает заказ ${o.id} (${o.title}): ${o.sup_error || 'нет ответа'}. Повторяем с тем же ключом ${o.sup_key} — второго заказа не будет. Если выдадите вручную, переведите заказ в «Выполнен» — закупка остановится.`);
+            alertAdmin(`${supplierName(sid)} уже 30 минут не подтверждает заказ ${o.id} (${o.title}): ${o.sup_error || 'нет ответа'}. Повторяем с тем же ключом ${o.sup_key} — второго заказа не будет. Если выдадите вручную, переведите заказ в «Выполнен» — закупка остановится.`);
           }
           if (Date.now() - (supLastTry.get(o.id) || 0) >= (stuck ? 300_000 : 60_000)) { spend(1); await supplierCreate(o.id); }
           continue;
@@ -2156,12 +2406,14 @@ async function supplierTick() {
         // Долгие заказы опрашиваем реже: после 10 минут — раз в минуту, после 2 часов — раз в 5 минут.
         const age = ageSec(o.sup_started_at), every = age > 7200 ? 300 : age > 600 ? 60 : 0;
         if (every && ageSec(o.sup_updated_at) < every) continue;
-        spend(sid === 'lootcodes' ? 2 : 1); // у LootCodes выполненный заказ кодов — два запроса: заказ и коды
+        spend(sid === 'lootcodes' || sid === 'byprice' ? 2 : 1); // выполненный заказ кодов — бывает два запроса: заказ и коды
         const so = await supplierGet(o);
         await applySupplierOrder(o.id, so);
-        if (so.raw === 'action_required' && !supLastTry.has('act:' + o.id)) {
+        if ((so.raw === 'action_required' || so.raw === 'manual_review') && !supLastTry.has('act:' + o.id)) {
           supLastTry.set('act:' + o.id, Date.now());
-          alertAdmin(`${supplierName(sid)} ждёт код подтверждения по заказу ${o.id} (${o.title}), закупка ${so.id}. Посмотрите в кабинете поставщика.`);
+          alertAdmin(so.raw === 'manual_review'
+            ? `${supplierName(sid)} проверяет заказ ${o.id} (${o.title}) вручную, закупка ${so.id}. Повторно не покупайте — дождитесь их решения.`
+            : `${supplierName(sid)} ждёт код подтверждения по заказу ${o.id} (${o.title}), закупка ${so.id}. Посмотрите в кабинете поставщика.`);
         }
         if (SUP_ACTIVE.includes(so.status) && age > 2 * 3600 && !supLastTry.has('slow:' + o.id)) {
           supLastTry.set('slow:' + o.id, Date.now());
@@ -2181,6 +2433,449 @@ async function supplierTick() {
       } finally { supBusy.delete(o.id); }
     }
   } finally { supTickBusy = false; }
+}
+
+// ───────── Активация на нашем сайте (ByPrice: Roblox Plus, Fortnite) ─────────
+// Код ByPrice покупатель не видит: после оплаты он входит в свой аккаунт в «Моих покупках», а сервер передаёт
+// данные входа сервису активации вместе с кодом. Почту, коды из писем и коды Epic не храним; session_id (Roblox)
+// и order_token (Fortnite) — только в базе, наружу не отдаём: по ним можно управлять заявкой.
+// Наши состояния: wait — ждём покупателя; login — идёт вход (код из письма, выбор аккаунта, проверка Roblox);
+// confirm — аккаунт найден, ждём подтверждения; relogin — Epic просит войти заново; queued — поставщик подключает;
+// review — поставщик проверяет результат; done — готово; failed — не вышло, разбирается админ.
+const ACT_MAX_TRIES = 10; // входов на заказ (каждый — письмо от Roblox или код Epic); дальше — через поддержку
+const actKindOf = (gameId, pid) => pid ? (gamesById.get(gameId)?.packages || []).find(p => p.id === pid)?.act || null : null;
+const actRow = orderId => db.prepare('SELECT * FROM activations WHERE order_id = ?').get(orderId);
+const actInfo = a => parseJson(a?.info, {});
+const actBusy = new Map(); // заказ → идущий шаг или опрос (Promise; у опроса .poll = true): по заказу — по одному
+const actPolled = new Map(); // заказ → когда последний раз спрашивали статус у поставщика
+const actWho = (a, i = actInfo(a)) => a?.kind === 'roblox'
+  ? (i.account ? `${i.account.displayName || i.account.name}${i.account.displayName && i.account.name && i.account.displayName !== i.account.name ? ` (@${i.account.name})` : ''}` : '')
+  : i.epicName || '';
+const ACT_EXPIRED = 'Вход истёк. Начните заново — код не потрачен.';
+
+// Записать шаг. info — целиком (то, что видят покупатель и админ); ref/token: undefined — не менять.
+function actSave(orderId, { state, ref, token, info, tries }) {
+  const a = actRow(orderId);
+  const st = state ?? a.state;
+  db.prepare(`UPDATE activations SET state = ?, ref = ?, token = ?, info = ?, tries = ?, updated_at = datetime('now'),
+      done_at = CASE WHEN ? = 'done' THEN COALESCE(done_at, datetime('now')) ELSE done_at END WHERE order_id = ?`)
+    .run(st, ref !== undefined ? ref : a.ref, token !== undefined ? token : a.token, JSON.stringify(info ?? actInfo(a)), tries ?? a.tries, st, orderId);
+  if (st !== a.state) actChanged(orderId, st);
+}
+function actChanged(orderId, to) {
+  const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
+  const a = actRow(orderId), i = actInfo(a), who = actWho(a, i);
+  if (!o) return;
+  if (to === 'done') {
+    logAdmin({ name: 'Активация' }, 'act.done', o.id, `${o.title}: готово${who ? ` — ${who}` : ''}`);
+    if (moveStatus(o.id, ['paid', 'processing'], 'done')) notifyCustomerOrderStatus(o, 'done').catch(() => {});
+    else alertAdmin(`Активация по заказу ${o.id} (${o.title}) прошла, но заказ уже в статусе «${ORDER_STATUS_RU[o.status] || o.status}». Проверьте вручную.`);
+  } else if (to === 'failed') {
+    alertAdmin(`Активация по заказу ${o.id} (${o.title}) не прошла${who ? ` (${who})` : ''}: ${i.error || i.pstate || 'без объяснения'}. Код и номер заявки — в админке; разберитесь с ByPrice (поддержка @price287) и с покупателем.`);
+  }
+}
+const actAlertOnce = (orderId, key, text) => { if (!supLastTry.has(`${key}:${orderId}`)) { supLastTry.set(`${key}:${orderId}`, Date.now()); alertAdmin(text); } };
+
+// ── Roblox Plus: вход по почте и коду из письма или по логину и паролю → подтверждение аккаунта → подключение.
+// checking_account, needs_login, account_mismatch, already_active в документации ByPrice нет — их обрабатывает их собственная
+// страница активации: первое — вход ещё идёт, остальные — войти заново (до подтверждения код не потрачен).
+const RB_STATE = { starting: 'login', checking_account: 'login', email_code: 'login', twofa: 'login', choose_account: 'login', security_question: 'login', ready: 'confirm',
+  queued: 'queued', reserved: 'queued', prepared: 'queued', sending: 'queued', receipt_saved: 'queued', logging_out: 'queued',
+  review: 'review', purchase_rejected: 'review', done: 'done', failed: 'failed', cancelled: 'failed', expired: 'wait', error: 'wait',
+  needs_login: 'wait', account_mismatch: 'wait', already_active: 'wait' };
+const RB_BUSY = ['starting', 'checking_account']; // вход идёт без покупателя — опрашиваем
+const RB_RELOGIN = {
+  already_active: 'На этом аккаунте уже есть Roblox Plus — код не потрачен. Войдите в другой аккаунт.',
+  needs_login: 'Roblox просит войти заново. Начните вход ещё раз — код не потрачен.',
+  account_mismatch: 'Roblox просит войти заново. Начните вход ещё раз — код не потрачен.',
+};
+const RB_PASS_MAX = 1024;
+// Картинки плейсов в вопросе Roblox — только с их CDN (её разрешает CSP).
+const rbxImage = u => { try { const x = new URL(String(u)); return x.protocol === 'https:' && /(^|\.)rbxcdn\.com$/.test(x.hostname) ? x.href : null; } catch { return null; } };
+function rbApply(orderId, r, { confirmed = false } = {}) {
+  const a = actRow(orderId), prev = actInfo(a);
+  const ps = typeof r?.state === 'string' ? r.state.slice(0, 40) : '';
+  const q = r?.security_question;
+  const acc = r?.account && typeof r.account === 'object' && r.account.id
+    ? { id: Number(r.account.id) || null, name: String(r.account.name || '').slice(0, 60), displayName: String(r.account.displayName || '').slice(0, 60) } : null;
+  const info = {
+    pstate: ps, confirmed: !!prev.confirmed || confirmed, porder: r?.order ?? prev.porder ?? null, since: prev.since || null,
+    account: acc || (prev.confirmed ? prev.account || null : null),
+    media: typeof r?.media === 'string' ? r.media.slice(0, 20) : null,
+    choices: Array.isArray(r?.choices) ? r.choices.slice(0, 20).map(c => ({ id: Number(c?.id) || 0, name: String(c?.name || '').slice(0, 60) })).filter(c => c.id) : [],
+    question: q && typeof q === 'object' && Array.isArray(q.choices) ? {
+      id: q.id ?? null, count: Number.isInteger(q.selection_count) ? q.selection_count : null, needsPassword: q.needs_password === true,
+      choices: q.choices.slice(0, 30).map(c => ({ id: String(c?.id ?? '').slice(0, 40), name: String(c?.name || '').slice(0, 80), image: rbxImage(c?.image) })).filter(c => c.id),
+    } : null,
+    accepted: r?.verification_accepted === true, error: null,
+  };
+  // Подтверждение отправлено, а ответ ещё не пришёл (или потерялся): опрос продолжаем, пока заявка не появится.
+  if (prev.sent && ps === 'ready' && !confirmed) info.sent = true;
+  let state = RB_STATE[ps] || (info.confirmed ? 'review' : 'login'); // незнакомое состояние успехом не считаем
+  if (!RB_STATE[ps]) actAlertOnce(orderId, 'actunk', `Активация ${orderId}: сервис Roblox ответил незнакомым состоянием «${ps || 'пусто'}». Проверьте заказ.`);
+  if (['queued', 'review', 'done', 'failed'].includes(state)) info.confirmed = true;
+  if (info.confirmed && !info.since) info.since = Date.now();
+  let ref;
+  if (state === 'wait') {
+    // Вход истёк, сброшен или Roblox просит войти заново. До подтверждения начинаем заново с тем же кодом; после — разбирается админ.
+    if (info.confirmed) {
+      state = 'review';
+      if (ps !== 'expired' && ps !== 'error') actAlertOnce(orderId, 'actrelogin', `Активация ${orderId}: после подтверждения ByPrice просит войти в Roblox заново (статус «${ps}»${typeof r?.error === 'string' ? `: ${r.error.slice(0, 200)}` : ''}). Покупка у них сохранена. Уточните у ByPrice; если они подтвердят, нажмите в админке «Начать заново» — покупатель войдёт в тот же аккаунт ещё раз.`);
+    } else { ref = null; info.error = (RB_RELOGIN[ps] && typeof r?.error === 'string' && r.error.trim().slice(0, 300)) || RB_RELOGIN[ps] || ACT_EXPIRED; }
+  }
+  actSave(orderId, { state, ref, info });
+  return state;
+}
+// Сессии у ByPrice больше нет (404): до подтверждения — начать заново; после — заявка живёт отдельно, пусть смотрит админ.
+function rbLost(orderId) {
+  const a = actRow(orderId), i = actInfo(a);
+  if (i.confirmed) {
+    actSave(orderId, { state: 'review', info: { ...i, error: null } });
+    actAlertOnce(orderId, 'actlost', `Активация ${orderId}: ByPrice больше не отдаёт статус входа в Roblox после подтверждения. Проверьте у поставщика по коду и заявке ${i.porder || '—'} (в админке).`);
+  } else actSave(orderId, { state: 'wait', ref: null, info: { error: ACT_EXPIRED } });
+}
+// Ошибка шага Roblox: показываем покупателю понятный текст (ByPrice пишет их по-русски) и не теряем заявку.
+// Сбой связи — исход шага неизвестен: сначала спрашиваем ByPrice, где сейчас вход (так велит их документация);
+// если шаг всё-таки прошёл, ошибки нет.
+async function rbFail(o, e) {
+  if (e.status === 404) { rbLost(o.id); throw httpError(409, actInfo(actRow(o.id)).confirmed ? 'Проверяем подключение — обновите статус через минуту.' : ACT_EXPIRED); }
+  const a = actRow(o.id);
+  if (e.transient && a.ref) {
+    const before = `${a.state}/${actInfo(a).pstate}`;
+    const r = await bpAct('GET', `/api/roblox/sessions/${encodeURIComponent(a.ref)}`).catch(x => (x.status === 404 ? (rbLost(o.id), null) : null));
+    if (r) rbApply(o.id, r);
+    const b = actRow(o.id);
+    if (`${b.state}/${actInfo(b).pstate}` !== before) return;
+  }
+  const i = actInfo(actRow(o.id));
+  if (!e.transient) delete i.sent; // ByPrice ответил отказом — подтверждение не прошло, ждать нечего
+  let msg = e.transient ? 'Сервис активации не ответил. Попробуйте ещё раз через минуту.' : String(e.message || 'Не получилось.').slice(0, 300);
+  if (!e.transient && /код/i.test(e.message) && /не найден|использован|потрачен ранее/i.test(e.message)) {
+    actAlertOnce(o.id, 'actcode', `Активация ${o.id} (${o.title}): ByPrice не принял наш код — «${e.message}». Код — в админке.`);
+    msg = `Не получилось: с кодом заказа что-то не так. Мы уже разбираемся — напишите в поддержку, номер заказа ${o.id}.`;
+  }
+  actSave(o.id, { info: { ...i, error: msg } });
+  throw httpError(e.transient ? 502 : 400, msg);
+}
+const rbVerify = async (o, a, body) => {
+  let r;
+  try { r = await bpAct('POST', '/api/roblox/verify', { session_id: a.ref, ...body }); } catch (e) { return rbFail(o, e); }
+  rbApply(o.id, r);
+};
+const RB_ACTIONS = {
+  // Вход по почте аккаунта (Roblox пришлёт на неё код) или по логину и паролю. Прошлый вход сбрасываем — повтор login
+  // с тем же кодом вернул бы его. Пароль уходит только в ByPrice: не храним и не пишем в журналы.
+  async start(o, a, b) {
+    if (!['wait', 'login', 'confirm'].includes(a.state) || actInfo(a).confirmed) throw httpError(400, 'Активация уже идёт — начать заново нельзя.');
+    if (actInfo(a).sent) throw httpError(409, 'Подтверждение уже отправлено — проверяем, дошло ли оно. Подождите минуту.');
+    const method = b.method === 'password' ? 'password' : 'email';
+    const login = String(b.login ?? b.email ?? '').trim().slice(0, 254);
+    let req;
+    if (method === 'password') {
+      const password = typeof b.password === 'string' ? b.password : '';
+      if (!/^\S{3,254}$/.test(login)) throw httpError(400, 'Укажите логин или почту аккаунта Roblox.');
+      if (!password.trim() || password.length > RB_PASS_MAX) throw httpError(400, 'Введите пароль от аккаунта Roblox.');
+      req = { code: a.code, method, identifier: login, password };
+    } else {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(login)) throw httpError(400, 'Проверьте почту — похоже, в ней ошибка.');
+      req = { code: a.code, method, identifier: login };
+    }
+    if (a.tries >= ACT_MAX_TRIES) throw httpError(429, `Слишком много попыток входа. Напишите в поддержку — номер заказа ${o.id}.`);
+    // Ответ на прошлый вход мог потеряться, а вход у ByPrice — создаться: повтор login с тем же кодом вернул бы его, со старыми данными.
+    // Почту и логин не храним — только отпечаток со способом входа, чтобы понять, другие ли они теперь; если другие — находим тот вход и сбрасываем.
+    const mark = crypto.createHash('sha256').update(`${method}:${login.toLowerCase()}`).digest('hex').slice(0, 16), lost = actInfo(a).lost;
+    let old = a.ref;
+    if (!old && lost && lost !== mark) old = (await bpAct('POST', '/api/roblox/login', req).catch(() => null))?.session_id;
+    if (old) await bpAct('POST', '/api/roblox/reset', { session_id: old }).catch(() => {});
+    actSave(o.id, { state: 'wait', ref: null, tries: a.tries + 1, info: { lost: mark } });
+    let r;
+    try { r = await bpAct('POST', '/api/roblox/login', req); } catch (e) {
+      // Вход у ByPrice мог создаться и при отказе (Roblox не подтвердил защитную проверку): запомним его — следующий вход его сбросит.
+      if (typeof e.data?.session_id === 'string' && e.data.session_id) actSave(o.id, { ref: e.data.session_id.slice(0, 200) });
+      if (e.code === 'verification_required' && method === 'password') e.message = `${String(e.message || 'Roblox не пустил по паролю.').trim()} Войдите по почте и коду из письма — так обычно получается.`;
+      return rbFail(o, e);
+    }
+    if (typeof r?.session_id !== 'string' || !r.session_id) throw httpError(502, 'Сервис активации не начал вход. Попробуйте ещё раз.');
+    actSave(o.id, { ref: r.session_id.slice(0, 200) });
+    rbApply(o.id, r);
+  },
+  // Код из письма Roblox или двухэтапной проверки; recovery — резервный код Roblox.
+  async otp(o, a, b) {
+    if (a.state !== 'login' || !a.ref) throw httpError(400, 'Сначала укажите почту аккаунта Roblox.');
+    const recovery = b.recovery === true, otp = String(b.otp ?? '').replace(/\s+/g, '');
+    if (recovery ? !/^[A-Za-z0-9-]{4,40}$/.test(otp) : !/^\d{4,10}$/.test(otp)) throw httpError(400, recovery ? 'Проверьте резервный код.' : 'Код — это цифры из письма или приложения. Проверьте его.');
+    return rbVerify(o, a, { otp, ...(recovery ? { verification_method: 'RecoveryCode' } : {}) });
+  },
+  async pick(o, a, b) {
+    const id = Number(b.userId);
+    if (a.state !== 'login' || !a.ref || !actInfo(a).choices?.some(c => c.id === id)) throw httpError(400, 'Выберите аккаунт из списка.');
+    return rbVerify(o, a, { user_id: id });
+  },
+  // Вопрос Roblox «в каких плейсах вы играли»: ответы — id из показанных вариантов. Иногда Roblox просит к ним ещё раз пароль
+  // (ByPrice его не хранит) — его передаём дальше и тоже не храним.
+  async answer(o, a, b) {
+    const q = actInfo(a).question;
+    if (a.state !== 'login' || !a.ref || !q) throw httpError(400, 'Вопрос Roblox устарел — обновите окно.');
+    const ids = new Set(q.choices.map(c => c.id));
+    const answers = [...new Set((Array.isArray(b.answers) ? b.answers : []).map(String))].filter(x => ids.has(x));
+    if (!answers.length || (q.count != null && answers.length !== q.count)) throw httpError(400, q.count ? `Нужно выбрать ровно ${q.count}.` : 'Выберите хотя бы один вариант.');
+    const password = typeof b.password === 'string' ? b.password : '';
+    if (q.needsPassword && (!password.trim() || password.length > RB_PASS_MAX)) throw httpError(400, 'Roblox просит ещё раз пароль от аккаунта — введите его.');
+    return rbVerify(o, a, { answers, question_id: q.id, ...(q.needsPassword ? { password } : {}) });
+  },
+  async question(o, a) {
+    if (a.state !== 'login' || !a.ref) throw httpError(400, 'Сначала укажите почту аккаунта Roblox.');
+    return rbVerify(o, a, { refresh_question: true });
+  },
+  // «Продолжить вход»: код уже принят, Roblox ждёт повторного запроса без кода.
+  async next(o, a) {
+    if (a.state !== 'login' || !a.ref) throw httpError(400, 'Сначала укажите почту аккаунта Roblox.');
+    return rbVerify(o, a, {});
+  },
+  // Покупатель увидел свой аккаунт и подтвердил: код закрепляется за ним, покупка ставится в очередь.
+  async confirm(o, a) {
+    if (a.state !== 'confirm' || !a.ref) throw httpError(400, 'Сначала войдите в аккаунт Roblox.');
+    actSave(o.id, { info: { ...actInfo(a), sent: true, error: null } }); // ответ потеряется — фоновый опрос найдёт заявку
+    let r;
+    try { r = await bpAct('POST', '/api/roblox/confirm', { session_id: a.ref }); } catch (e) { return rbFail(o, e); }
+    rbApply(o.id, r, { confirmed: true });
+  },
+  async reset(o, a) {
+    if (actInfo(a).confirmed || !['wait', 'login', 'confirm'].includes(a.state)) throw httpError(400, 'Активация уже идёт — сменить аккаунт нельзя.');
+    if (actInfo(a).sent) throw httpError(409, 'Подтверждение уже отправлено — проверяем, дошло ли оно. Подождите минуту.');
+    if (a.ref) await bpAct('POST', '/api/roblox/reset', { session_id: a.ref }).catch(() => {});
+    actSave(o.id, { state: 'wait', ref: null, info: a.ref ? {} : { lost: actInfo(a).lost } });
+  },
+};
+
+// ── Fortnite: покупатель входит в Epic по ссылке и вставляет одноразовый authorizationCode → видит свой ник → подтверждает.
+const EPIC_CLIENT = 'af43dc71dd91452396fcdffbd7a8e8a9'; // clientId из ссылки входа ByPrice — не путать с кодом
+const EPIC_LOGIN_URL = `https://www.epicgames.com/id/login?redirectUrl=${encodeURIComponent(`https://www.epicgames.com/id/api/redirect?flow=login&responseType=code&clientId=${EPIC_CLIENT}`)}`;
+const EPIC_CODE = s => {
+  const t = String(s ?? '').slice(0, 4000);
+  // Вставили весь ответ Epic — берём только authorizationCode (null — значит, вход не завершён).
+  if (/"authorizationCode"/.test(t)) { const m = t.match(/"authorizationCode"\s*:\s*"([0-9a-f]{32})"/i); return m ? m[1].toLowerCase() : null; }
+  const m = t.match(/\b([0-9a-f]{32})\b/i);
+  return m && m[1].toLowerCase() !== EPIC_CLIENT ? m[1].toLowerCase() : null;
+};
+const FN_STATE = { prepared: 'confirm', queued_purchase: 'queued', purchasing: 'queued', queued_restore: 'queued', restoring: 'queued',
+  done: 'done', needs_login: 'relogin', restore_review: 'review', restore_failed: 'failed', purchase_failed: 'failed' };
+const FN_ERR = {
+  AUTH_CODE_REQUIRED: 'Нужен код из Epic Games.',
+  EPIC_AUTH_CLIENT_MISMATCH: 'Этот код получен не по нашей ссылке. Нажмите «Войти в Epic Games» здесь и скопируйте новый код.',
+  OUT_OF_STOCK: 'Сейчас этот товар закончился у поставщика. Попробуйте через некоторое время — заказ сохранён.',
+  EPIC_ADMISSION_UNAVAILABLE: 'Сервис активации сейчас не принимает заявки. Попробуйте через пару минут — с новым кодом из Epic.',
+  EPIC_ADMISSION_UNCONFIRMED: 'Связь с сервисом активации прервалась. Получите новый код в Epic и попробуйте ещё раз.',
+};
+function fnApply(orderId, r, { confirmed = false, dflt = null } = {}) {
+  const a = actRow(orderId), prev = actInfo(a);
+  const ps = typeof r?.status === 'string' ? r.status.slice(0, 40) : '';
+  const info = {
+    ...prev, pstate: ps, confirmed: !!prev.confirmed || confirmed, error: null, canRetry: r?.can_retry === true,
+    epicName: typeof r?.epic_display_name === 'string' && r.epic_display_name ? r.epic_display_name.slice(0, 60) : prev.epicName || null,
+    credited: Number(r?.credited_vbucks) > 0 ? Number(r.credited_vbucks) : prev.credited || null,
+    porder: typeof r?.order_id === 'string' ? r.order_id.slice(0, 80) : prev.porder || null,
+  };
+  // Незнакомый статус после подтверждения успехом не считаем — смотрит админ; до подтверждения (истёк вход) — начать заново.
+  let state = FN_STATE[ps] || dflt || (info.confirmed ? 'review' : 'wait');
+  if (!FN_STATE[ps] && !dflt && info.confirmed) actAlertOnce(orderId, 'actunk', `Активация ${orderId}: сервис Fortnite ответил незнакомым статусом «${ps || 'пусто'}». Проверьте заказ.`);
+  let ref, token;
+  if (state === 'confirm') info.until = Number(r?.expires_at) > 0 ? Number(r.expires_at) * 1000 : prev.until || null;
+  if (state !== 'confirm' || confirmed) delete info.sent;
+  if (['queued', 'review', 'done', 'failed', 'relogin'].includes(state)) info.confirmed = true;
+  if (info.confirmed && !info.since) info.since = Date.now();
+  if (state === 'wait') {
+    ref = null; token = null;
+    Object.assign(info, { since: null, until: null, epicName: null, canRetry: false, error: 'Вход в Epic истёк. Войдите ещё раз — код не потрачен.' });
+  } else if (ps === 'purchase_failed' && r?.error_code === 'OUT_OF_STOCK') {
+    // Покупка не началась, код действителен: покупатель повторит позже со свежим входом в Epic.
+    state = 'wait'; ref = null; token = null;
+    Object.assign(info, { confirmed: false, since: null, until: null, epicName: null, canRetry: false, error: FN_ERR.OUT_OF_STOCK });
+    actAlertOnce(orderId, 'actstock', `Активация ${orderId}: у ByPrice кончился товар — покупка не началась, покупатель повторит позже.`);
+  } else if (state === 'failed' && info.canRetry && (prev.retries || 0) < 2) state = 'queued'; // начисление повторим сами (actTick)
+  actSave(orderId, { state, ref, token, info });
+  return state;
+}
+// Ошибка шага Fortnite. Сбой связи при подтверждении или повторном входе — сначала узнаём у ByPrice статус заявки:
+// если шаг прошёл, ошибки нет; подтверждение можно безопасно повторить — второй покупки не будет.
+async function fnFail(o, e, step) {
+  const a = actRow(o.id);
+  if (e.transient && a.ref && a.token && step !== 'start') {
+    const before = `${a.state}/${actInfo(a).pstate}`;
+    const r = await bpAct('GET', `/api/fortnite/orders/${encodeURIComponent(a.ref)}`).catch(() => null);
+    if (r) fnApply(o.id, r);
+    const b = actRow(o.id);
+    if (`${b.state}/${actInfo(b).pstate}` !== before) return;
+  }
+  const i = actInfo(actRow(o.id));
+  if (!e.transient) delete i.sent; // ByPrice ответил отказом — подтверждение не прошло, ждать нечего
+  let msg = FN_ERR[e.code];
+  if (['CODE_NOT_FOUND', 'CODE_USED'].includes(e.code)) {
+    actAlertOnce(o.id, 'actcode', `Активация ${o.id} (${o.title}): ByPrice не принял наш код (${e.code}). Код — в админке.`);
+    msg = `Не получилось: с кодом заказа что-то не так. Мы уже разбираемся — напишите в поддержку, номер заказа ${o.id}.`;
+  }
+  if (!msg) msg = !e.transient ? String(e.message || 'Не получилось.').slice(0, 300)
+    : step === 'confirm' ? 'Сервис активации не ответил. Нажмите «Подтвердить» ещё раз через минуту — второй покупки не будет.'
+    : 'Сервис активации не ответил. Получите новый код в Epic и попробуйте ещё раз через минуту.';
+  actSave(o.id, { info: { ...i, error: msg } });
+  throw httpError(e.transient ? 502 : 400, msg);
+}
+async function fnRetry(o, a) {
+  const i = actInfo(a);
+  actSave(o.id, { info: { ...i, retries: (i.retries || 0) + 1, retryAt: Date.now() } });
+  fnApply(o.id, await bpAct('POST', `/api/fortnite/orders/${encodeURIComponent(a.ref)}/retry`, { order_token: a.token }), { dflt: 'queued' });
+}
+const FN_ACTIONS = {
+  // Код из Epic: ByPrice обменивает его на вход и возвращает ник — покупка ещё не начинается.
+  async start(o, a, b) {
+    if (!['wait', 'confirm'].includes(a.state)) throw httpError(400, 'Активация уже идёт — начать заново нельзя.');
+    if (actInfo(a).sent) throw httpError(409, 'Подтверждение уже отправлено — проверяем, дошло ли оно. Подождите минуту.');
+    const code = EPIC_CODE(b.authCode);
+    if (!code) throw httpError(400, 'Не нашли код. Скопируйте значение authorizationCode — 32 латинские буквы и цифры — или весь текст со страницы.');
+    if (a.tries >= ACT_MAX_TRIES) throw httpError(429, `Слишком много попыток входа. Напишите в поддержку — номер заказа ${o.id}.`);
+    actSave(o.id, { state: 'wait', ref: null, token: null, tries: a.tries + 1, info: {} });
+    let r;
+    try { r = await bpAct('POST', '/api/fortnite/prepare', { code: a.code, authorization_code: code }); } catch (e) { return fnFail(o, e, 'start'); }
+    if (r?.status !== 'prepared' || typeof r.order_id !== 'string' || typeof r.order_token !== 'string') throw httpError(502, 'Сервис активации ответил не так, как ожидалось. Получите новый код в Epic и попробуйте ещё раз.');
+    actSave(o.id, { ref: r.order_id.slice(0, 120), token: r.order_token.slice(0, 200) });
+    fnApply(o.id, r);
+  },
+  async confirm(o, a) {
+    if (a.state !== 'confirm' || !a.ref || !a.token) throw httpError(400, 'Сначала войдите в Epic Games.');
+    const i = actInfo(a);
+    if (i.until && Date.now() > i.until && !i.sent) {
+      actSave(o.id, { state: 'wait', ref: null, token: null, info: { error: 'Время на подтверждение вышло. Войдите в Epic ещё раз.' } });
+      throw httpError(409, 'Время на подтверждение вышло. Войдите в Epic ещё раз.');
+    }
+    actSave(o.id, { info: { ...i, sent: true, error: null } }); // ответ потеряется — фоновый опрос найдёт заявку
+    let r;
+    try { r = await bpAct('POST', `/api/fortnite/orders/${encodeURIComponent(a.ref)}/confirm`, { order_token: a.token }); } catch (e) { return fnFail(o, e, 'confirm'); }
+    fnApply(o.id, r, { confirmed: true, dflt: 'queued' });
+  },
+  // Epic попросил войти заново (needs_login): новый код от того же аккаунта.
+  async reauth(o, a, b) {
+    if (a.state !== 'relogin' || !a.ref || !a.token) throw httpError(400, 'Повторный вход сейчас не нужен.');
+    const code = EPIC_CODE(b.authCode);
+    if (!code) throw httpError(400, 'Не нашли код. Скопируйте значение authorizationCode — 32 латинские буквы и цифры — или весь текст со страницы.');
+    if (a.tries >= ACT_MAX_TRIES) throw httpError(429, `Слишком много попыток входа. Напишите в поддержку — номер заказа ${o.id}.`);
+    actSave(o.id, { tries: a.tries + 1 });
+    let r;
+    try { r = await bpAct('POST', `/api/fortnite/orders/${encodeURIComponent(a.ref)}/reauth`, { order_token: a.token, authorization_code: code }); } catch (e) { return fnFail(o, e, 'reauth'); }
+    fnApply(o.id, r, { dflt: 'queued' });
+  },
+  async reset(o, a) {
+    if (!['wait', 'confirm'].includes(a.state)) throw httpError(400, 'Активация уже идёт — сменить аккаунт нельзя.');
+    if (actInfo(a).sent) throw httpError(409, 'Подтверждение уже отправлено — проверяем, дошло ли оно. Подождите минуту.');
+    actSave(o.id, { state: 'wait', ref: null, token: null, info: {} });
+  },
+};
+
+// Шаг покупателя. Долгий шаг (проверка Roblox бывает дольше минуты) доделывается в фоне: ответим через 25 секунд
+// с busy, итог страница узнает опросом. Ошибку такого шага покупатель увидит в info.error.
+async function actStep(o, body) {
+  const kind = actKindOf(o.game_id, o.package_id);
+  if (!kind) throw httpError(400, 'Этот товар не активируется на сайте.');
+  if (!['paid', 'processing'].includes(o.status)) throw httpError(400, o.status === 'done' ? 'Заказ уже выполнен.' : 'Заказ не в работе — активировать его нельзя.');
+  const acts = kind === 'roblox' ? RB_ACTIONS : FN_ACTIONS, name = String(body?.action || '');
+  if (!Object.hasOwn(acts, name)) throw httpError(400, 'Неизвестное действие.');
+  const cur = actBusy.get(o.id);
+  if (cur && !cur.poll) throw httpError(409, 'Предыдущий шаг ещё выполняется — подождите несколько секунд.');
+  if (cur) await cur.catch(() => {}); // идёт опрос статуса — дожидаемся, он быстрый
+  if (actBusy.has(o.id)) throw httpError(409, 'Предыдущий шаг ещё выполняется — подождите несколько секунд.');
+  const a = actRow(o.id);
+  if (!a) throw httpError(409, 'Код ещё готовится — подождите минуту.');
+  let detached = false;
+  const p = acts[name](o, a, body || {}).catch(e => {
+    // Шаг ушёл в фон и не удался: ответ уже отдан, так что ошибку покажем в окне активации.
+    if (detached) {
+      const i = actInfo(actRow(o.id));
+      if (!i.error) actSave(o.id, { info: { ...i, error: e.status && e.status < 500 || e.status === 502 ? String(e.message).slice(0, 300) : 'Не получилось. Попробуйте ещё раз или напишите в поддержку.' } });
+    }
+    throw e;
+  });
+  actBusy.set(o.id, p);
+  p.then(() => {}, () => {}).then(() => { if (actBusy.get(o.id) === p) actBusy.delete(o.id); });
+  const slow = await Promise.race([p.then(() => false), new Promise(r => setTimeout(r, 25e3, true).unref())]);
+  if (slow) detached = true;
+  return slow ? { busy: true } : null;
+}
+
+// Статус у поставщика — когда что-то может поменяться без покупателя: идёт подключение или проверка результата,
+// у Roblox — ещё и вход с проверкой (starting, checking_account). Чаще раза в 3 секунды на заказ не спрашиваем.
+async function actRefresh(o, { force = false } = {}) {
+  const a = actRow(o.id);
+  if (!a?.ref || actBusy.has(o.id)) return;
+  const i = actInfo(a);
+  if (!force && !(['queued', 'review'].includes(a.state) || (a.state === 'confirm' && i.sent) || (a.kind === 'roblox' && a.state === 'login' && RB_BUSY.includes(i.pstate)))) return;
+  if (!force && Date.now() - (actPolled.get(o.id) || 0) < 3000) return;
+  actPolled.set(o.id, Date.now());
+  const p = (async () => {
+    if (a.kind === 'roblox') {
+      let r;
+      try { r = await bpAct('GET', `/api/roblox/sessions/${encodeURIComponent(a.ref)}`); } catch (e) { if (e.status === 404) return rbLost(o.id); throw e; }
+      rbApply(o.id, r);
+    } else fnApply(o.id, await bpAct('GET', `/api/fortnite/orders/${encodeURIComponent(a.ref)}`));
+  })();
+  p.poll = true;
+  actBusy.set(o.id, p);
+  try { await p; } finally { if (actBusy.get(o.id) === p) actBusy.delete(o.id); }
+}
+
+// Фоновый опрос: заказ доходит до «Выполнен», даже если покупатель закрыл страницу. Свежие подключения — раз в 15 с,
+// после 10 минут — раз в 2 минуты, после 2 часов — раз в 10 минут. Долгая проверка — тревога админу (один раз).
+let actTickBusy = false;
+async function actTick() {
+  if (actTickBusy) return;
+  actTickBusy = true;
+  try {
+    const rows = db.prepare(`SELECT a.* FROM activations a JOIN orders o ON o.id = a.order_id
+      WHERE a.ref IS NOT NULL AND a.state IN ('queued', 'review', 'login', 'confirm') AND o.status IN ('paid', 'processing') ORDER BY a.updated_at LIMIT 100`).all();
+    let calls = 0;
+    for (const a of rows) {
+      if (calls >= 8) break;
+      const i = actInfo(a);
+      if (a.state === 'login' && !(a.kind === 'roblox' && RB_BUSY.includes(i.pstate))) continue;
+      if (a.state === 'confirm' && !i.sent) continue;
+      const age = (Date.now() - (i.since || Date.parse(a.created_at.replace(' ', 'T') + 'Z'))) / 1000;
+      const every = age > 7200 ? 600 : age > 600 ? 120 : 15;
+      if (Date.now() - (actPolled.get(a.order_id) || 0) < every * 1000) continue;
+      const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(a.order_id);
+      calls++;
+      try {
+        await actRefresh(o, { force: true });
+        const b = actRow(o.id), bi = actInfo(b);
+        // Fortnite: начисление не прошло, но его можно повторить без новой покупки — повторяем сами, не чаще раза в 2 минуты, дважды.
+        if (b.kind === 'fortnite' && b.state === 'queued' && bi.canRetry && b.token) {
+          if ((bi.retries || 0) >= 2) actSave(o.id, { state: 'failed', info: { ...bi, error: 'начисление не прошло и после двух повторов' } });
+          else if (Date.now() - (bi.retryAt || 0) > 120e3) { calls++; await fnRetry(o, b); }
+        }
+        if (b.state === 'review' && age > 1800) actAlertOnce(o.id, 'actrev', `Активация ${o.id} (${o.title}) уже ${Math.round(age / 60)} мин на проверке у ByPrice. Код и заявка — в админке; при долгом ожидании напишите их поддержке (@price287).`);
+        if (b.state === 'queued' && age > 7200) actAlertOnce(o.id, 'actslow', `Активация ${o.id} (${o.title}) идёт у ByPrice больше 2 часов. Проверьте у поставщика.`);
+      } catch (e) {
+        if (!e.transient) actAlertOnce(o.id, 'acterr', `Не удаётся узнать статус активации ${o.id} (${o.title}) у ByPrice: ${e.message}. Проверяем дальше.`);
+      }
+    }
+  } finally { actTickBusy = false; }
+}
+
+// Активация в «Моих покупках»: шаг и то, что на нём показать. Без кода, session_id и order_token.
+const ACT_PUBLIC = ['pstate', 'account', 'media', 'choices', 'question', 'accepted', 'epicName', 'until', 'credited', 'error', 'confirmed', 'sent'];
+function publicAct(o) {
+  const kind = actKindOf(o.game_id, o.package_id);
+  if (!kind) return undefined;
+  const a = actRow(o.id);
+  if (!a) return { kind, state: 'prep' };
+  const i = actInfo(a), cur = actBusy.get(o.id);
+  return { kind, state: a.state, busy: !!cur && !cur.poll, ...Object.fromEntries(ACT_PUBLIC.filter(k => i[k] != null && i[k] !== '').map(k => [k, i[k]])),
+    ...(kind === 'fortnite' ? { loginUrl: EPIC_LOGIN_URL } : {}), tries: a.tries, maxTries: ACT_MAX_TRIES };
+}
+// В админке — ещё код (чтобы выдать вручную или написать поставщику), номер заявки и попытки входа.
+function adminOrderAct(o) {
+  const act = publicAct(o);
+  if (!act) return {};
+  const a = actRow(o.id), i = actInfo(a);
+  return { act: a ? { ...act, code: a.code, porder: i.porder || null, tries: a.tries, canRetry: !!i.canRetry && !!a.token, retries: i.retries || 0,
+    who: actWho(a, i) || null, updatedAt: a.updated_at, doneAt: a.done_at } : act };
 }
 
 // ───────── Быстрый вход: Google, Discord, Steam, Telegram ─────────
@@ -2316,10 +3011,17 @@ async function notifyCustomerOrderStatus(o, status) {
   const tgIdent = db.prepare(`SELECT subject FROM identities WHERE user_id = ? AND provider = 'telegram'`).get(o.user_id);
   if (!tgIdent) return;
   const toBalance = o.pay_method === 'BALANCE' ? `${Number(o.amount).toLocaleString('ru-RU')} ₽` : '';
+  // Активация на сайте: «в работе» — значит, код куплен и покупателю осталось войти в свой аккаунт.
+  const act = actKindOf(o.game_id, o.package_id), who = act ? actWho(actRow(o.id)) : '';
+  const actAcc = act === 'roblox' ? 'Roblox' : 'Epic Games';
   const msgs = {
     paid: `${tgEmoji('done')} <b>Оплата по заказу ${escHtml(o.id)} получена</b>\n<blockquote>${escHtml(o.title)} → <code>${escHtml(o.account)}</code>\nЗаказ передан в выдачу.</blockquote>`,
-    processing: `${tgEmoji('work')} <b>Заказ ${escHtml(o.id)} взят в работу</b>\n<blockquote>${escHtml(o.title)} скоро будет зачислен на <code>${escHtml(o.account)}</code>.</blockquote>`,
-    done: o.code
+    processing: act
+      ? `${tgEmoji('work')} <b>Заказ ${escHtml(o.id)}: осталось активировать</b>\n<blockquote>${escHtml(o.title)}\nОткройте «Мои покупки» и войдите в свой аккаунт ${actAcc} — подключим сразу: ${escHtml(PUBLIC_URL)}/#/account</blockquote>`
+      : `${tgEmoji('work')} <b>Заказ ${escHtml(o.id)} взят в работу</b>\n<blockquote>${escHtml(o.title)} скоро будет зачислен на <code>${escHtml(o.account)}</code>.</blockquote>`,
+    done: act && !o.code
+      ? `${tgEmoji('vaigame')} <b>Заказ ${escHtml(o.id)} выполнен!</b>\n<blockquote>${escHtml(o.title)} — подключено${who ? ` на аккаунт ${escHtml(who)}` : ''}.\nСпасибо за покупку в Vaigame!</blockquote>`
+      : o.code
       ? `${tgEmoji('vaigame')} <b>Код по заказу ${escHtml(o.id)} готов!</b>\n<blockquote>${escHtml(o.title)}\nОткройте код на сайте в разделе «Мои покупки»: ${escHtml(PUBLIC_URL)}/#/account${recordWarningFor(o.game_id) ? "\n⚠️ Перед открытием кода включите запись экрана." : ""}</blockquote>`
       : `${tgEmoji('vaigame')} <b>Заказ ${escHtml(o.id)} выполнен!</b>\n<blockquote>${escHtml(o.title)} зачислен на <code>${escHtml(o.account)}</code>.\nСпасибо за покупку в Vaigame!</blockquote>`,
     canceled: `${tgEmoji('cancel')} <b>Заказ ${escHtml(o.id)} отменён</b>\n<blockquote>${toBalance ? `${toBalance} вернулись на ваш баланс Vaigame.\n` : ''}Если есть вопросы — напишите прямо в этот чат.</blockquote>`,
@@ -3080,7 +3782,7 @@ const routes = {
     const rows = (status === 'queue' || status === 'supfail' ? db.prepare(sql).all() : db.prepare(sql).all(status, status))
       .filter(o => !q || [o.id, o.account, o.title, o.email || '', o.name || '', o.promo_code || ''].join(' ').toLowerCase().includes(q))
       .slice(0, 200);
-    return { orders: rows.map(o => ({ ...publicOrder(o), ...adminOrderCode(o), ...adminOrderSup(o), userId: o.user_id, userName: o.name, userEmail: o.email, paymentId: o.payment_id, promoCode: o.promo_code || null, discount: o.discount || 0, refUser: o.ref_user || null, refDisc: o.ref_disc || 0, updatedAt: o.updated_at })) };
+    return { orders: rows.map(o => ({ ...publicOrder(o), ...adminOrderCode(o), ...adminOrderSup(o), ...adminOrderAct(o), userId: o.user_id, userName: o.name, userEmail: o.email, paymentId: o.payment_id, promoCode: o.promo_code || null, discount: o.discount || 0, refUser: o.ref_user || null, refDisc: o.ref_disc || 0, updatedAt: o.updated_at })) };
   },
 
   'POST /api/admin/orders': ({ user, body }) => {
@@ -3124,8 +3826,10 @@ const routes = {
       throw httpError(400, 'Вернуть заказ в «Ждёт оплаты» нельзя: покупатель смог бы оплатить его ещё раз. Нужно вернуть деньги — выберите «Возврат» или «Отменён».');
     }
     if (['canceled', 'refunded'].includes(body.status) && o.status !== body.status && body.force !== true) {
+      const act = actRow(o.id);
       const why = SUP_ACTIVE.includes(o.sup_status) ? `Закупка у поставщика ещё идёт (${o.sup_status}): товар может прийти уже после отмены, а деньги поставщику не вернутся сами.`
-        : o.code_revealed_at ? 'Покупатель уже открыл код.' : '';
+        : o.code_revealed_at ? 'Покупатель уже открыл код.'
+        : act && ['queued', 'review', 'done'].includes(act.state) ? 'Код уже потрачен на аккаунт покупателя: активация идёт у ByPrice или прошла.' : '';
       if (why) throw httpError(409, why + (o.pay_method === 'BALANCE' ? ' Деньги вернутся на баланс покупателя.' : ''), 'CONFIRM');
     }
     const refunded = changeOrderStatus(o, body.status);
@@ -3450,8 +4154,9 @@ const routes = {
     requireAdmin(user);
     // Цены у поставщиков собираются десятками запросов и долго: отдаём кэш сразу, устаревший обновляем в фоне.
     const force = url.searchParams.get('refresh') === '1';
-    const refresh = Promise.all([refreshSupplierCache(force), refreshFoxCache(force), refreshLcCache(force)]);
-    if (force || (BULKEPIN_KEY && !supCache.at) || (FOXRELOAD_KEY && !foxCache.at) || (LOOTCODES_ON && SUPPLIERS.lootcodes && !lcCache.okAt && !lcCache.error)) await refresh;
+    const refresh = Promise.all([refreshSupplierCache(force), refreshFoxCache(force), refreshLcCache(force), refreshBpCache(force)]);
+    if (force || (BULKEPIN_KEY && !supCache.at) || (FOXRELOAD_KEY && !foxCache.at) || (LOOTCODES_ON && SUPPLIERS.lootcodes && !lcCache.okAt && !lcCache.error)
+      || (BYPRICE_TOKEN && SUPPLIERS.byprice && !bpCache.at)) await refresh;
     else refresh.catch(() => {});
     const eff = getEffectiveCatalog({ includeHidden: true });
     const rate = usdRate();
@@ -3472,6 +4177,7 @@ const routes = {
       let info;
       if (spec.supplier === 'foxreload') info = foxOfferInfo(spec, steam || {});
       else if (spec.supplier === 'lootcodes') info = lcOfferInfo(spec);
+      else if (spec.supplier === 'byprice') info = bpOfferInfo(spec);
       else {
         if (steam) {
           const costUsd = supCache.steamRatio != null && supplierRates?.[steam.cur] ? steam.qty / supplierRates[steam.cur] * supCache.steamRatio : null;
@@ -3543,10 +4249,10 @@ const routes = {
         }),
       },
       suppliers: SUP_IDS.map(id => {
-        const fox = id === 'foxreload', c = fox ? foxCache : id === 'lootcodes' ? lcCache : supCache, at = id === 'lootcodes' ? c.okAt : c.at;
+        const fox = id === 'foxreload', c = fox ? foxCache : id === 'lootcodes' ? lcCache : id === 'byprice' ? bpCache : supCache, at = id === 'lootcodes' ? c.okAt : c.at;
         return {
           id, name: supplierName(id), connected: supplierReady(id), error: c.error, checkedAt: at ? new Date(at).toISOString() : null,
-          // Балансы: у Bulk Epin и LootCodes — в $ (у LootCodes — свободный, за вычетом удержаний), у FoxReload — в ₽ и в $.
+          // Балансы: у Bulk Epin и LootCodes — в $ (у LootCodes — свободный, за вычетом удержаний), у ByPrice — в USDT (= $, с кредитом), у FoxReload — в ₽ и в $.
           balances: fox ? (fb ? [{ cur: 'rub', amount: fb.rub }, { cur: 'usd', amount: fb.usd }] : null) : c.balance != null ? [{ cur: 'usd', amount: c.balance }] : null,
           lots: rows.filter(r => r.offers?.some(x => x.sid === id)).length,
           cant: rows.filter(r => r.offers?.some(x => x.sid === id && x.payable === false)).length,
@@ -3671,6 +4377,42 @@ const routes = {
     if (r.error) throw httpError(400, `Не получилось: ${r.error}`);
     if (r.skipped) throw httpError(400, r.skipped);
     return { ok: true, ...r };
+  },
+
+  // Активация (ByPrice) из админки: обновить статус, повторить начисление Fortnite, дать покупателю начать заново.
+  'POST /api/admin/orders/:id/act': async ({ user, params, body }) => {
+    requireAdmin(user);
+    const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(params.id);
+    if (!o) throw httpError(404, 'Заказ не найден.');
+    const a = actRow(o.id);
+    if (!a) throw httpError(400, 'Активации по этому заказу нет — код ещё не куплен.');
+    const cur = actBusy.get(o.id);
+    if (cur && !cur.poll) throw httpError(409, 'Покупатель как раз выполняет шаг — попробуйте через несколько секунд.');
+    if (body.action === 'refresh') {
+      if (!a.ref) throw httpError(400, 'Покупатель ещё не начал вход — спрашивать у ByPrice нечего.');
+      if (cur) await cur.catch(() => {});
+      try { await actRefresh(o, { force: true }); } catch (e) { throw httpError(502, `ByPrice: ${e.message}`); }
+      return { ok: true, state: actRow(o.id).state };
+    }
+    if (body.action === 'retry') {
+      if (a.kind !== 'fortnite' || !a.token || !actInfo(a).canRetry) throw httpError(400, 'Повторить начисление сейчас нельзя.');
+      logAdmin(user, 'act.retry', o.id, 'повтор начисления Fortnite');
+      try { await fnRetry(o, a); } catch (e) { throw httpError(502, `ByPrice: ${e.message}`); }
+      return { ok: true, state: actRow(o.id).state };
+    }
+    if (body.action === 'reset') {
+      // Покупатель начнёт заново с тем же кодом (и с новым запасом попыток входа). Потраченный код ByPrice не примет — придёт тревога.
+      if (a.state === 'done') throw httpError(400, 'Активация уже прошла.');
+      if (!['paid', 'processing'].includes(o.status)) throw httpError(400, 'Заказ не в работе — сначала верните его в «Выдаётся».');
+      if (['queued', 'review'].includes(a.state) && body.force !== true) {
+        throw httpError(409, 'Подключение ещё идёт у ByPrice: если начать заново, код может уйти дважды или заявка потеряется. Сначала уточните у поставщика.', 'CONFIRM');
+      }
+      if (a.kind === 'roblox' && a.ref && !actInfo(a).confirmed) await bpAct('POST', '/api/roblox/reset', { session_id: a.ref }).catch(() => {});
+      actSave(o.id, { state: 'wait', ref: null, token: null, tries: 0, info: {} });
+      logAdmin(user, 'act.reset', o.id, `активацию начнут заново (было: ${a.state})`);
+      return { ok: true, state: 'wait' };
+    }
+    throw httpError(400, 'Неизвестное действие.');
   },
 
   'GET /api/admin/promos': ({ user }) => {
@@ -4225,6 +4967,24 @@ const routes = {
     return { order: publicOrder(db.prepare('SELECT * FROM orders WHERE id = ?').get(o.id)) };
   },
 
+  // Активация на сайте (ByPrice). GET — шаг активации; пока идёт подключение, заодно спрашиваем поставщика (не чаще раза в 3 с).
+  'GET /api/orders/:id/act': async ({ user, params }) => {
+    requireUser(user);
+    const o = db.prepare('SELECT * FROM orders WHERE id = ? AND user_id = ?').get(params.id, user.id);
+    if (!o) throw httpError(404, 'Заказ не найден.');
+    if (['paid', 'processing'].includes(o.status)) await actRefresh(o).catch(e => console.error('act refresh:', o.id, e.message));
+    return { order: publicOrder(db.prepare('SELECT * FROM orders WHERE id = ?').get(o.id)) };
+  },
+  // Шаг покупателя: почта и код из письма Roblox, выбор аккаунта, код из Epic, подтверждение.
+  'POST /api/orders/:id/act': async ({ req, user, params, body }) => {
+    requireUser(user);
+    if (rateLimited(req, 'act', 30)) throw tooMany();
+    const o = db.prepare('SELECT * FROM orders WHERE id = ? AND user_id = ?').get(params.id, user.id);
+    if (!o) throw httpError(404, 'Заказ не найден.');
+    const r = await actStep(o, body);
+    return { order: publicOrder(db.prepare('SELECT * FROM orders WHERE id = ?').get(o.id)), ...(r || {}) };
+  },
+
   'POST /api/orders': ({ req, res, user, body }) => {
     requireUser(user);
     if (rateLimited(req, 'order', 20)) throw tooMany();
@@ -4277,6 +5037,8 @@ const routes = {
     } else {
       const pkg = game.packages.find(p => p.id === body.packageId);
       if (!pkg) throw httpError(400, 'Выберите пакет.');
+      // Активация на сайте: если у ByPrice кончились активации этого товара, не берём деньги за то, что не сможем выполнить.
+      if (pkg.act && bpSoldOut(supplierSpec(game.id, pkg.id, 'byprice')?.product)) throw httpError(409, 'Этот товар сейчас закончился. Загляните чуть позже.');
       title = `${game.name}: ${pkg.title}`;
       amount = pkg.price;
       packageId = pkg.id;
@@ -4596,7 +5358,7 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('X-Frame-Options', 'DENY');
-  res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+  res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data: https://*.rbxcdn.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()');
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
   const url = new URL(req.url, 'http://x');
@@ -4684,8 +5446,15 @@ if (process.argv[2] === 'set-tg-webhook') {
     refreshSupplierRate().then(() => refreshSupplierCache());
     refreshFoxCache().catch(() => {});
     refreshLcCache().catch(() => {});
-    setInterval(() => { refreshSupplierCache().catch(() => {}); refreshFoxCache().catch(() => {}); refreshLcCache().catch(() => {}); }, 30 * 60e3).unref();
+    refreshBpCache().catch(() => {});
+    setInterval(() => { refreshSupplierCache().catch(() => {}); refreshFoxCache().catch(() => {}); refreshLcCache().catch(() => {}); refreshBpCache().catch(() => {}); }, 30 * 60e3).unref();
     setInterval(() => supplierTick().catch(e => console.error('supplier tick:', e.message)), 10e3).unref();
+  }
+  // Активация на сайте (ByPrice): опрос заявок раз в 15 с; наличие активаций — с их открытого сайта раз в 5 минут.
+  setInterval(() => actTick().catch(e => console.error('act tick:', e.message)), 15e3).unref();
+  if (SUPPLIERS.byprice) {
+    refreshBpStock().catch(() => {});
+    setInterval(() => refreshBpStock().catch(() => {}), 60e3).unref();
   }
   if (PAYMENT_MODE !== 'test') {
     let busy = false;
@@ -5114,6 +5883,29 @@ function migrate() {
       ALTER TABLE orders ADD COLUMN sup_cur TEXT;
       UPDATE orders SET sup_cur = 'usd' WHERE sup_cost_usd IS NOT NULL;
       PRAGMA user_version = 16;
+      COMMIT;
+    `);
+  }
+  if (version < 17) {
+    // v17: активация на нашем сайте (ByPrice). Купленный код покупатель не видит — он лежит здесь, а не в orders.code.
+    // ref — session_id (Roblox) или номер заявки (Fortnite), token — order_token заявки Fortnite; info — шаг входа (JSON).
+    db.exec(`
+      BEGIN;
+      CREATE TABLE IF NOT EXISTS activations (
+        order_id TEXT PRIMARY KEY REFERENCES orders(id),
+        kind TEXT NOT NULL,
+        code TEXT NOT NULL,
+        state TEXT NOT NULL DEFAULT 'wait',
+        ref TEXT,
+        token TEXT,
+        info TEXT,
+        tries INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+        done_at TEXT
+      );
+      CREATE INDEX IF NOT EXISTS activations_state ON activations(state);
+      PRAGMA user_version = 17;
       COMMIT;
     `);
   }
