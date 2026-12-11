@@ -1032,8 +1032,9 @@ async function syncTopupWithGateway(t) {
 
 // ───────── Поставщики: автозакуп ─────────
 // Что у кого закупать, лежит в suppliers.json (только сервер, не в public/ — поставщиков не светим).
-// Поставщиков два: Bulk Epin (баланс в $) и FoxReload (балансы в ₽ и $). Если товар есть у обоих, покупаем у того, у кого
-// сейчас дешевле (или только у выбранного для товара в админке), а если у него не вышло до списания денег — у другого.
+// Поставщиков три: Bulk Epin (баланс в $), FoxReload (балансы в ₽ и $) и LootCodes (баланс в $). Если товар есть у нескольких,
+// покупаем у того, у кого сейчас дешевле (или только у выбранного для товара в админке), а если у него не вышло до списания
+// денег — у следующего.
 // Поток: оплата → цена у каждого сейчас (проверка на убыток и баланс) → заказ у поставщика с ключом идемпотентности →
 // опрос раз в 10 с → completed: коды в заказ и «Выполнен»; failed: заказ остаётся «Оплачен», тревога админу.
 // Если поставщик уже мог списать деньги, к другому сами не идём: решает админ.
@@ -1045,6 +1046,10 @@ const BULKEPIN_KEY = process.env.BULKEPIN_API_KEY || '';
 const BULKEPIN_URL = (process.env.BULKEPIN_API_URL || 'https://bulkepin.com/api/public/v1').replace(/\/$/, '');
 const FOXRELOAD_KEY = process.env.FOXRELOAD_API_KEY || '';
 const FOXRELOAD_URL = (process.env.FOXRELOAD_API_URL || 'https://public-api.foxreload.com').replace(/\/$/, '');
+const LOOTCODES_KEY_ID = process.env.LOOTCODES_KEY_ID || '';
+const LOOTCODES_SECRET = process.env.LOOTCODES_SECRET || '';
+const LOOTCODES_URL = (process.env.LOOTCODES_API_URL || 'https://wholesale-api.lootcodes.com').replace(/\/$/, '');
+const LOOTCODES_ON = !!(LOOTCODES_KEY_ID && LOOTCODES_SECRET);
 const SUP_KEY_PREFIX = process.env.SUP_KEY_PREFIX || 'vaigame'; // ключи идемпотентности; у копии сайта для проверок — свой
 const PAY_FEE_PCT = Number(process.env.PAY_FEE_PCT ?? 4); // комиссия платёжки, для расчёта маржи
 const SUP_ACTIVE = ['creating', 'pending', 'processing'];
@@ -1123,8 +1128,65 @@ async function foxByKey(key) {
   return s ? foxGetOrder(s.id) : null;
 }
 
+// LootCodes: каждый запрос подписан HMAC-SHA256 секретом ключа: «v1, время, nonce, МЕТОД путь?запрос, sha256 тела».
+// Ошибка — { error: { code, message, details } }. Цены и баланс — в центах USD.
+const LC_ERR = {
+  INSUFFICIENT_BALANCE: 'не хватает денег на балансе', PRICE_CHANGED: 'цена изменилась, пока оформляли заказ', OUT_OF_STOCK: 'нет в наличии',
+  RECIPIENT_INVALID: 'данные получателя не приняты', UNKNOWN_VARIANT: 'товар пропал у поставщика', UNKNOWN_PRODUCT: 'товар пропал у поставщика',
+  SIGNATURE_INVALID: 'неверный ключ или подпись запроса', TIMESTAMP_SKEW: 'часы сервера расходятся с поставщиком', NONCE_REUSED: 'повтор запроса отклонён',
+  KEY_REVOKED: 'API-ключ отозван', AUTH_REQUIRED: 'нет API-ключа', FORBIDDEN_SCOPE: 'у API-ключа нет нужного права',
+  TEST_KEY_NOT_ALLOWED: 'тестовый ключ не может покупать', IP_NOT_ALLOWED: 'адреса сервера нет в списке разрешённых IP',
+  PARTNER_LIMIT: 'превышен лимит закупок', PARTNER_SUSPENDED: 'аккаунт у поставщика приостановлен', FIAT_NOT_ENABLED: 'оплата в этой валюте не включена',
+  IDEMPOTENCY_CONFLICT: 'с этим ключом заказа уже создан другой заказ', RATE_LIMITED: 'слишком много запросов', NOT_FOUND: 'не найдено',
+  ORDER_NOT_READY: 'коды ещё не готовы', ORDER_FAILED: 'заказ не выполнен', NOT_A_KEY_ORDER: 'это не заказ кодов', VALIDATION_ERROR: 'поставщик не принял запрос',
+};
+// Отказы, после которых у LootCodes точно нет ни заказа, ни удержания денег (по документации): только после них идём к другому поставщику.
+const LC_NO_HOLD = new Set(['VALIDATION_ERROR', 'SIGNATURE_INVALID', 'KEY_REVOKED', 'AUTH_REQUIRED', 'INSUFFICIENT_BALANCE', 'FORBIDDEN_SCOPE',
+  'TEST_KEY_NOT_ALLOWED', 'IP_NOT_ALLOWED', 'PARTNER_LIMIT', 'PARTNER_SUSPENDED', 'FIAT_NOT_ENABLED', 'PRICE_CHANGED', 'OUT_OF_STOCK',
+  'PAYLOAD_TOO_LARGE', 'UNSUPPORTED_MEDIA_TYPE', 'RECIPIENT_INVALID', 'UNKNOWN_VARIANT', 'UNKNOWN_PRODUCT']);
+let lcPauseUntil = 0; // после 429 — пауза, сколько попросил LootCodes (Retry-After)
+async function lootcodes(method, urlPath, { body, idem, etag, onEtag } = {}) {
+  const wait = lcPauseUntil - Date.now();
+  if (wait > 0) throw new SupplierError(`слишком много запросов — пауза ещё ${Math.ceil(wait / 1000)} с`, { status: 429, code: 'RATE_LIMITED', transient: true });
+  const raw = body ? JSON.stringify(body) : '';
+  const ts = String(Math.floor(Date.now() / 1000)), nonce = crypto.randomUUID();
+  const sign = ['v1', ts, nonce, `${method} ${urlPath}`, crypto.createHash('sha256').update(raw).digest('hex')].join('\n');
+  let r;
+  try {
+    r = await fetch(LOOTCODES_URL + urlPath, {
+      method,
+      headers: {
+        'X-LC-Key': LOOTCODES_KEY_ID, 'X-LC-Timestamp': ts, 'X-LC-Nonce': nonce,
+        'X-LC-Signature': crypto.createHmac('sha256', LOOTCODES_SECRET).update(sign).digest('hex'), Accept: 'application/json',
+        ...(raw ? { 'Content-Type': 'application/json' } : {}), ...(idem ? { 'Idempotency-Key': idem } : {}), ...(etag ? { 'If-None-Match': etag } : {}),
+      },
+      body: raw || undefined,
+      signal: AbortSignal.timeout(30_000),
+    });
+  } catch (e) {
+    throw new SupplierError(`поставщик не ответил (${e.name === 'TimeoutError' ? 'таймаут' : e.message})`, { transient: true });
+  }
+  if (r.status === 304) return null; // прайс не изменился
+  if (r.status === 429) lcPauseUntil = Date.now() + Math.min(Math.max(Number(r.headers.get('retry-after')) || 10, 1), 300) * 1000;
+  // Ответ не дочитан или это не JSON (обрыв, страница прокси) — исход неизвестен, как при сбое связи: заказ повторим с тем же ключом.
+  let data;
+  try { data = JSON.parse(await r.text()); } catch {
+    throw new SupplierError(`поставщик прислал неполный ответ (HTTP ${r.status})`, { status: r.status, transient: true });
+  }
+  if (!r.ok) {
+    const err = data?.error || {};
+    const code = typeof err.code === 'string' ? err.code : '';
+    const msg = LC_ERR[code] ? LC_ERR[code] + (code === 'RECIPIENT_INVALID' && err.message ? ` (${err.message})` : '') : err.message || `ошибка ${r.status}`;
+    const e = new SupplierError(msg, { status: r.status, code, transient: r.status === 429 || r.status >= 500 || code === 'TIMESTAMP_SKEW' || code === 'NONCE_REUSED' });
+    e.details = err.details || null;
+    throw e;
+  }
+  if (onEtag) onEtag(r.headers.get('etag'));
+  return data;
+}
+
 const supplierName = id => SUPPLIERS[id]?.name || id;
-const supplierReady = id => (id === 'bulkepin' && !!BULKEPIN_KEY) || (id === 'foxreload' && !!FOXRELOAD_KEY);
+const supplierReady = id => (id === 'bulkepin' && !!BULKEPIN_KEY) || (id === 'foxreload' && !!FOXRELOAD_KEY) || (id === 'lootcodes' && LOOTCODES_ON);
 const anySupplierReady = () => SUP_IDS.some(supplierReady);
 
 // У кого и что закупать для товара: по записи на каждого поставщика, у которого он есть. Пусто — выдаётся вручную.
@@ -1242,6 +1304,30 @@ function decMul(price, qty) {
   return `${s.slice(0, -4)}.${s.slice(-4)}`;
 }
 
+// Получатель пополнения LootCodes по полям, которые сейчас требует вариант (recipient_spec): все значения — строки,
+// из вариантов (options) — только точное значение, иначе — целиком по шаблону. Не подходит — поставщику не отправляем.
+function lcRecipient(spec, o, need) {
+  const data = orderData(o), out = {};
+  for (const f of Array.isArray(need) ? need : []) {
+    const src = spec.recipient?.[f.key], name = f.label || f.key;
+    const raw = spec.fixed?.[f.key] ?? (src ? String(data[src] ?? '').trim() : '');
+    if (!raw) throw new SupplierError(src ? `в заказе не заполнено поле «${src}» (${name})` : `поставщик просит поле «${name}», его нет в заказе — проверьте привязку товара`);
+    let v = raw;
+    if (src && spec.values?.[f.key]) {
+      v = Object.hasOwn(spec.values[f.key], raw) ? spec.values[f.key][raw] : '';
+      if (!v) throw new SupplierError(`«${raw}» нет у поставщика для поля «${name}»`);
+    }
+    if (spec.tg) v = '@' + tgUsername(v);
+    const opts = Array.isArray(f.options) ? f.options.map(x => String(x?.value ?? x)) : null;
+    let okv = opts ? opts.includes(v) : true;
+    if (okv && !opts && f.pattern) { try { okv = new RegExp(`^(?:${f.pattern})$`, 'u').test(v); } catch { /* шаблон не разобрать — проверит поставщик */ } }
+    if (okv && f.number) okv = (f.number.integer ? /^-?\d+$/ : /^-?\d+(\.\d+)?$/).test(v) && (f.number.min == null || Number(v) >= f.number.min) && (f.number.max == null || Number(v) <= f.number.max);
+    if (!okv) throw new SupplierError(`«${v}» не подходит поставщику для поля «${name}»${f.hint ? ` (${f.hint})` : ''}`);
+    out[f.key] = v;
+  }
+  return out;
+}
+
 // Временный сбой у поставщика: автозакуп пробует ещё дважды (через 5 и 10 с), ручной запуск сразу показывает ошибку.
 async function withRetry(fn, force) {
   for (let i = 0; ; i++) {
@@ -1250,6 +1336,20 @@ async function withRetry(fn, force) {
       throw e;
     }
   }
+}
+
+// Свободный баланс LootCodes в центах. Кто спрашивает, пока запрос уже идёт, ждёт его же (у кошелька лимит 60 запросов в минуту);
+// готовый ответ не храним — баланс меняется с каждым заказом и пополнением.
+let lcWalletP = null;
+function lcWallet() {
+  if (lcWalletP) return lcWalletP;
+  lcWalletP = lootcodes('GET', '/v1/wallet').then(w => {
+    const c = Number(w?.available_cents) || 0;
+    lcCache.balance = c / 100;
+    return c;
+  }).finally(() => { lcWalletP = null; });
+  lcWalletP.catch(() => {}); // ошибку разбирает тот, кто спросил
+  return lcWalletP;
 }
 
 // Сколько можно потратить у FoxReload: { rub, usd }.
@@ -1276,6 +1376,26 @@ async function supplierQuote(spec, o, force) {
     if (!(usd > 0)) throw new SupplierError('не назвал цену');
     return { sid, cur: 'usd', cmpUsd: usd, costUsd: usd, costRub: usd * rate, costText: usdText(usd), payable: q.can_pay !== false,
       short: `не хватает денег на балансе: нужно ${usdText(usd)}, есть ${usdText(q.balance)}`, body };
+  }
+  if (sid === 'lootcodes') {
+    // Цена, остаток и поля получателя — у самого варианта; баланс — свободный (за вычетом удержаний под другие заказы).
+    // Баланс не узнали — не беда: если денег мало, LootCodes откажет до удержания (402), и закупка уйдёт к другому.
+    const [v, avail] = await Promise.all([
+      withRetry(() => lootcodes('GET', `/v1/products/${encodeURIComponent(spec.variant)}`), force)
+        .catch(e => { throw e.status === 404 ? new SupplierError('товар пропал у поставщика', { status: 404 }) : e; }),
+      lcWallet().catch(() => null),
+    ]);
+    const topup = !!spec.recipient;
+    if (v.delivery_kind !== (topup ? 'direct_topup' : 'code')) throw new SupplierError(`товар у поставщика стал другим (${v.delivery_kind || 'без типа'}) — проверьте привязку`);
+    const cents = Number(v.unit_price_cents);
+    if (!(cents > 0)) throw new SupplierError('не назвал цену');
+    if (!(Number(v.available_quantity) >= 1) || Number(v.min_quantity) > 1) throw new SupplierError('нет в наличии');
+    const usd = cents / 100;
+    const body = topup
+      ? { path: '/v1/topups/orders', order: { lines: [{ variant_id: spec.variant, recipient: lcRecipient(spec, o, v.recipient_spec), max_unit_price_cents: cents }] } }
+      : { path: '/v1/orders', order: { items: [{ variant_id: spec.variant, quantity: 1, max_unit_price_cents: cents }] } };
+    return { sid, cur: 'usd', cmpUsd: usd, costUsd: usd, costRub: usd * rate, costText: usdText(usd), payable: avail == null || avail >= cents,
+      short: `не хватает денег на балансе: нужно ${usdText(usd)}, есть ${usdText((avail || 0) / 100)}`, body };
   }
   if (sid !== 'foxreload') throw new SupplierError('неизвестный поставщик');
   const item = foxItem(spec, o);
@@ -1331,6 +1451,25 @@ function supplierRetry(o, msg) {
   return { retry: msg };
 }
 
+// Цены у всех поставщиков сразу. Когда готова первая, остальных ждём не дольше 15 секунд: медленный поставщик
+// не задерживает закупку у других (цену спрашиваем только для сравнения — денег это не стоит).
+async function quoteAll(specs, o, force) {
+  const out = specs.map(s => ({ sid: s.supplier, error: new SupplierError('не ответил за 15 секунд', { transient: true }) }));
+  let first;
+  const firstOk = new Promise(r => { first = r; });
+  const all = Promise.all(specs.map((spec, i) => supplierQuote(spec, o, force)
+    .then(q => { out[i] = q; first(); }, error => { out[i] = { sid: spec.supplier, error }; })));
+  await Promise.race([all, firstOk.then(() => Promise.race([all, new Promise(r => setTimeout(r, 15e3).unref())]))]);
+  return out.slice(); // опоздавшие ответы сюда уже не попадут
+}
+
+// Заказ LootCodes по нашему ключу (он же partner_reference): прошлая попытка могла создать его, а мы не узнали номер.
+async function lcByRef(key) {
+  const r = await lootcodes('GET', `/v1/orders?partner_reference=${encodeURIComponent(key)}`);
+  if (!Array.isArray(r?.data)) throw new SupplierError('непонятный ответ на поиск заказа');
+  return r.data.find(x => x?.partner_reference === key && x.order_id) || null;
+}
+
 // Закупить товар у поставщика по оплаченному заказу. force — ручной запуск из админки (без проверки «автозакуп выкл.» и убытка),
 // only — только у этого поставщика (иначе — как настроено для товара: у выбранного или у того, у кого дешевле).
 async function supplierFulfill(orderId, { force = false, only = null } = {}) {
@@ -1350,8 +1489,27 @@ async function supplierFulfill(orderId, { force = false, only = null } = {}) {
 
   supBusy.add(o.id);
   try {
+    // Прошлая попытка у LootCodes закончилась без номера заказа (конфликт ключа, незнакомая ошибка, закупку остановили):
+    // сначала ищем её заказ по ключу — если он у них есть, берём его, а не покупаем второй раз.
+    if (o.sup_supplier === 'lootcodes' && o.sup_status === 'error' && o.sup_key && !o.sup_order_id && LOOTCODES_ON) {
+      let lo;
+      try { lo = await lcByRef(o.sup_key); } catch (e) {
+        return { error: `не удалось проверить у LootCodes прошлую попытку ${o.sup_key}: ${e.message}. Повторите чуть позже` };
+      }
+      if (lo && lo.status !== 'failed') {
+        const won = db.prepare(`UPDATE orders SET sup_status = 'processing', sup_order_id = ?, sup_error = NULL, sup_updated_at = datetime('now')
+          WHERE id = ? AND sup_status = 'error' AND sup_order_id IS NULL`).run(lo.order_id, o.id);
+        if (!won.changes) return { skipped: 'Закупка уже идёт.' };
+        logAdmin({ name: 'Автозакуп' }, 'suppliers.found', o.id, `LootCodes: нашёлся заказ ${lo.order_id} прошлой попытки ${o.sup_key} — второй не покупали`);
+        supplierAccepted(o, lo.order_id);
+        let so;
+        try { so = await lcState({ kind: lcKind(o), ...lo }); } catch { so = { ...lcNorm({ kind: lcKind(o), ...lo }), status: 'processing' }; }
+        await applySupplierOrder(o.id, so);
+        return { ok: true, found: true, supplierOrderId: lo.order_id };
+      }
+    }
     // Цены у всех сразу, потом от дешёвого к дорогому (в долларах): убыток, баланс. Кто прошёл — по очереди, пока кто-то не примет заказ.
-    const quotes = await Promise.all(ready.map(spec => supplierQuote(spec, o, force).catch(error => ({ sid: spec.supplier, error }))));
+    const quotes = await quoteAll(ready, o, force);
     const why = [], go = [];
     const net = o.amount * (1 - shopFeeFor(o.pay_method) / 100);
     for (const q of quotes.filter(q => !q.error).sort((a, b) => a.cmpUsd - b.cmpUsd)) {
@@ -1376,7 +1534,9 @@ async function supplierStart(orderId, q, more) {
   const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
   const attempt = (o.sup_attempts || 0) + 1;
   const key = `${SUP_KEY_PREFIX}-${o.id}-${attempt}`;
-  const req = q.sid === 'foxreload' ? { cur: q.cur, body: { ...q.body, idempotencyKey: key } } : { ...q.body, idempotency_key: key };
+  // Ключ идемпотентности: у Bulk Epin и FoxReload — в теле, у LootCodes — в заголовке (и как partner_reference — для поиска в их кабинете).
+  const req = q.sid === 'foxreload' ? { cur: q.cur, body: { ...q.body, idempotencyKey: key } }
+    : q.sid === 'lootcodes' ? { path: q.body.path, order: { partner_reference: key, ...q.body.order } } : { ...q.body, idempotency_key: key };
   const claimed = db.prepare(`UPDATE orders SET sup_supplier = ?, sup_status = 'creating', sup_key = ?, sup_request = ?, sup_attempts = ?, sup_order_id = NULL,
       sup_error = NULL, sup_cost_usd = ?, sup_cost_rub = ?, sup_cur = ?, sup_started_at = datetime('now'), sup_updated_at = datetime('now')
     WHERE id = ? AND (sup_status IS NULL OR sup_status NOT IN ('creating', 'pending', 'processing'))`)
@@ -1398,7 +1558,7 @@ async function supplierCreate(orderId, { inPlan = false, more = false } = {}) {
     return supplierFail(o, `заказ в статусе «${ORDER_STATUS_RU[o.status] || o.status}» — закупку остановили. Проверьте в кабинете ${nm} заказ с ключом ${o.sup_key}`, { alert: false });
   }
   supLastTry.set(o.id, Date.now());
-  return o.sup_supplier === 'foxreload' ? foxCreate(o, inPlan, more) : bulkepinCreate(o, inPlan);
+  return o.sup_supplier === 'foxreload' ? foxCreate(o, inPlan, more) : o.sup_supplier === 'lootcodes' ? lcCreate(o, inPlan) : bulkepinCreate(o, inPlan);
 }
 
 // Bulk Epin: создание заказа сразу списывает деньги.
@@ -1485,6 +1645,38 @@ async function foxDropOrphan(o) {
   if (!ok) setTimeout(() => foxDrop(o).catch(e => console.error(`foxreload: не отменён заказ с ключом ${o.sup_key}:`, e.message)), 60e3).unref();
 }
 
+// LootCodes: создание заказа сразу удерживает деньги на балансе. Повтор после обрыва — с тем же Idempotency-Key: вернёт тот же заказ.
+async function lcCreate(o, inPlan) {
+  const req = JSON.parse(o.sup_request);
+  let lo;
+  try { lo = await lootcodes('POST', req.path, { body: req.order, idem: o.sup_key }); } catch (e) {
+    // Сбой связи, 5xx, 429, неполный ответ: заказ мог создаться — повторим с тем же ключом, LootCodes вернёт его же.
+    if (e.transient) return supplierRetry(o, e.message);
+    // Отказ до удержания денег (нет денег, цена выросла, нет в наличии, получатель не прошёл проверку) — заказа нет.
+    if (e instanceof SupplierError && LC_NO_HOLD.has(e.code)) {
+      return inPlan ? supplierRelease(o, `отклонил заказ: ${e.message}`) : supplierFail(o, `LootCodes отклонил заказ: ${e.message}`);
+    }
+    // Конфликт ключа (заказ с ним у них уже есть) или незнакомая ошибка: к другому не идём — решает админ.
+    // Повторная закупка сначала поищет заказ этой попытки по ключу (supplierFulfill).
+    return supplierFail(o, `LootCodes: ${e.message}. Проверьте в кабинете поставщика заказ ${o.sup_key}`);
+  }
+  if (!lo?.order_id) return supplierRetry(o, 'не вернул номер заказа'); // повтор с тем же ключом вернёт заказ, если он есть
+  const usd = Number(lo.total_cents) > 0 ? Number(lo.total_cents) / 100 : null;
+  db.prepare(`UPDATE orders SET sup_order_id = ?, sup_cost_usd = COALESCE(?, sup_cost_usd), sup_cost_rub = COALESCE(?, sup_cost_rub), sup_error = NULL,
+    sup_updated_at = datetime('now') WHERE id = ?`).run(lo.order_id, usd, usd && Math.round(usd * usdRate() * 100) / 100, o.id);
+  // failed уже в ответе на создание (товар кончился, пока оформляли): удержание снято, денег не списано — можно к другому.
+  if (lo.status === 'failed') {
+    const why = lo.failure_reason || 'без объяснения причины';
+    return inPlan ? supplierRelease(o, `не выполнил заказ: ${why}`) : supplierFail(o, `LootCodes не выполнил заказ: ${why}`);
+  }
+  supplierAccepted(o, lo.order_id);
+  let so;
+  lo = { kind: lcKind(o), ...lo };
+  try { so = await lcState(lo); } catch { so = { ...lcNorm(lo), status: 'processing' }; } // коды заберёт следующая проверка
+  await applySupplierOrder(o.id, so);
+  return { ok: true, supplierOrderId: lo.order_id };
+}
+
 // Поставщик принял заказ (деньги у него списаны): наш заказ — «В работе».
 function supplierAccepted(o, supOrderId) {
   if (moveStatus(o.id, ['paid'], 'processing')) notifyCustomerOrderStatus(o, 'processing').catch(() => {});
@@ -1508,8 +1700,42 @@ function foxNorm(fo) {
     costUsd: String(fo.currency).toLowerCase() === 'usd' ? Number(fo.price) || null : null,
   };
 }
+// LootCodes: review — ещё в работе (у пополнения после проверки — отмена, failed). Выполненный заказ пополнения со строкой
+// не delivered, как и заказ кодов, выданный не целиком, — возврат денег на баланс. Коды — отдельным запросом.
+// «Выдано» — только подтверждённое: строки пополнения delivered, коды получены. Иначе заказ ещё в работе — проверим снова.
+const LC_STATUS = { processing: 'processing', review: 'processing', completed: 'completed', failed: 'failed' };
+// Тип заказа LootCodes по нашему запросу — если в ответе его нет.
+const lcKind = o => { try { return JSON.parse(o.sup_request).path === '/v1/orders' ? 'keys' : 'topup'; } catch { return undefined; } };
+function lcNorm(lo, keys = null) {
+  const items = Array.isArray(lo.items) ? lo.items : [];
+  let status = LC_STATUS[lo.status] || 'processing', error = lo.failure_reason || null;
+  if (status === 'completed') {
+    const bad = lo.kind === 'topup' ? items.filter(i => i.line_status !== 'delivered') : items.filter(i => i.delivered_quantity != null && i.delivered_quantity < i.quantity);
+    if (bad.length) { status = 'refunded'; error = bad.map(i => i.line_failure_reason).filter(Boolean).join('; ') || 'выдал не всё — деньги за невыданное вернул на баланс'; }
+    else if (!items.length) { status = 'processing'; error = null; } // строк в ответе нет — что выдано, неизвестно
+  }
+  const cents = Number(lo.total_cents);
+  return {
+    id: lo.order_id, status, raw: lo.status, codes: (keys || []).map(k => typeof k?.key === 'string' ? k.key.trim() : '').filter(Boolean),
+    codeDelivery: lo.kind === 'keys', error, costUsd: status === 'completed' && cents > 0 ? cents / 100 : null,
+  };
+}
+async function lcState(lo) {
+  const n = lcNorm(lo);
+  if (lo.kind !== 'keys' || n.status !== 'completed') return n;
+  let r;
+  try { r = await lootcodes('GET', `/v1/orders/${encodeURIComponent(lo.order_id)}/keys`); } catch (e) {
+    if (e.code === 'ORDER_NOT_READY') return { ...n, status: 'processing' };
+    throw e;
+  }
+  const s = lcNorm(lo, Array.isArray(r?.keys) ? r.keys : []);
+  // Кодов меньше, чем куплено (или нет совсем, только ссылка активации) — не «выдано»: спросим ещё раз при следующей проверке.
+  const want = (lo.items || []).reduce((t, i) => t + (Number(i.delivered_quantity ?? i.quantity) || 0), 0);
+  return s.codes.length >= Math.max(1, want) ? s : { ...s, status: 'processing', error: null };
+}
 async function supplierGet(o) {
   if (o.sup_supplier === 'foxreload') return foxNorm(await foxGetOrder(o.sup_order_id));
+  if (o.sup_supplier === 'lootcodes') return lcState({ kind: lcKind(o), ...await lootcodes('GET', `/v1/orders/${encodeURIComponent(o.sup_order_id)}`) });
   return beNorm((await bulkepin('GET', `/orders/${encodeURIComponent(o.sup_order_id)}`)).order);
 }
 
@@ -1517,26 +1743,35 @@ async function supplierGet(o) {
 async function applySupplierOrder(orderId, so) {
   const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
   if (!o || !so) return;
-  if (o.sup_status === so.status) { // ничего не поменялось — только отметка времени опроса
-    db.prepare(`UPDATE orders SET sup_updated_at = datetime('now') WHERE id = ?`).run(o.id);
+  // Выполнен у поставщика, а кода в заказе так и нет: при новой проверке (кнопка в админке) — ещё раз, вдруг код уже есть.
+  const again = o.sup_status === 'completed' && so.status === 'completed' && !o.code && ['paid', 'processing'].includes(o.status);
+  // Заказ у поставщика в работе или выполнен — прошлая ошибка (например, «не удаётся проверить») больше не актуальна.
+  const clearErr = SUP_ACTIVE.includes(so.status) || so.status === 'completed' ? 1 : 0;
+  if (o.sup_status === so.status && !again) { // ничего не поменялось — только отметка времени опроса
+    db.prepare(`UPDATE orders SET sup_updated_at = datetime('now'), sup_error = CASE WHEN ? THEN NULL ELSE sup_error END WHERE id = ?`).run(clearErr, o.id);
     return;
   }
-  db.prepare(`UPDATE orders SET sup_status = ?, sup_cost_usd = COALESCE(?, sup_cost_usd), sup_updated_at = datetime('now') WHERE id = ?`)
-    .run(so.status, so.costUsd ?? null, o.id);
-  if (!SUP_ACTIVE.includes(so.status)) for (const k of [o.id, 'slow:' + o.id, 'act:' + o.id]) supLastTry.delete(k);
   const nm = supplierName(o.sup_supplier);
-  if (so.status === 'completed') {
-    const spec = supplierSpec(o.game_id, o.package_id, o.sup_supplier);
-    const needCode = spec?.kind === 'giftcards' || !!spec?.code || !!so.codeDelivery;
-    const got = (Array.isArray(so.codes) ? so.codes : [])
-      .map(c => typeof c === 'string' ? c : c && (c.code || c.pin || c.key || c.value || c.link) || '')
-      .map(c => String(c).trim()).filter(Boolean);
-    // У FoxReload в externalData бывают и не коды (данные о пополнении): покупателю — только у товаров с кодом, остальное — в журнал.
-    const codes = o.sup_supplier === 'foxreload' && !needCode ? [] : got;
-    if (o.sup_supplier === 'foxreload' && !needCode && got.length) logAdmin({ name: 'Автозакуп' }, 'suppliers.data', o.id, `FoxReload, заказ ${so.id}: ${got.join(' | ')}`.slice(0, 1000));
+  const spec = supplierSpec(o.game_id, o.package_id, o.sup_supplier);
+  const needCode = spec?.kind === 'giftcards' || !!spec?.code || !!so.codeDelivery;
+  const got = so.status !== 'completed' ? [] : (Array.isArray(so.codes) ? so.codes : [])
+    .map(c => typeof c === 'string' ? c : c && (c.code || c.pin || c.key || c.value || c.link) || '')
+    .map(c => String(c).trim()).filter(Boolean);
+  // У FoxReload в externalData бывают и не коды (данные о пополнении): покупателю — только у товаров с кодом, остальное — в журнал.
+  const codes = o.sup_supplier === 'foxreload' && !needCode ? [] : got;
+  // Статус закупки и код — вместе: не бывает «выполнен» без записанного кода, который поставщик уже прислал.
+  db.exec('BEGIN');
+  try {
+    db.prepare(`UPDATE orders SET sup_status = ?, sup_cost_usd = COALESCE(?, sup_cost_usd), sup_updated_at = datetime('now'),
+      sup_error = CASE WHEN ? THEN NULL ELSE sup_error END WHERE id = ?`).run(so.status, so.costUsd ?? null, clearErr, o.id);
     if (codes.length && !o.code) {
       db.prepare(`UPDATE orders SET code = ?, code_set_at = datetime('now'), updated_at = datetime('now') WHERE id = ?`).run(codes.join('\n').slice(0, 2000), o.id);
     }
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  if (!SUP_ACTIVE.includes(so.status)) for (const k of [o.id, 'slow:' + o.id, 'act:' + o.id, 'stuck:' + o.id, 'err:' + o.id]) supLastTry.delete(k);
+  if (so.status === 'completed') {
+    if (o.sup_supplier === 'foxreload' && !needCode && got.length) logAdmin({ name: 'Автозакуп' }, 'suppliers.data', o.id, `FoxReload, заказ ${so.id}: ${got.join(' | ')}`.slice(0, 1000));
     if (!['paid', 'processing'].includes(o.status)) {
       alertAdmin(`${nm} выдал товар по заказу ${o.id}, но он уже в статусе «${o.status}». Проверьте вручную.`);
       return;
@@ -1801,6 +2036,71 @@ function foxOfferInfo(spec, { cur = 'RUB', qty = 1 } = {}) {
   };
 }
 
+// Кэш LootCodes для таблицы в админке: свободный баланс и цены вариантов из suppliers.json.
+// Прайс целиком — одним запросом (с ETag: не изменился — 304, без тела); вариантов, которых в нём нет, спрашиваем по одному.
+// prices: вариант → { cents, qty, min } или { missing: true }; у спрошенных по одному — ещё at (когда спросили).
+// okAt — последнее удачное обновление (его и показываем), tryAt — последняя попытка (чаще раза в минуту не спрашиваем).
+const lcCache = { okAt: 0, tryAt: 0, error: null, balance: null, etag: null, prices: new Map() };
+let lcCacheBusy = null;
+function lcVariantIds() {
+  const s = new Set();
+  for (const g of Object.values(SUPPLIERS.lootcodes?.games || {})) for (const p of Object.values(g.packages || {})) if (p.variant) s.add(p.variant);
+  return s;
+}
+const lcStockRow = v => ({ cents: Number(v.unit_price_cents) || null, qty: Number(v.available_quantity) || 0, min: Number(v.min_quantity) || 1 });
+function refreshLcCache(force = false) {
+  if (!LOOTCODES_ON || !SUPPLIERS.lootcodes) return Promise.resolve();
+  const now = Date.now();
+  // Сами — раз в 10 минут (после ошибки — через минуту), по кнопке — не чаще раза в минуту.
+  if (now - lcCache.tryAt < 60_000 || (!force && now - lcCache.okAt < 10 * 60_000)) return lcCacheBusy || Promise.resolve();
+  if (lcCacheBusy) return lcCacheBusy;
+  lcCache.tryAt = now;
+  lcCacheBusy = (async () => {
+    lcCache.error = null;
+    try {
+      await lcWallet();
+      const want = lcVariantIds();
+      let etag = null;
+      const list = await lootcodes('GET', '/v1/pricelist', { etag: lcCache.prices.size ? lcCache.etag : null, onEtag: t => { etag = t; } });
+      if (list) { // null — прайс не изменился с прошлого раза
+        const prices = new Map();
+        for (const v of Array.isArray(list.items) ? list.items : []) if (want.has(v.variant_id)) prices.set(v.variant_id, lcStockRow(v));
+        // Спрошенное по одному (кончилось, пропало) за последний час — не теряем, иначе спрашивали бы заново при каждой смене прайса.
+        for (const [id, e] of lcCache.prices) if (!prices.has(id) && e.at && Date.now() - e.at < 3600e3) prices.set(id, e);
+        lcCache.prices = prices;
+        lcCache.etag = etag;
+      }
+      // В прайсе только то, что можно заказать: остальное — по одному (по 5 сразу, не больше 30 за раз): сначала ещё не спрошенное,
+      // спрошенное — раз в час. Так очередь идёт по кругу, и одни и те же пропавшие варианты не занимают все 30 мест.
+      const t = Date.now(), seen = id => lcCache.prices.get(id)?.at || 0;
+      const todo = [...want].filter(id => !lcCache.prices.has(id) || (seen(id) && t - seen(id) > 3600e3)).sort((a, b) => seen(a) - seen(b)).slice(0, 30);
+      for (let i = 0; i < todo.length; i += 5) {
+        await Promise.all(todo.slice(i, i + 5).map(async id => {
+          try { lcCache.prices.set(id, { ...lcStockRow(await lootcodes('GET', `/v1/products/${encodeURIComponent(id)}`)), at: Date.now() }); }
+          catch (e) { if (e.status === 404) lcCache.prices.set(id, { missing: true, at: Date.now() }); else throw e; }
+        }));
+      }
+      lcCache.okAt = Date.now();
+    } catch (e) {
+      lcCache.error = e.message;
+    } finally {
+      lcCacheBusy = null;
+    }
+  })();
+  return lcCacheBusy;
+}
+// Позиция LootCodes для товара: цена в $, остаток, хватает ли свободного баланса.
+function lcOfferInfo(spec) {
+  const e = lcCache.prices.get(spec.variant);
+  const usd = e?.cents > 0 ? e.cents / 100 : null;
+  return {
+    ref: spec.variant, offerName: spec.name || null, cmpUsd: usd, payCur: 'usd', costUsd: usd, costRub: usd != null ? usd * usdRate() : null,
+    payable: usd == null || lcCache.balance == null ? null : usd <= lcCache.balance,
+    stock: e && !e.missing ? e.qty : null, available: usd != null && e.qty >= 1 && e.min <= 1, missing: !!e?.missing,
+    offersError: !e && lcCache.error ? lcCache.error : null,
+  };
+}
+
 // Что показать в админке по закупке заказа у поставщика.
 function adminOrderSup(o) {
   const specs = supplierSpecs(o.game_id, o.package_id || '');
@@ -1825,27 +2125,36 @@ async function supplierTick() {
   supTickBusy = true;
   try {
     const rows = db.prepare(`SELECT * FROM orders WHERE sup_status IN ('creating', 'pending', 'processing') ORDER BY sup_updated_at LIMIT 200`).all();
-    let calls = 0; // не больше 10 запросов к поставщикам за проход (у них лимиты на частоту)
+    // Не больше 10 запросов к поставщикам за проход (у них лимиты на частоту) и 5 — к одному: его сбои не задерживают заказы у других.
+    let calls = 0;
+    const per = {};
     for (const o of rows) {
       if (calls >= 10) break;
       const sid = o.sup_supplier || 'bulkepin';
-      if (!supplierReady(sid) || supBusy.has(o.id)) continue;
+      if (!supplierReady(sid) || supBusy.has(o.id) || (per[sid] || 0) >= 5) continue;
+      const spend = n => { calls += n; per[sid] = (per[sid] || 0) + n; };
       supBusy.add(o.id);
       try {
         if (o.sup_status === 'creating') {
-          if (ageSec(o.sup_started_at) > 30 * 60) {
+          const stuck = ageSec(o.sup_started_at) > 30 * 60;
+          if (stuck && sid !== 'lootcodes') {
             if (sid === 'foxreload') foxDrop(o).catch(() => {});
             supplierFail(o, `${supplierName(sid)} не отвечал 30 минут. Перед повтором проверьте в кабинете поставщика, нет ли заказа с ключом ${o.sup_key}`);
             continue;
           }
-          if (Date.now() - (supLastTry.get(o.id) || 0) >= 60_000) { calls++; await supplierCreate(o.id); }
+          // LootCodes: повтор с тем же ключом безопасен (вернёт тот же заказ, второго не будет) — не бросаем, а повторяем раз в 5 минут.
+          if (stuck && !supLastTry.has('stuck:' + o.id)) {
+            supLastTry.set('stuck:' + o.id, Date.now());
+            alertAdmin(`LootCodes уже 30 минут не подтверждает заказ ${o.id} (${o.title}): ${o.sup_error || 'нет ответа'}. Повторяем с тем же ключом ${o.sup_key} — второго заказа не будет. Если выдадите вручную, переведите заказ в «Выполнен» — закупка остановится.`);
+          }
+          if (Date.now() - (supLastTry.get(o.id) || 0) >= (stuck ? 300_000 : 60_000)) { spend(1); await supplierCreate(o.id); }
           continue;
         }
         if (!o.sup_order_id) continue;
         // Долгие заказы опрашиваем реже: после 10 минут — раз в минуту, после 2 часов — раз в 5 минут.
         const age = ageSec(o.sup_started_at), every = age > 7200 ? 300 : age > 600 ? 60 : 0;
         if (every && ageSec(o.sup_updated_at) < every) continue;
-        calls++;
+        spend(sid === 'lootcodes' ? 2 : 1); // у LootCodes выполненный заказ кодов — два запроса: заказ и коды
         const so = await supplierGet(o);
         await applySupplierOrder(o.id, so);
         if (so.raw === 'action_required' && !supLastTry.has('act:' + o.id)) {
@@ -1857,7 +2166,16 @@ async function supplierTick() {
           alertAdmin(`Заказ ${o.id} (${o.title}) уже 2 часа в обработке у ${supplierName(sid)} (статус ${so.raw || so.status}). Проверьте в кабинете поставщика.`);
         }
       } catch (e) {
-        if (!e.transient) console.error('supplier tick', o.id, e.message);
+        // Не вышло — заказ в конец очереди (иначе одни и те же сбойные заказы занимали бы каждый проход); причину — в заказ и админу.
+        db.prepare(`UPDATE orders SET sup_updated_at = datetime('now') WHERE id = ?`).run(o.id);
+        if (!e.transient) {
+          console.error('supplier tick', o.id, e.message);
+          if (o.sup_status !== 'creating') db.prepare('UPDATE orders SET sup_error = ? WHERE id = ?').run(`не удаётся проверить: ${e.message}`.slice(0, 500), o.id);
+          if (!supLastTry.has('err:' + o.id)) {
+            supLastTry.set('err:' + o.id, Date.now());
+            alertAdmin(`Не удаётся проверить заказ ${o.id} (${o.title}) у ${supplierName(sid)}: ${e.message}. Проверяем дальше; посмотрите закупку ${o.sup_order_id || o.sup_key} в кабинете поставщика.`);
+          }
+        }
       } finally { supBusy.delete(o.id); }
     }
   } finally { supTickBusy = false; }
@@ -3130,8 +3448,8 @@ const routes = {
     requireAdmin(user);
     // Цены у поставщиков собираются десятками запросов и долго: отдаём кэш сразу, устаревший обновляем в фоне.
     const force = url.searchParams.get('refresh') === '1';
-    const refresh = Promise.all([refreshSupplierCache(force), refreshFoxCache(force)]);
-    if (force || (BULKEPIN_KEY && !supCache.at) || (FOXRELOAD_KEY && !foxCache.at)) await refresh;
+    const refresh = Promise.all([refreshSupplierCache(force), refreshFoxCache(force), refreshLcCache(force)]);
+    if (force || (BULKEPIN_KEY && !supCache.at) || (FOXRELOAD_KEY && !foxCache.at) || (LOOTCODES_ON && SUPPLIERS.lootcodes && !lcCache.okAt && !lcCache.error)) await refresh;
     else refresh.catch(() => {});
     const eff = getEffectiveCatalog({ includeHidden: true });
     const rate = usdRate();
@@ -3151,6 +3469,7 @@ const routes = {
     const offer = (spec, gId, p, steam) => {
       let info;
       if (spec.supplier === 'foxreload') info = foxOfferInfo(spec, steam || {});
+      else if (spec.supplier === 'lootcodes') info = lcOfferInfo(spec);
       else {
         if (steam) {
           const costUsd = supCache.steamRatio != null && supplierRates?.[steam.cur] ? steam.qty / supplierRates[steam.cur] * supCache.steamRatio : null;
@@ -3222,11 +3541,11 @@ const routes = {
         }),
       },
       suppliers: SUP_IDS.map(id => {
-        const fox = id === 'foxreload', at = fox ? foxCache.at : supCache.at;
+        const fox = id === 'foxreload', c = fox ? foxCache : id === 'lootcodes' ? lcCache : supCache, at = id === 'lootcodes' ? c.okAt : c.at;
         return {
-          id, name: supplierName(id), connected: supplierReady(id), error: fox ? foxCache.error : supCache.error, checkedAt: at ? new Date(at).toISOString() : null,
-          // Балансы: у Bulk Epin — в $, у FoxReload — в ₽ и в $.
-          balances: fox ? (fb ? [{ cur: 'rub', amount: fb.rub }, { cur: 'usd', amount: fb.usd }] : null) : supCache.balance != null ? [{ cur: 'usd', amount: supCache.balance }] : null,
+          id, name: supplierName(id), connected: supplierReady(id), error: c.error, checkedAt: at ? new Date(at).toISOString() : null,
+          // Балансы: у Bulk Epin и LootCodes — в $ (у LootCodes — свободный, за вычетом удержаний), у FoxReload — в ₽ и в $.
+          balances: fox ? (fb ? [{ cur: 'rub', amount: fb.rub }, { cur: 'usd', amount: fb.usd }] : null) : c.balance != null ? [{ cur: 'usd', amount: c.balance }] : null,
           lots: rows.filter(r => r.offers?.some(x => x.sid === id)).length,
           cant: rows.filter(r => r.offers?.some(x => x.sid === id && x.payable === false)).length,
           usdRate: fox ? foxCache.usdRate : null, // ₽ за $ в ценах FoxReload
@@ -3330,12 +3649,13 @@ const routes = {
     const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(params.id);
     if (!o) throw httpError(404, 'Заказ не найден.');
     if (body.action === 'refresh') {
-      if (!o.sup_order_id) throw httpError(400, 'Заказ ещё не создан у поставщика.');
+      // «Создаём заказ» без номера — повтор создания с тем же ключом (как фоновая проверка): второго заказа не будет.
+      if (!o.sup_order_id && o.sup_status !== 'creating') throw httpError(400, 'Заказ ещё не создан у поставщика.');
       if (!supplierReady(o.sup_supplier || 'bulkepin')) throw httpError(400, `Не задан API-ключ поставщика ${supplierName(o.sup_supplier)}.`);
       if (supBusy.has(o.id)) throw httpError(409, 'Запрос к поставщику по этому заказу уже идёт — проверьте через несколько секунд.');
       supBusy.add(o.id);
       try {
-        // Заказ создан у FoxReload, но ещё не оплачен (обрыв связи) — доводим так же, как фоновая проверка.
+        // Заказ ещё создаётся (обрыв связи; у FoxReload — создан, но не оплачен) — доводим так же, как фоновая проверка, с тем же ключом.
         if (o.sup_status === 'creating') await supplierCreate(o.id);
         else await applySupplierOrder(o.id, await supplierGet(o));
         return { ok: true, status: db.prepare('SELECT sup_status FROM orders WHERE id = ?').get(o.id).sup_status };
@@ -4361,7 +4681,8 @@ if (process.argv[2] === 'set-tg-webhook') {
   if (anySupplierReady()) {
     refreshSupplierRate().then(() => refreshSupplierCache());
     refreshFoxCache().catch(() => {});
-    setInterval(() => { refreshSupplierCache().catch(() => {}); refreshFoxCache().catch(() => {}); }, 30 * 60e3).unref();
+    refreshLcCache().catch(() => {});
+    setInterval(() => { refreshSupplierCache().catch(() => {}); refreshFoxCache().catch(() => {}); refreshLcCache().catch(() => {}); }, 30 * 60e3).unref();
     setInterval(() => supplierTick().catch(e => console.error('supplier tick:', e.message)), 10e3).unref();
   }
   if (PAYMENT_MODE !== 'test') {

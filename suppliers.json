@@ -3584,5 +3584,1210 @@
     }
    }
   }
+ },
+ "lootcodes": {
+  "name": "LootCodes",
+  "games": {
+   "roblox": {
+    "code": true,
+    "packages": {
+     "r50": {
+      "variant": "1e7b43b7-938e-463f-97c2-055c83f7ea71",
+      "name": "Roblox Gift Card — 50 Robux (GLOBAL)"
+     },
+     "r100": {
+      "variant": "fd3b6657-0cc1-4cd8-af8f-78c8ac93d854",
+      "name": "Roblox Gift Card — 100 Robux (GLOBAL)"
+     },
+     "r500": {
+      "variant": "36108af8-4e0d-440d-ac02-3a4336641b15",
+      "name": "Roblox Gift Card — 500 Robux (GLOBAL)"
+     },
+     "r800": {
+      "variant": "663d8f85-6e39-499d-a9b7-533dd3d5669c",
+      "name": "Roblox Gift Card — 800 Robux (GLOBAL)"
+     },
+     "r1000": {
+      "variant": "56e79f1e-ba2a-4821-9f23-842e9d5b45de",
+      "name": "Roblox Gift Card — 1000 Robux (GLOBAL)"
+     },
+     "r2000": {
+      "variant": "4256b409-c5bc-48f6-a8e9-73f4da153a6d",
+      "name": "Roblox Gift Card — 2000 Robux (GLOBAL)"
+     },
+     "r2500": {
+      "variant": "02d0ddcd-dfb9-4c94-9e62-067b46aafa4f",
+      "name": "Roblox Gift Card — 2500 Robux (GLOBAL)"
+     },
+     "r4500": {
+      "variant": "24919187-3ece-4fd4-ad30-95c1ed6ed0b0",
+      "name": "Roblox Gift Card — 4500 Robux (GLOBAL)"
+     },
+     "r10000": {
+      "variant": "8b91521a-1408-4874-b7c3-03e3cae247f8",
+      "name": "Roblox Gift Card — 10000 Robux (GLOBAL)"
+     },
+     "gc10_us": {
+      "variant": "24c6aa6b-e135-421c-a7c8-ff02396c742d",
+      "name": "Roblox Gift Card — $10 (US)"
+     },
+     "gc15_us": {
+      "variant": "d7ab4288-89df-4c8b-a405-2aa0dd83237c",
+      "name": "Roblox Gift Card — $15 (US)"
+     },
+     "gc20_us": {
+      "variant": "22c71652-dfdd-49f6-b63d-7edbaeb9cfd1",
+      "name": "Roblox Gift Card — $20 (US)"
+     },
+     "gc25_us": {
+      "variant": "378bc84e-1415-471b-9518-93703702ba52",
+      "name": "Roblox Gift Card — $25 (US)"
+     },
+     "gc50_us": {
+      "variant": "93d1b73a-6706-411c-812a-f05345f79863",
+      "name": "Roblox Gift Card — $50 (US)"
+     }
+    }
+   },
+   "pubg": {
+    "recipient": {
+     "account_number": "account"
+    },
+    "packages": {
+     "u60": {
+      "variant": "e1b4da22-28f5-46f7-ab06-6328cc06e63a",
+      "name": "PUBG Mobile — UC — 60 UC (GLOBAL)"
+     },
+     "u325": {
+      "variant": "24e76e58-2fe5-4183-87a6-b419354ebce0",
+      "name": "PUBG Mobile — UC — 300 + 25 UC (GLOBAL)"
+     },
+     "u660": {
+      "variant": "598c6ba5-7a6a-4873-b9db-eb02f51627b7",
+      "name": "PUBG Mobile — UC — 600 + 60 UC (GLOBAL)"
+     },
+     "u1800": {
+      "variant": "89bed7f8-2337-49d9-8551-070612e9856c",
+      "name": "PUBG Mobile — UC — 1500 + 300 UC (GLOBAL)"
+     },
+     "u3850": {
+      "variant": "445b7195-b589-42ee-a036-61d270033f32",
+      "name": "PUBG Mobile — UC — 3000 + 850 UC (GLOBAL)"
+     },
+     "u8100": {
+      "variant": "3bf85902-6571-4b8e-91a6-8728e63bfcb8",
+      "name": "PUBG Mobile — UC — 6000 + 2100 UC (GLOBAL)"
+     }
+    }
+   },
+   "genshin": {
+    "recipient": {
+     "account_number": "account"
+    },
+    "packages": {
+     "welkin": {
+      "variant": "ddd43ba7-0c6a-4f12-b83e-3a445da71b98",
+      "name": "Genshin Impact — Top Up — Blessing of the Welkin Moon (GLOBAL)"
+     },
+     "c60": {
+      "variant": "5f2350ad-b654-48d5-811f-4aca367d5e84",
+      "name": "Genshin Impact — Top Up — 60 Genesis Crystals (GLOBAL)"
+     },
+     "c330": {
+      "variant": "c52e9bb4-a2d7-42fa-82a3-de002c183983",
+      "name": "Genshin Impact — Top Up — 300+30 Genesis Crystals (GLOBAL)"
+     },
+     "c1090": {
+      "variant": "3fd64c81-186c-4574-8ae4-80f726795b49",
+      "name": "Genshin Impact — Top Up — 980+110 Genesis Crystals (GLOBAL)"
+     },
+     "c2240": {
+      "variant": "bd933551-5ad2-414d-8712-21d348d0387c",
+      "name": "Genshin Impact — Top Up — 1980+260 Genesis Crystals (GLOBAL)"
+     },
+     "c3880": {
+      "variant": "e2405634-d6ad-410a-948f-a57ae56103a2",
+      "name": "Genshin Impact — Top Up — 3280+600 Genesis Crystals (GLOBAL)"
+     },
+     "c8080": {
+      "variant": "07a0d632-c472-44b6-906d-e10889a7b24b",
+      "name": "Genshin Impact — Top Up — 6480+1600 Genesis Crystals (GLOBAL)"
+     }
+    }
+   },
+   "mlbb": {
+    "recipient": {
+     "account_number": "account",
+     "zone_id": "zone"
+    },
+    "packages": {
+     "d35_ru": {
+      "variant": "ed9ce1dd-4531-4662-9522-b181801b3404",
+      "name": "Mobile Legends: Bang Bang — Diamonds — 35 Diamonds (RU)"
+     },
+     "d55_ru": {
+      "variant": "6bd38585-1a26-44eb-9ca2-73f3e3826eb8",
+      "name": "Mobile Legends: Bang Bang — Diamonds — 55 Diamonds (RU)"
+     },
+     "d165_ru": {
+      "variant": "5244e7c2-aae1-44a3-84e0-27885605eaff",
+      "name": "Mobile Legends: Bang Bang — Diamonds — 165 Diamonds (RU)"
+     },
+     "d275_ru": {
+      "variant": "ec570565-2889-4d3c-8983-13c5823379c4",
+      "name": "Mobile Legends: Bang Bang — Diamonds — 275 Diamonds (RU)"
+     },
+     "d565_ru": {
+      "variant": "7dba4ab8-4dba-4e3b-a929-f2f5f60cae14",
+      "name": "Mobile Legends: Bang Bang — Diamonds — 565 Diamonds (RU)"
+     },
+     "d1155_ru": {
+      "variant": "7574a818-9372-4d66-9e69-b1bc0412df0f",
+      "name": "Mobile Legends: Bang Bang — Diamonds — 1,155 Diamonds (RU)"
+     },
+     "d1765_ru": {
+      "variant": "01f15310-0b4e-4970-ad82-15d1f412f0c0",
+      "name": "Mobile Legends: Bang Bang — Diamonds — 1,765 Diamonds (RU)"
+     },
+     "d2975_ru": {
+      "variant": "59980ef0-6859-49c2-a02c-ef03fac02bb1",
+      "name": "Mobile Legends: Bang Bang — Diamonds — 2,975 Diamonds (RU)"
+     },
+     "d6000_ru": {
+      "variant": "33607df4-76b8-44ef-9b56-78c893b28d7b",
+      "name": "Mobile Legends: Bang Bang — Diamonds — 6,000 Diamonds (RU)"
+     }
+    }
+   },
+   "free-fire": {
+    "recipient": {
+     "account_number": "account"
+    },
+    "packages": {
+     "d110_cis": {
+      "variant": "063e6014-dd4f-4edb-93c5-d9e3b7c0eab6",
+      "name": "Garena Free Fire — Diamonds — 100 + 10 Diamonds (CIS)"
+     },
+     "week_cis": {
+      "variant": "504046f8-d795-4aaa-99f4-f00a1062a341",
+      "name": "Garena Free Fire — Diamonds — Weekly Membership (CIS)"
+     },
+     "d341_cis": {
+      "variant": "697fb3e3-586f-421a-b8f2-37e3ec2ea3b9",
+      "name": "Garena Free Fire — Diamonds — 310 + 31 Diamonds (CIS)"
+     },
+     "d572_cis": {
+      "variant": "d3dd1375-57bb-4ce7-9cde-4e7d71f07e02",
+      "name": "Garena Free Fire — Diamonds — 520 + 52 Diamonds (CIS)"
+     },
+     "month_cis": {
+      "variant": "ca04802e-48c0-4051-827d-91135b7c1258",
+      "name": "Garena Free Fire — Diamonds — Monthly Membership (CIS)"
+     },
+     "d1166_cis": {
+      "variant": "8c945e74-1b77-487d-b37a-4be6e0b61312",
+      "name": "Garena Free Fire — Diamonds — 1060 + 106 Diamonds (CIS)"
+     },
+     "d2398_cis": {
+      "variant": "0b4aa0d5-5fa7-4cdb-a529-469ac0aead8f",
+      "name": "Garena Free Fire — Diamonds — 2180 + 218 Diamonds (CIS)"
+     },
+     "d6160_cis": {
+      "variant": "8d3e3e9e-6ba5-4af9-b7ea-ec1409f4021a",
+      "name": "Garena Free Fire — Diamonds — 5600 + 560 Diamonds (CIS)"
+     }
+    }
+   },
+   "valorant": {
+    "code": true,
+    "packages": {
+     "vp240_ru": {
+      "variant": "2e41a221-2244-4aa4-b253-76522fc1d06b",
+      "name": "Valorant Points — 240 VP (RU)"
+     },
+     "vp475_ru": {
+      "variant": "1b099bab-39c0-4814-b0ab-85ad407f05fc",
+      "name": "Valorant Points — 475 VP (RU)"
+     },
+     "vp1000_ru": {
+      "variant": "1b438f52-6f64-42e1-918c-4a9282b46b3f",
+      "name": "Valorant Points — 1000 VP (RU)"
+     },
+     "vp2050_ru": {
+      "variant": "aae06e1c-5e80-4cea-a38e-fedb14eb49de",
+      "name": "Valorant Points — 2050 VP (RU)"
+     },
+     "vp3650_ru": {
+      "variant": "590b34c6-8516-47d1-bc02-bee82d9694cb",
+      "name": "Valorant Points — 3650 VP (RU)"
+     },
+     "vp5350_ru": {
+      "variant": "229f9915-d15a-4513-ae3d-a577ca23158c",
+      "name": "Valorant Points — 5350 VP (RU)"
+     },
+     "vp11000_ru": {
+      "variant": "334a9c6b-f9d0-47a6-9687-c4716b33e2ca",
+      "name": "Valorant Points — 11000 VP (RU)"
+     },
+     "vp1000_eu": {
+      "variant": "e7ffce32-f2f7-4820-afe9-9af0ef861502",
+      "name": "Valorant Points — 1000 VP (EU)"
+     },
+     "vp500_tr": {
+      "variant": "7a5915d2-b50c-4717-b182-442434215ebb",
+      "name": "Riot Cash Gift Card — 500 TRY (TR)"
+     },
+     "vp10_us": {
+      "variant": "d5f45fcd-6384-4883-9c5c-4c4b5761d8a0",
+      "name": "Riot Cash Gift Card — $10 USD (US)"
+     }
+    }
+   },
+   "minecraft": {
+    "code": true,
+    "packages": {
+     "java_pc": {
+      "variant": "e42c5746-34ab-4a3b-97f1-bab436b8a608",
+      "name": "Minecraft — Java & Bedrock Edition (GLOBAL)"
+     },
+     "m1720": {
+      "variant": "179b3dba-7048-46be-9bde-6df2fd9862a7",
+      "name": "Minecraft Minecoins — 1720 Minecoins (GLOBAL)"
+     },
+     "m3500": {
+      "variant": "57099a6a-dd60-4513-8960-addb05e633be",
+      "name": "Minecraft Minecoins — 3500 Minecoins (GLOBAL)"
+     },
+     "m8800": {
+      "variant": "a55505ab-e870-4ecb-aec9-7f9589bfb43c",
+      "name": "Minecraft Minecoins — 8800 Minecoins (GLOBAL)"
+     }
+    }
+   },
+   "telegram-stars": {
+    "recipient": {
+     "account_reference": "account"
+    },
+    "tg": true,
+    "packages": {
+     "st50": {
+      "variant": "1025222d-e175-4f34-b6a3-027cc70550d8",
+      "name": "Telegram Stars — 50 Stars (GLOBAL)"
+     },
+     "st100": {
+      "variant": "e730a56e-f148-483e-b001-1eb442d48d83",
+      "name": "Telegram Stars — 100 Stars (GLOBAL)"
+     },
+     "st250": {
+      "variant": "f94ebd68-9da7-4611-9b9c-dd8c81b3bc17",
+      "name": "Telegram Stars — 250 Stars (GLOBAL)"
+     },
+     "st500": {
+      "variant": "d9a429ae-44fe-4473-a6a6-e69d7f3ca6fd",
+      "name": "Telegram Stars — 500 Stars (GLOBAL)"
+     },
+     "st1000": {
+      "variant": "fb472a04-b85b-4f3f-b530-6926b5beb128",
+      "name": "Telegram Stars — 1,000 Stars (GLOBAL)"
+     }
+    }
+   },
+   "telegram-premium": {
+    "recipient": {
+     "account_reference": "account"
+    },
+    "tg": true,
+    "packages": {
+     "m3": {
+      "variant": "bdb9ce57-554f-4f7a-b67f-60bc265ce30e",
+      "name": "Telegram Premium — 3 Months (GLOBAL)"
+     },
+     "m6": {
+      "variant": "b8028c4d-410e-4b97-ab91-cc4dc40ccece",
+      "name": "Telegram Premium — 6 Months (GLOBAL)"
+     },
+     "m12": {
+      "variant": "ac7812e9-5f49-416e-b744-568cee85adb3",
+      "name": "Telegram Premium — 12 Months (GLOBAL)"
+     }
+    }
+   },
+   "delta-force": {
+    "recipient": {
+     "account_number": "account"
+    },
+    "packages": {
+     "c60": {
+      "variant": "f60dc170-6498-4a78-9fd8-5bdad1902b6e",
+      "name": "Delta Force Mobile — Top Up — 60 Delta Coins (GLOBAL)"
+     },
+     "c460": {
+      "variant": "abce60c8-0ee2-4c04-a7ef-90649c2a6317",
+      "name": "Delta Force Mobile — Top Up — 420+40 Delta Coins (GLOBAL)"
+     },
+     "c750": {
+      "variant": "ceb65737-6d44-4dfe-8e26-3d4bb3ed4e7e",
+      "name": "Delta Force Mobile — Top Up — 680+70 Delta Coins (GLOBAL)"
+     },
+     "c1480": {
+      "variant": "d0352ed6-dc19-40da-a0e6-fac325363e8a",
+      "name": "Delta Force Mobile — Top Up — 1280+200 Delta Coins (GLOBAL)"
+     },
+     "c1980": {
+      "variant": "67695d4a-b0d8-47cc-970b-f092e8c32bf0",
+      "name": "Delta Force Mobile — Top Up — 1680+300 Delta Coins (GLOBAL)"
+     },
+     "c3950": {
+      "variant": "21ac0414-3a7a-4205-b938-40635449511e",
+      "name": "Delta Force Mobile — Top Up — 3280+670 Delta Coins (GLOBAL)"
+     },
+     "c8100": {
+      "variant": "7b622546-29a8-4d6c-9c09-fa047b0df012",
+      "name": "Delta Force Mobile — Top Up — 6480+1620 Delta Coins (GLOBAL)"
+     }
+    }
+   },
+   "zzz": {
+    "recipient": {
+     "account_number": "account"
+    },
+    "packages": {
+     "interknot": {
+      "variant": "6e3a6c0e-4ffa-4c49-94b6-70f86f9b725b",
+      "name": "Zenless Zone Zero — Top Up — Inter-Knot Membership (GLOBAL)"
+     },
+     "m60": {
+      "variant": "e7df46ef-1439-415a-bcb2-1597217f80c4",
+      "name": "Zenless Zone Zero — Top Up — 60 Monochromes (GLOBAL)"
+     },
+     "m330": {
+      "variant": "c60c3fa5-a9c8-4e82-88fd-7f931be63a7c",
+      "name": "Zenless Zone Zero — Top Up — 300 + 30 Monochromes (GLOBAL)"
+     },
+     "m1090": {
+      "variant": "0808fd1f-09f7-4915-9332-2e93bc92bdfd",
+      "name": "Zenless Zone Zero — Top Up — 980 + 110 Monochromes (GLOBAL)"
+     },
+     "m2240": {
+      "variant": "78b8cc37-5350-43e0-b93c-adec28eaef18",
+      "name": "Zenless Zone Zero — Top Up — 1980 + 260 Monochromes (GLOBAL)"
+     },
+     "m3880": {
+      "variant": "b9e2dbf9-6bd3-4f86-ad75-d6a532b20b0a",
+      "name": "Zenless Zone Zero — Top Up — 3280 + 600 Monochromes (GLOBAL)"
+     }
+    }
+   },
+   "wuthering-waves": {
+    "recipient": {
+     "account_number": "account",
+     "server_id": "server"
+    },
+    "values": {
+     "server_id": {
+      "os_euro": "europe",
+      "os_usa": "america",
+      "os_asia": "asia",
+      "os_sea": "sea",
+      "os_cht": "cht"
+     }
+    },
+    "packages": {
+     "sub": {
+      "variant": "a2f4bf4d-8c9c-4aca-8157-e0a74c2e3966",
+      "name": "Wuthering Waves — Top Up — Lunite Subscription — 300 Lunite + 2700 Astrite (GLOBAL)"
+     },
+     "l60": {
+      "variant": "2f5690c8-cc60-47d1-8bb8-702898744d35",
+      "name": "Wuthering Waves — Top Up — 60 Lunites (GLOBAL)"
+     },
+     "l330": {
+      "variant": "7e3d0fad-3dea-42b8-8138-e3ea11f2238b",
+      "name": "Wuthering Waves — Top Up — 300 + 30 Lunites (GLOBAL)"
+     },
+     "l1090": {
+      "variant": "dfd79223-a90e-45e6-b93d-8d2b2a8be86d",
+      "name": "Wuthering Waves — Top Up — 980 + 110 Lunites (GLOBAL)"
+     },
+     "l2240": {
+      "variant": "18482fdb-e586-4c6a-a0df-b030fa1db9b4",
+      "name": "Wuthering Waves — Top Up — 1980 + 260 Lunites (GLOBAL)"
+     },
+     "l3880": {
+      "variant": "b94768b0-b1bc-4456-909f-4cb5be711569",
+      "name": "Wuthering Waves — Top Up — 3280 + 600 Lunites (GLOBAL)"
+     },
+     "l8080": {
+      "variant": "6efc2d8c-746d-4c66-b88f-1145a6026ca7",
+      "name": "Wuthering Waves — Top Up — 6480 + 1600 Lunites (GLOBAL)"
+     }
+    }
+   },
+   "where-winds-meet": {
+    "recipient": {
+     "account_number": "account"
+    },
+    "packages": {
+     "n60": {
+      "variant": "fcb6ca40-9a11-41c4-956f-05bae2bc4b79",
+      "name": "Where Winds Meet — Top Up — 60 Echo Beads (GLOBAL)"
+     },
+     "n180": {
+      "variant": "56665789-ec01-478b-a40a-f4abf64d4c1f",
+      "name": "Where Winds Meet — Top Up — 180 Echo Beads (GLOBAL)"
+     },
+     "n300": {
+      "variant": "b0954a95-5419-4eef-90dc-e7f8a5ef2aba",
+      "name": "Where Winds Meet — Top Up — 300 Echo Beads (GLOBAL)"
+     },
+     "mpass": {
+      "variant": "aeeee804-593b-4f14-b0a9-a80f4305fd5f",
+      "name": "Where Winds Meet — Top Up — Monthly Pass (GLOBAL)"
+     },
+     "n600": {
+      "variant": "981ae90b-fb47-4a15-8f0a-38d0d7cc9c14",
+      "name": "Where Winds Meet — Top Up — 600 Echo Beads (GLOBAL)"
+     },
+     "bp_elite": {
+      "variant": "c2c5cbac-8579-499c-bd53-9339582b0a66",
+      "name": "Where Winds Meet — Top Up — Elite Battle Pass (GLOBAL)"
+     },
+     "n900": {
+      "variant": "c6d8da99-8d7f-4d1e-900a-e0685e8f6921",
+      "name": "Where Winds Meet — Top Up — 900 Echo Beads (GLOBAL)"
+     },
+     "n1800": {
+      "variant": "3481548b-9124-47c9-8268-4b9c1c06fa87",
+      "name": "Where Winds Meet — Top Up — 1800 Echo Beads (GLOBAL)"
+     },
+     "n3000": {
+      "variant": "9756eed5-1b6a-4a52-b202-bd44b022a6cc",
+      "name": "Where Winds Meet — Top Up — 3000 Echo Beads (GLOBAL)"
+     }
+    }
+   },
+   "blood-strike": {
+    "recipient": {
+     "account_number": "account"
+    },
+    "packages": {
+     "g105": {
+      "variant": "ba237c93-a89e-4ebf-9866-7528eaa27e69",
+      "name": "Blood Strike — Top Up — 100 + 5 Gold (GLOBAL)"
+     },
+     "g320": {
+      "variant": "7c545dbf-50c1-4c3a-ab3c-3ae4fb0d75bb",
+      "name": "Blood Strike — Top Up — 300 + 20 Gold (GLOBAL)"
+     },
+     "g540": {
+      "variant": "be766a40-0405-49cd-9e07-efdd040e1324",
+      "name": "Blood Strike — Top Up — 500 + 40 Gold (GLOBAL)"
+     },
+     "g1100": {
+      "variant": "e6d2b48a-aa8f-4822-acb2-c806b814baf5",
+      "name": "Blood Strike — Top Up — 1000 + 100 Gold (GLOBAL)"
+     },
+     "g2260": {
+      "variant": "3e5d6ae9-8d19-4448-835b-af0d86a8eaa0",
+      "name": "Blood Strike — Top Up — 2000 + 260 Gold (GLOBAL)"
+     },
+     "g5800": {
+      "variant": "a4f28643-f91d-4d2b-aa1d-492f16902e98",
+      "name": "Blood Strike — Top Up — 5000 + 800 Gold (GLOBAL)"
+     }
+    }
+   },
+   "honor-of-kings": {
+    "recipient": {
+     "account_number": "account"
+    },
+    "packages": {
+     "t80": {
+      "variant": "eb202216-01d3-4f20-b239-3e822e503b4b",
+      "name": "Honor of Kings — Top Up — 80 Tokens (GLOBAL)"
+     },
+     "t240": {
+      "variant": "75bf4601-8729-498d-8e66-df7cd1fbbe9b",
+      "name": "Honor of Kings — Top Up — 240 Tokens (GLOBAL)"
+     },
+     "t400": {
+      "variant": "91546e40-e625-445c-af2d-07be553468f3",
+      "name": "Honor of Kings — Top Up — 400 Tokens (GLOBAL)"
+     },
+     "t560": {
+      "variant": "f20723b3-a71c-490a-90ab-6092f19e0245",
+      "name": "Honor of Kings — Top Up — 560 Tokens (GLOBAL)"
+     },
+     "t830": {
+      "variant": "e2d86d80-d4cb-4d62-8856-548a0b246aa7",
+      "name": "Honor of Kings — Top Up — 800 + 30 Tokens (GLOBAL)"
+     },
+     "t1245": {
+      "variant": "7f58a461-5232-4a33-942b-ec772c606a6b",
+      "name": "Honor of Kings — Top Up — 1200 + 45 Tokens (GLOBAL)"
+     },
+     "t2508": {
+      "variant": "cddc4059-c3bf-49d3-8653-070d6e9af63e",
+      "name": "Honor of Kings — Top Up — 2400 + 108 Tokens (GLOBAL)"
+     },
+     "t4180": {
+      "variant": "d275ab6b-2f9d-4739-9885-d3b13d4ea46e",
+      "name": "Honor of Kings — Top Up — 4000 + 180 Tokens (GLOBAL)"
+     },
+     "t8360": {
+      "variant": "0086af54-e93d-409c-b305-b38bb792545b",
+      "name": "Honor of Kings — Top Up — 8360 Tokens (GLOBAL)"
+     }
+    }
+   },
+   "arena-breakout": {
+    "recipient": {
+     "account_number": "account"
+    },
+    "packages": {
+     "b66": {
+      "variant": "0958d379-397d-4537-8135-f911a53e237d",
+      "name": "Arena Breakout Bonds — 60+6 Bonds (GLOBAL)"
+     },
+     "b335": {
+      "variant": "ad9eef71-24c2-4708-a970-3e222d0b130a",
+      "name": "Arena Breakout Bonds — 310+25 Bonds (GLOBAL)"
+     },
+     "b675": {
+      "variant": "cfc70723-9f30-48ea-a252-961d937ed06a",
+      "name": "Arena Breakout Bonds — 630+45 Bonds (GLOBAL)"
+     },
+     "b1690": {
+      "variant": "7a72425c-e234-4ac1-8e05-3371d86fff09",
+      "name": "Arena Breakout Bonds — 1580+110 Bonds (GLOBAL)"
+     },
+     "b3400": {
+      "variant": "8e5bbd69-7607-4511-a9cc-2868378a855b",
+      "name": "Arena Breakout Bonds — 3200+200 Bonds (GLOBAL)"
+     },
+     "b6820": {
+      "variant": "f1e5eca7-5fc3-4651-9619-2266ec9251bb",
+      "name": "Arena Breakout Bonds — 6500+320 Bonds (GLOBAL)"
+     }
+    }
+   },
+   "playstation": {
+    "code": true,
+    "packages": {
+     "tr250": {
+      "variant": "5bbd2cda-16d0-4d18-929f-84a625772dfb",
+      "name": "PlayStation Store Gift Card — TRY 250 (TR)"
+     },
+     "tr500": {
+      "variant": "238a6d2a-f5da-4efb-91db-d23b01e52c30",
+      "name": "PlayStation Store Gift Card — TRY 500 (TR)"
+     },
+     "tr750": {
+      "variant": "80de769b-0945-46eb-aa27-b8040972180f",
+      "name": "PlayStation Store Gift Card — TRY 750 (TR)"
+     },
+     "tr1000": {
+      "variant": "eb1d3156-c639-44d9-acdd-daa9d73d9944",
+      "name": "PlayStation Store Gift Card — TRY 1000 (TR)"
+     },
+     "tr1500": {
+      "variant": "50a80dbb-b9ba-4ce1-9cf6-2ef475c7ad24",
+      "name": "PlayStation Store Gift Card — TRY 1500 (TR)"
+     },
+     "tr2000": {
+      "variant": "b3c2ade7-ea1c-4835-8afd-c12c325a62e1",
+      "name": "PlayStation Store Gift Card — TRY 2000 (TR)"
+     },
+     "tr3000": {
+      "variant": "bde5554a-439a-443e-88a5-f4883baf8358",
+      "name": "PlayStation Store Gift Card — TRY 3000 (TR)"
+     },
+     "us5": {
+      "variant": "3915fd3c-0897-491a-b5c8-d3c7fee0ecbd",
+      "name": "PlayStation Store Gift Card — $5 USD (US)"
+     },
+     "us10": {
+      "variant": "6156ffb1-bd97-48d3-bf9e-c06311daa213",
+      "name": "PlayStation Store Gift Card — $10 USD (US)"
+     },
+     "us25": {
+      "variant": "6801e0d5-f1e3-4736-92e2-060245abb031",
+      "name": "PlayStation Store Gift Card — $25 USD (US)"
+     },
+     "us50": {
+      "variant": "24feca2b-9b83-4d24-a0b0-563a17dded3a",
+      "name": "PlayStation Store Gift Card — $50 USD (US)"
+     },
+     "us75": {
+      "variant": "e413c548-8f36-477c-9623-ec4679f1ec18",
+      "name": "PlayStation Store Gift Card — $75 USD (US)"
+     },
+     "us100": {
+      "variant": "7d788ace-8d0d-4ccf-aa95-50807d259cab",
+      "name": "PlayStation Store Gift Card — $100 USD (US)"
+     }
+    }
+   },
+   "xbox-game-pass": {
+    "code": true,
+    "packages": {
+     "ess1": {
+      "variant": "3153117e-b249-460e-828b-f12bd21f5bde",
+      "name": "Xbox Game Pass Essential — 1 Month (US)"
+     },
+     "prem1": {
+      "variant": "9644402a-d9cb-4d1d-9cf7-19e4dc1b064a",
+      "name": "Xbox Game Pass Premium — 1 Month (US)"
+     },
+     "ess3": {
+      "variant": "3d61b41b-b0c5-48ea-a179-5c5f0363ed4b",
+      "name": "Xbox Game Pass Essential — 3 Months (US)"
+     },
+     "ess6": {
+      "variant": "d17ef503-8c5a-4e67-ae4a-2e80feed73ea",
+      "name": "Xbox Game Pass Essential — 6 Months (US)"
+     },
+     "prem3": {
+      "variant": "3cea4576-5188-4557-a399-3e0ffaa34143",
+      "name": "Xbox Game Pass Premium — 3 Months (US)"
+     },
+     "ult3": {
+      "variant": "acf6ac37-fbde-4160-879c-67e0c85f5c81",
+      "name": "Xbox Game Pass Ultimate — 3 Months (US)"
+     },
+     "ess12": {
+      "variant": "556c09e4-3a42-4e79-be1a-365cd2e43bea",
+      "name": "Xbox Game Pass Essential — 12 Months (US)"
+     }
+    }
+   },
+   "app-store": {
+    "code": true,
+    "packages": {
+     "tr50": {
+      "variant": "1cd7b118-2705-4f3c-aa85-dc7ae827ae4b",
+      "name": "Apple Gift Card — ₺50 TRY (TR)"
+     },
+     "tr100": {
+      "variant": "f2962c66-9aa3-433a-9aeb-d64e04ca3e07",
+      "name": "Apple Gift Card — ₺100 TRY (TR)"
+     },
+     "tr200": {
+      "variant": "fae578b4-78ef-4ec3-910b-5eec497bf167",
+      "name": "Apple Gift Card — ₺200 TRY (TR)"
+     },
+     "tr250": {
+      "variant": "6ee0f148-7de1-49cb-92b7-5845978a6a2e",
+      "name": "Apple Gift Card — ₺250 TRY (TR)"
+     },
+     "tr400": {
+      "variant": "c0fbc875-a8a6-4ce8-9b6c-048061950a91",
+      "name": "Apple Gift Card — ₺400 TRY (TR)"
+     },
+     "tr500": {
+      "variant": "973ed3c6-27dc-402c-a369-eaf870855802",
+      "name": "Apple Gift Card — ₺500 TRY (TR)"
+     },
+     "tr750": {
+      "variant": "f3eaa075-5dc5-44f0-852a-461cbd2f313e",
+      "name": "Apple Gift Card — ₺750 TRY (TR)"
+     },
+     "tr1000": {
+      "variant": "53bb43c3-d89b-449e-aa4c-f8154e904710",
+      "name": "Apple Gift Card — ₺1000 TRY (TR)"
+     },
+     "tr1500": {
+      "variant": "8ad8c431-17a4-4391-94e7-d37bcb03907d",
+      "name": "Apple Gift Card — ₺1500 TRY (TR)"
+     }
+    }
+   },
+   "google-play": {
+    "code": true,
+    "packages": {
+     "us5": {
+      "variant": "c3436006-6688-4439-92aa-eb78ec9662c7",
+      "name": "Google Play Gift Card — $5 USD (US)"
+     },
+     "us10": {
+      "variant": "83112d32-1268-4e75-8ed4-6877e9c8ae02",
+      "name": "Google Play Gift Card — $10 USD (US)"
+     },
+     "us15": {
+      "variant": "eb6dadef-eefb-4ef1-9404-29d55a463639",
+      "name": "Google Play Gift Card — 15 USD (US)"
+     },
+     "us25": {
+      "variant": "8d73f1bd-c9e5-4e3d-8ee0-3087eab44184",
+      "name": "Google Play Gift Card — $25 USD (US)"
+     },
+     "us50": {
+      "variant": "ba00eebf-a6aa-441f-b718-43611368bdbd",
+      "name": "Google Play Gift Card — $50 USD (US)"
+     },
+     "us100": {
+      "variant": "3e82980c-beb9-49dc-923f-1cbe60b2e446",
+      "name": "Google Play Gift Card — $100 USD (US)"
+     },
+     "tr100": {
+      "variant": "92f3b39e-f9e0-4921-90d8-a32a26be430b",
+      "name": "Google Play Gift Card — 100 TRY (TR)"
+     },
+     "tr250": {
+      "variant": "bbca80bb-71b0-4312-9925-a2ce26cb2ab1",
+      "name": "Google Play Gift Card — 250 TRY (TR)"
+     },
+     "tr500": {
+      "variant": "47211ef2-4fa5-482f-9916-1ff65186d641",
+      "name": "Google Play Gift Card — 500 TRY (TR)"
+     },
+     "tr1000": {
+      "variant": "f07cb502-1e79-47b5-b18c-0a13e3cfcdaa",
+      "name": "Google Play Gift Card — 1000 TRY (TR)"
+     }
+    }
+   },
+   "discord-nitro": {
+    "code": true,
+    "packages": {
+     "basic1": {
+      "variant": "aca12d4f-0583-4f4f-a0c1-b80c01a670fa",
+      "name": "Discord Nitro Basic — 1 Month (GLOBAL)"
+     }
+    }
+   },
+   "fortnite": {
+    "code": true,
+    "packages": {
+     "eu10": {
+      "variant": "a714016c-3e8c-4dd0-a8f9-8cd93ba9d870",
+      "name": "Fortnite Gift Card — EUR 10 (EU)"
+     },
+     "eu25": {
+      "variant": "8add4652-50e1-468a-bab1-9ab112575d0d",
+      "name": "Fortnite Gift Card — EUR 25 (EU)"
+     },
+     "eu50": {
+      "variant": "b3a670f0-6d21-41b1-a8ed-2faba8905cfc",
+      "name": "Fortnite Gift Card — EUR 50 (EU)"
+     }
+    }
+   },
+   "pubg-battlegrounds": {
+    "code": true,
+    "packages": {
+     "gc100": {
+      "variant": "0d1d4890-a65f-44ca-908b-5fd397ec7bf9",
+      "name": "PUBG: BATTLEGROUNDS G-Coin — 100 G-Coin (GLOBAL)"
+     },
+     "gc510": {
+      "variant": "8d9e70a9-fdf5-44f6-a5ef-8b294a418a62",
+      "name": "PUBG: BATTLEGROUNDS G-Coin — 500+10 G-Coin (GLOBAL)"
+     },
+     "gc1050": {
+      "variant": "bf3e425a-b099-4930-8b96-88d9f4930b08",
+      "name": "PUBG: BATTLEGROUNDS G-Coin — 1000+50 G-Coin (GLOBAL)"
+     },
+     "gc2700": {
+      "variant": "9d86a855-8b01-4f8c-9c20-24349d027e8c",
+      "name": "PUBG: BATTLEGROUNDS G-Coin — 2500+200 G-Coin (GLOBAL)"
+     },
+     "gc5500": {
+      "variant": "ceee3c0e-75d6-4627-9fc9-e6916c94b225",
+      "name": "PUBG: BATTLEGROUNDS G-Coin — 5000+500 G-Coin (GLOBAL)"
+     },
+     "gc11200": {
+      "variant": "f464afd8-b865-4075-b957-9a0978f70a6d",
+      "name": "PUBG: BATTLEGROUNDS G-Coin — 10000+1200 G-Coin (GLOBAL)"
+     }
+    }
+   },
+   "ea-fc": {
+    "code": true,
+    "packages": {
+     "p2800": {
+      "variant": "01970ed6-30a4-44eb-a17b-24cc6b9b8d1e",
+      "name": "EA Sports FC 26 FC Points — 2800 FC Points (GLOBAL)"
+     },
+     "p5900": {
+      "variant": "1dd4b0e7-bd14-4cee-8f93-45dcd223ede2",
+      "name": "EA Sports FC 26 FC Points — 5900 FC Points (GLOBAL)"
+     },
+     "p12000": {
+      "variant": "16c181a2-cd75-44df-b5c2-c16f2719f505",
+      "name": "EA Sports FC 26 FC Points — 12000 FC Points (GLOBAL)"
+     }
+    }
+   },
+   "league-of-legends": {
+    "code": true,
+    "packages": {
+     "rp575": {
+      "variant": "1631e4ca-09af-4963-a6fd-ddf5ae9fae0c",
+      "name": "League of Legends — 575 RP (5 EUR) (EU)"
+     },
+     "rp1240": {
+      "variant": "c0a27cd6-cd7a-4bed-bfec-cee025b18871",
+      "name": "League of Legends — 1240 RP (10 EUR) (EU)"
+     },
+     "rp2540": {
+      "variant": "eecb035b-2d3f-479f-bf0c-22c988eae22e",
+      "name": "League of Legends — 2540 RP (20 EUR) (EU)"
+     },
+     "rp4500": {
+      "variant": "9df5717a-7c23-4363-97e4-834e4f3d8491",
+      "name": "League of Legends — 4500 RP (35 EUR) (EU)"
+     },
+     "rp6500": {
+      "variant": "12a49087-ac70-4e68-b190-23db013a5022",
+      "name": "League of Legends — 6500 RP (50 EUR) (EU)"
+     }
+    }
+   },
+   "battle-net": {
+    "code": true,
+    "packages": {
+     "us5": {
+      "variant": "a8f451f9-f196-45f5-b7d3-a5712ae648e6",
+      "name": "Battle.net Gift Card — $5 USD (US)"
+     },
+     "us10": {
+      "variant": "4ba16b33-c4b3-4177-bdd2-4494555fee4c",
+      "name": "Battle.net Gift Card — $10 USD (US)"
+     },
+     "us20": {
+      "variant": "5ff9f7b1-a9a2-4fe5-b782-70f586e40599",
+      "name": "Battle.net Gift Card — $20 USD (US)"
+     },
+     "us50": {
+      "variant": "4cd550bf-68b3-49b7-9125-22ac4ef29c83",
+      "name": "Battle.net Gift Card — $50 USD (US)"
+     },
+     "eu20": {
+      "variant": "9c2fee43-39f3-46ac-bac8-7b0fa8eb1e11",
+      "name": "Battle.net Gift Card — €20 EUR (EU)"
+     },
+     "eu50": {
+      "variant": "34666a72-7c44-4a04-a7eb-d7da1609e11c",
+      "name": "Battle.net Gift Card — €50 EUR (EU)"
+     },
+     "eu100": {
+      "variant": "8db0b5ef-6ecc-440f-9537-9f9c9711caa4",
+      "name": "Battle.net Gift Card — €100 EUR (EU)"
+     },
+     "wow60_eu": {
+      "variant": "f5782107-60b2-4154-8a7e-445ab200be2e",
+      "name": "World of Warcraft 60 Day Time Card — 60 Days (EU)"
+     }
+    }
+   },
+   "nintendo": {
+    "code": true,
+    "packages": {
+     "us5": {
+      "variant": "51552af4-9fbf-4e8b-9f04-3137e881a1e8",
+      "name": "Nintendo eShop Gift Card — $5 USD (US)"
+     },
+     "us10": {
+      "variant": "013f1286-4ab6-412e-a4ea-4fee72a07358",
+      "name": "Nintendo eShop Gift Card — $10 USD (US)"
+     },
+     "us20": {
+      "variant": "a3a202d1-6175-4e59-bccd-17b8862b42d8",
+      "name": "Nintendo eShop Gift Card — $20 USD (US)"
+     },
+     "us35": {
+      "variant": "eddfbf6f-af39-4ee5-a2d1-f055f6810911",
+      "name": "Nintendo eShop Gift Card — $35 USD (US)"
+     },
+     "us50": {
+      "variant": "6fd1c03b-ec6c-4973-8545-0bd9f8348252",
+      "name": "Nintendo eShop Gift Card — $50 USD (US)"
+     },
+     "eu15": {
+      "variant": "deba4f46-b9d9-4cea-b29a-8f52caa8e4ca",
+      "name": "Nintendo eShop Gift Card — €15 EUR (EU)"
+     },
+     "eu25": {
+      "variant": "3d571102-4368-493f-bc2a-5412fff2077a",
+      "name": "Nintendo eShop Gift Card — €25 EUR (EU)"
+     },
+     "eu50": {
+      "variant": "915d276e-5107-4abd-99a2-0517c69ef2a5",
+      "name": "Nintendo eShop Gift Card — €50 EUR (EU)"
+     }
+    }
+   },
+   "xbox": {
+    "code": true,
+    "packages": {
+     "us5": {
+      "variant": "4eac685f-86d5-4edc-8b12-535ac7c2f5e1",
+      "name": "Xbox Gift Card — $5 (US)"
+     },
+     "us10": {
+      "variant": "c744ac41-1562-43c2-841a-5205b121daf5",
+      "name": "Xbox Gift Card — $10 (US)"
+     },
+     "us15": {
+      "variant": "42943e21-0324-4b3c-b1c1-be5139eb5063",
+      "name": "Xbox Gift Card — $15 USD (US)"
+     },
+     "us20": {
+      "variant": "81f93361-4ca0-4d5b-bce0-6d8e94464351",
+      "name": "Xbox Gift Card — $20 USD (US)"
+     },
+     "us25": {
+      "variant": "7a109d9f-e6da-44f3-b3a7-7d4b8abba7be",
+      "name": "Xbox Gift Card — $25 (US)"
+     },
+     "us50": {
+      "variant": "0d0397a6-0ed2-4677-bf2d-c1e75acfd44d",
+      "name": "Xbox Gift Card — $50 (US)"
+     },
+     "eu10": {
+      "variant": "8c4bb766-b8cc-4fe7-a43c-91b0a9de338e",
+      "name": "Xbox Gift Card — EUR 10 (EU)"
+     },
+     "eu25": {
+      "variant": "4e0c60f7-2624-4e08-b3e8-371385b8fa89",
+      "name": "Xbox Gift Card — EUR 25 (EU)"
+     }
+    }
+   },
+   "exitlag": {
+    "code": true,
+    "packages": {
+     "m1": {
+      "variant": "979300d4-e92c-407a-bafd-7f2d810e3659",
+      "name": "ExitLag Gift Card — 1 Month (RU)"
+     }
+    }
+   },
+   "identity-v": {
+    "recipient": {
+     "account_number": "account",
+     "server_id": "server"
+    },
+    "values": {
+     "server_id": {
+      "NA and EU": "NA / EU",
+      "Asia": "Asia"
+     }
+    },
+    "packages": {
+     "e66": {
+      "variant": "92898b00-68f2-485a-a042-ece959373c43",
+      "name": "Identity V — Top Up — 60 + 6 Echoes (GLOBAL)"
+     },
+     "e203": {
+      "variant": "86c304ad-d3af-43df-9bdb-bf1acb8f6ed5",
+      "name": "Identity V — Top Up — 185 + 18 Echoes (GLOBAL)"
+     },
+     "e335": {
+      "variant": "efcd6d31-cd10-4c1e-9ced-bc62e529bf5b",
+      "name": "Identity V — Top Up — 305 + 30 Echoes (GLOBAL)"
+     },
+     "e759": {
+      "variant": "246137d1-8549-4e02-b891-1c49e0e3ab2b",
+      "name": "Identity V — Top Up — 690 + 69 Echoes (GLOBAL)"
+     },
+     "e2227": {
+      "variant": "594cbe61-7daa-4a8c-bceb-30b4b50b1129",
+      "name": "Identity V — Top Up — 2025 + 202 Echoes (GLOBAL)"
+     },
+     "e3663": {
+      "variant": "b4c33458-1585-4793-8095-252a4f278da5",
+      "name": "Identity V — Top Up — 3330 + 333 Echoes (GLOBAL)"
+     }
+    }
+   },
+   "afk-journey": {
+    "recipient": {
+     "account_number": "account"
+    },
+    "packages": {
+     "c21": {
+      "variant": "ee947e76-a075-428c-bec7-390b9fa2da2c",
+      "name": "AFK Journey — Dragon Crystals — 20+1 Dragon Crystals (GLOBAL)"
+     },
+     "gazette": {
+      "variant": "0c41550d-f2ff-4414-bec6-44f46f0747d9",
+      "name": "AFK Journey — Dragon Crystals — Esperia Monthly - Classic Gazette (GLOBAL)"
+     },
+     "c294": {
+      "variant": "057ca3cd-5959-4404-b7e1-bc5cf8634f2f",
+      "name": "AFK Journey — Dragon Crystals — 280+14 Dragon Crystals (GLOBAL)"
+     },
+     "gazette_p": {
+      "variant": "2a5d3e10-8a12-475d-8c47-c582703978f1",
+      "name": "AFK Journey — Dragon Crystals — Esperia Monthly - Premium Gazette (GLOBAL)"
+     },
+     "c588": {
+      "variant": "3c31e1b7-26ca-45e1-88b6-a6e483456b64",
+      "name": "AFK Journey — Dragon Crystals — 560+28 Dragon Crystals (GLOBAL)"
+     },
+     "c1554": {
+      "variant": "4287f90e-8de4-4c52-89ec-22834848c518",
+      "name": "AFK Journey — Dragon Crystals — 1480+74 Dragon Crystals (GLOBAL)"
+     }
+    }
+   },
+   "eggy-party": {
+    "recipient": {
+     "account_number": "account"
+    },
+    "fixed": {
+     "server_id": "Global"
+    },
+    "packages": {
+     "e63": {
+      "variant": "5cb89a26-ef9a-4c97-9586-659716e09851",
+      "name": "Eggy Party — Top Up — 63 Eggy Coins (GLOBAL)"
+     },
+     "e126": {
+      "variant": "371e73b4-e38f-41dc-a581-4090f3b53f14",
+      "name": "Eggy Party — Top Up — 126 Eggy Coins (GLOBAL)"
+     },
+     "e324": {
+      "variant": "711047ca-1d35-4770-a206-500d944eb5c2",
+      "name": "Eggy Party — Top Up — 324 Eggy Coins (GLOBAL)"
+     },
+     "e757": {
+      "variant": "e0ea4897-4af5-4557-9fd2-35769ef074a0",
+      "name": "Eggy Party — Top Up — 757 Eggy Coins (GLOBAL)"
+     },
+     "e3873": {
+      "variant": "ad3324cf-6501-44f8-89da-707618eab630",
+      "name": "Eggy Party — Top Up — 3873 Eggy Coins (GLOBAL)"
+     }
+    }
+   },
+   "pubg-new-state": {
+    "recipient": {
+     "account_number": "account"
+    },
+    "packages": {
+     "nc300": {
+      "variant": "18a2e5ba-9ad9-4dd2-a3a7-5e89dc65df50",
+      "name": "New State Mobile — Top Up — 300 NC (GLOBAL)"
+     },
+     "nc1580": {
+      "variant": "766e841a-5d47-4754-9e8b-70c26f8b9e57",
+      "name": "New State Mobile — Top Up — 1500 + 80 NC (GLOBAL)"
+     },
+     "nc3850": {
+      "variant": "c1767906-6b24-4efd-a860-332bbcc4e01f",
+      "name": "New State Mobile — Top Up — 3600 + 250 NC (GLOBAL)"
+     },
+     "nc10230": {
+      "variant": "b82bbfcf-87fa-4255-be4a-4b237bab212e",
+      "name": "New State Mobile — Top Up — 9300 + 930 NC (GLOBAL)"
+     },
+     "nc16800": {
+      "variant": "9f39a185-5040-4779-8c6c-954ceb580c74",
+      "name": "New State Mobile — Top Up — 15000 + 1800 NC (GLOBAL)"
+     }
+    }
+   },
+   "super-sus": {
+    "recipient": {
+     "account_number": "account"
+    },
+    "packages": {
+     "gs100": {
+      "variant": "47bebbd5-fde5-4037-99a7-3c479f317ff6",
+      "name": "Super Sus — Top Up — 100 Golden Star (GLOBAL)"
+     },
+     "gs310": {
+      "variant": "dac8f1ea-72ec-4bf2-8b30-c5447e2961ed",
+      "name": "Super Sus — Top Up — 300 + 10 Golden Star (GLOBAL)"
+     },
+     "gs520": {
+      "variant": "464242c6-dfe2-4d37-a107-1d19739c8eb3",
+      "name": "Super Sus — Top Up — 500 + 20 Golden Star (GLOBAL)"
+     },
+     "pass": {
+      "variant": "5bd2e129-6cde-5e8c-8bf3-b83b13d70f71",
+      "name": "Super Sus — Top Up — Super Pass (GLOBAL)"
+     },
+     "gs1060": {
+      "variant": "bbb81f8c-747d-4627-93f4-84adad52cec4",
+      "name": "Super Sus — Top Up — 1000 + 60 Golden Star (GLOBAL)"
+     },
+     "gs2180": {
+      "variant": "7c839414-4240-4500-9b46-753c148e1c73",
+      "name": "Super Sus — Top Up — 2000 + 180 Golden Star (GLOBAL)"
+     },
+     "gs5600": {
+      "variant": "1bc0e9bb-be0d-4765-b674-af0bd36b7925",
+      "name": "Super Sus — Top Up — 5000 + 600 Golden Star (GLOBAL)"
+     }
+    }
+   },
+   "magic-chess-go-go": {
+    "recipient": {
+     "account_reference": "account",
+     "zone_id": "zone"
+    },
+    "packages": {
+     "d55": {
+      "variant": "558c24b7-e4cb-445a-859d-5d95054a151e",
+      "name": "Magic Chess: Go Go — Top Up — 50 + 5 Diamonds (RU)"
+     },
+     "d165": {
+      "variant": "891036fc-2e20-4b8b-b8bc-e6ec506487fb",
+      "name": "Magic Chess: Go Go — Top Up — 150 + 15 Diamonds (RU)"
+     },
+     "d275": {
+      "variant": "77f9861d-4c66-428a-9c56-50207fd5e9ef",
+      "name": "Magic Chess: Go Go — Top Up — 250 + 25 Diamonds (RU)"
+     },
+     "d565": {
+      "variant": "4d09d5ce-d952-4255-957e-9717444b4808",
+      "name": "Magic Chess: Go Go — Top Up — 500 + 65 Diamonds (RU)"
+     },
+     "d1155": {
+      "variant": "7c11bad8-10f5-40f9-bee0-128f99a229fe",
+      "name": "Magic Chess: Go Go — Top Up — 1000 + 155 Diamonds (RU)"
+     },
+     "d1765": {
+      "variant": "20543486-a63f-42f0-9be4-054c3f64c337",
+      "name": "Magic Chess: Go Go — Top Up — 1500 + 265 Diamonds (RU)"
+     }
+    }
+   },
+   "r6-mobile": {
+    "recipient": {
+     "account_number": "account"
+    },
+    "packages": {
+     "p110": {
+      "variant": "1331debd-60fb-4698-81a0-a5b59168befe",
+      "name": "Rainbow Six Mobile — Top Up — 110 Platinum (GLOBAL)"
+     },
+     "p300": {
+      "variant": "68e19db0-830a-4449-aa25-266a5637cefd",
+      "name": "Rainbow Six Mobile — Top Up — 300 Platinum (GLOBAL)"
+     },
+     "p650": {
+      "variant": "69fe8ba2-d682-4712-b4ed-4838e5e6edf2",
+      "name": "Rainbow Six Mobile — Top Up — 650 Platinum (GLOBAL)"
+     },
+     "p1350": {
+      "variant": "0a6f9de1-b041-4a80-9aad-57d38bf6aa82",
+      "name": "Rainbow Six Mobile — Top Up — 1350 Platinum (GLOBAL)"
+     },
+     "p3500": {
+      "variant": "216d08c9-abd2-43ca-a9ea-96b8929c04a4",
+      "name": "Rainbow Six Mobile — Top Up — 3500 Platinum (GLOBAL)"
+     },
+     "p7250": {
+      "variant": "b70d4cc5-90de-47d2-8758-c63dce06f14c",
+      "name": "Rainbow Six Mobile — Top Up — 7250 Platinum (GLOBAL)"
+     }
+    }
+   }
+  }
  }
 }

@@ -485,18 +485,19 @@
     if (!s) return '<small>вручную</small>';
     const active = ['creating', 'pending', 'processing'].includes(s.status);
     const canBuy = s.mapped && s.ready && ['paid', 'processing'].includes(o.status) && !active && s.status !== 'completed';
+    const noCode = s.status === 'completed' && !o.code && isCodeGame(o.gameId) && ['paid', 'processing'].includes(o.status);
     return `<div class="sup-cell">
       <span class="adm-pill ${SUP_CLS[s.status] || (s.status ? 'adm-p' : '')}">${esc(s.supplierName)}${s.status ? ': ' + esc(SUP_ST[s.status] || s.status) : ''}</span>
       ${s.orderId ? `<button type="button" class="sup-id" data-copy-id="${esc(s.orderId)}" title="Скопировать номер у поставщика">№ <span class="mono">${esc(s.orderId)}</span></button>` : ''}
       ${s.costText ? `<small>закупка ${esc(s.costText)}</small>` : ''}
       ${s.error && s.status !== 'completed' ? `<small class="sup-err" title="${esc(s.error)}" data-sup-err>${esc(s.error).replace(/; (?=[A-Z][\w ]{1,20}: )/g, '<br>')}</small>` : ''}
-      ${s.status === 'completed' && !o.code && isCodeGame(o.gameId) && ['paid', 'processing'].includes(o.status) ? '<small class="sup-err">код не пришёл — возьмите его в кабинете поставщика и выдайте вручную</small>' : ''}
+      ${noCode ? '<small class="sup-err">код не пришёл — нажмите «Проверить» или возьмите его в кабинете поставщика и выдайте вручную</small>' : ''}
       ${s.mapped && !s.ready ? '<small>нет API-ключа</small>' : ''}
       ${canBuy && s.options.length > 1 ? `<select class="sup-pick" data-sup-pick="${esc(o.id)}" aria-label="У кого закупить">
         <option value="">${s.pick ? `${esc(supNameOf(s, s.pick))} (как у товара)` : 'у кого дешевле'}</option>
         ${s.options.map(x => `<option value="${esc(x.id)}">только ${esc(x.name)}</option>`).join('')}</select>` : ''}
       ${canBuy ? `<button type="button" class="adm-btn adm-btn-sm${s.status && s.orderId ? '' : ' adm-btn-accent'}" data-sup-buy="${esc(o.id)}">${s.status && s.orderId ? 'Повторить закупку' : 'Закупить'}</button>` : ''}
-      ${s.orderId && active ? `<button type="button" class="adm-btn adm-btn-sm" data-sup-refresh="${esc(o.id)}">Проверить</button>` : ''}
+      ${s.ready && (active || (noCode && s.orderId)) ? `<button type="button" class="adm-btn adm-btn-sm" data-sup-refresh="${esc(o.id)}">Проверить</button>` : ''}
     </div>`;
   }
 
@@ -559,7 +560,7 @@
         b.disabled = true;
         try {
           const r = await API.admin.orderSupplier(o.id, 'buy', only);
-          toast(r.retry ? `${o.id}: поставщик не ответил, повторим автоматически` : `${o.id}: заказ отправлен поставщику`);
+          toast(r.found ? `${o.id}: у поставщика нашёлся заказ прошлой попытки — второй не покупали` : r.retry ? `${o.id}: поставщик не ответил, повторим автоматически` : `${o.id}: заказ отправлен поставщику`);
           stats(); renderTab();
         } catch (e) { toast(e.message); b.disabled = false; }
       }));
