@@ -4343,6 +4343,9 @@ async function healthTick() {
 const YM_GOAL_PAY = 'vaigame_payment', YM_GOAL_FIRST = 'vaigame_first_purchase', YM_DAYS = 10;
 const YM_GOALS = [[YM_GOAL_PAY, 'Оплаченный заказ (с сервера)'], [YM_GOAL_FIRST, 'Первая оплаченная покупка (с сервера)']];
 let ymBusy = false, ymGoalsOk = false, ymLastError = null, ymLastOkAt = 0, ymPauseUntil = 0;
+// Игры без наценки (по умолчанию Steam) не считаются «первой покупкой»: за неё Директ берёт процент от заказа, а заработка с них нет.
+// Их заказы уходят только в цель «оплата»; первой покупкой станет первый оплаченный заказ другой игры.
+const ymFirstOff = () => { const v = parseJson(getSetting('ym_first_off'), null); return Array.isArray(v) ? v.map(String) : ['steam']; };
 function ymQueue(o) {
   if (!METRIKA_ID) return;
   const s = srcClean(o.src), clientId = /^\d{5,30}$/.test(o.ym_uid || '') ? o.ym_uid : null, yclid = s?.yclid || null;
@@ -4351,8 +4354,10 @@ function ymQueue(o) {
   const price = Math.max(0, (o.amount || 0) - (o.pay_fee || 0)), at = Math.floor(Date.now() / 1000);
   const add = db.prepare(`INSERT OR IGNORE INTO metrika_conv (key, order_id, user_id, goal, client_id, yclid, price, conv_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
   add.run('pay|' + o.id, o.id, o.user_id, YM_GOAL_PAY, clientId, yclid, price, at);
-  const before = db.prepare(`SELECT 1 FROM orders WHERE user_id = ? AND id != ? AND status IN ('paid', 'processing', 'done', 'refunded') LIMIT 1`).get(o.user_id, o.id);
-  if (!before) add.run('first|' + o.user_id, o.id, o.user_id, YM_GOAL_FIRST, clientId, yclid, price, at);
+  const off = ymFirstOff();
+  const first = !off.includes(o.game_id) && !db.prepare(`SELECT 1 FROM orders WHERE user_id = ? AND id != ? AND status IN ('paid', 'processing', 'done', 'refunded')
+    AND game_id NOT IN (SELECT value FROM json_each(?)) LIMIT 1`).get(o.user_id, o.id, JSON.stringify(off));
+  if (first) add.run('first|' + o.user_id, o.id, o.user_id, YM_GOAL_FIRST, clientId, yclid, price, at);
   if (METRIKA_TOKEN) setTimeout(() => ymUpload().catch(() => {}), 5e3).unref();
 }
 async function ymApi(method, p, body) {
@@ -4447,7 +4452,7 @@ function ymStats() {
       COUNT(DISTINCT CASE WHEN status IN ('error', 'unknown', 'expired') THEN order_id END) failed,
       COALESCE(SUM(status = 'sent' AND goal = :pay AND upload_status = 'LINKAGE_FAILURE'), 0) unlinked
     FROM metrika_conv WHERE created_at > datetime('now', '-30 days')`).get({ pay: YM_GOAL_PAY, first: YM_GOAL_FIRST });
-  return { id: METRIKA_ID, token: !!METRIKA_TOKEN, ...c, lastError: ymLastError, lastOkAt: isoMs(ymLastOkAt) };
+  return { id: METRIKA_ID, token: !!METRIKA_TOKEN, ...c, firstOff: ymFirstOff().map(id => getBaseGame(id)?.name || id), lastError: ymLastError, lastOkAt: isoMs(ymLastOkAt) };
 }
 // Одной фразой — для сводки в Telegram (в админке то же самое показывает admin.js).
 function ymHealthText(i) {

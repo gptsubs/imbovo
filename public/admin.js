@@ -454,6 +454,7 @@
       : `Яндекс Метрика: <a href="https://metrika.yandex.ru/dashboard?id=${esc(ym.id)}" target="_blank" rel="noopener">счётчик ${esc(ym.id)}</a> — посещения, Вебвизор, поисковые фразы. `
         + (!ym.token ? '<b class="neg">Оплаты в Директ не отправляются: не задан токен.</b>'
           : [`Оплат передано за 30 дней: ${num(ym.sent)}${ym.sent ? `, из них первых покупок ${num(ym.firstSent)}` : ''}.`,
+            ym.firstOff?.length ? `Заказы ${esc(ym.firstOff.join(', '))} не считаются первой покупкой для Директа — на них нет наценки.` : '',
             ym.unlinked ? `У ${num(ym.unlinked)} Метрика не нашла визит.` : '',
             ym.pending ? `Ждут отправки: ${num(ym.pending)}.` : '',
             ym.failed ? `<b class="neg">Не ушли: ${num(ym.failed)}</b> — подробности во «Внимании».` : '',
