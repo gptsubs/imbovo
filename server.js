@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -443,7 +444,9 @@ function getEffectiveCatalog({ includeHidden = false } = {}) {
       // Название и описание товара — свои из админки или из каталога ('' в админке — без описания).
       const desc = po.desc !== undefined ? po.desc : bp.desc || '';
       const texts = { title: po.title || bp.title, ...(desc ? { desc } : {}) };
-      pkgs.push(includeHidden ? { ...bp, ...texts, baseTitle: bp.title, basePrice: bp.price, price, hidden: pHidden, autoPrice: auto, pinned: manual != null } : { ...bp, ...texts, price });
+      // Нет ни у одного поставщика — на сайте «Нет в наличии» (см. «Требует внимания»).
+      const out = lotSoldOut(base.id, bp.id) ? { soldOut: true } : {};
+      pkgs.push(includeHidden ? { ...bp, ...texts, baseTitle: bp.title, basePrice: bp.price, price, hidden: pHidden, autoPrice: auto, pinned: manual != null, ...out } : { ...bp, ...texts, price, ...out });
     }
     for (const cp of extraPkgs.get(base.id) || []) {
       if (!includeHidden && cp.hidden) continue;
@@ -888,13 +891,13 @@ function refSweep() {
   db.prepare(`DELETE FROM user_seen WHERE at < datetime('now', '-365 days')`).run();
 }
 
-// Сообщение всем админам: лично тем, у кого привязан Telegram, и в чат поддержки.
-function tellAdmins(text) {
-  console.log('[REF]', text);
+// Сообщение всем админам: лично тем, у кого привязан Telegram, и в чат поддержки. tag — пометка в журнале сервера.
+function tellAdmins(text, tag = 'REF') {
+  console.log(`[${tag}]`, text);
   if (!TG_TOKEN) return;
   const chats = new Set(db.prepare(`SELECT i.subject FROM identities i JOIN users u ON u.id = i.user_id WHERE i.provider = 'telegram' AND u.is_admin = 1`).all().map(r => r.subject));
   if (TG_SUPPORT_CHAT) chats.add(TG_SUPPORT_CHAT);
-  for (const chat_id of chats) tgCall('sendMessage', { chat_id, text }).catch(e => console.error('tg ref notify:', e.message));
+  for (const chat_id of chats) tgCall('sendMessage', { chat_id, text }).catch(e => console.error(`tg ${tag.toLowerCase()} notify:`, e.message));
 }
 // Сообщение пользователю в Telegram, если он его привязал.
 function tellUser(userId, html) {
@@ -2054,7 +2057,7 @@ async function refreshSupplierRate() {
 }
 
 // Кэш цен и остатков Bulk Epin для таблицы в админке (поставщик ограничивает частоту запросов).
-const supCache = { at: 0, balance: null, error: null, offers: new Map(), starUsd: null, premium: new Map(), steamSample: 1000, steamUsd: null, steamRatio: null };
+const supCache = { at: 0, okAt: 0, balance: null, error: null, offers: new Map(), starUsd: null, premium: new Map(), steamSample: 1000, steamUsd: null, steamRatio: null };
 let supCacheBusy = null;
 function refreshSupplierCache(force = false) {
   if (!BULKEPIN_KEY) return Promise.resolve();
@@ -2096,6 +2099,7 @@ function refreshSupplierCache(force = false) {
         }));
       }
       saveSupplierCosts();
+      supCache.okAt = Date.now(); // последнее удачное обновление — по нему «Требует внимания» решает, свежие ли данные
     } catch (e) {
       supCache.error = e.message;
     } finally {
@@ -2131,7 +2135,7 @@ function supplierOfferInfo(spec, p) {
 
 // Кэш FoxReload для таблицы в админке: балансы, цены и остатки товаров из suppliers.json.
 // Обходим категории этих товаров (одна-две страницы на категорию), а пропавшие из них товары спрашиваем по одному.
-const foxCache = { at: 0, error: null, balances: null, prices: new Map(), usdRate: null }; // prices: id товара → { rub: {...}, usd: {...} } или { missing: true }
+const foxCache = { at: 0, okAt: 0, error: null, balances: null, prices: new Map(), usdRate: null }; // prices: id товара → { rub: {...}, usd: {...}, at } или { missing: true, at }
 let foxCacheBusy = null;
 function foxProductIds() {
   const s = new Set();
@@ -2162,6 +2166,7 @@ function refreshFoxCache(force = false) {
                 if (!want.has(p.id)) continue;
                 const e = prices.get(p.id) || {};
                 e[cur] = foxStockRow(p);
+                e.at = Date.now();
                 prices.set(p.id, e);
               }
               cursor = r?.nextCursor || null;
@@ -2174,8 +2179,9 @@ function refreshFoxCache(force = false) {
         try {
           const e = {};
           for (const cur of ['usd', 'rub']) e[cur] = foxStockRow(await foxreload('GET', `/api/products/${encodeURIComponent(id)}`, { currency: cur }));
+          e.at = Date.now();
           prices.set(id, e);
-        } catch (e) { if (e.status === 404) prices.set(id, { missing: true }); }
+        } catch (e) { if (e.status === 404) prices.set(id, { missing: true, at: Date.now() }); }
       }
       // Категория не ответила — держим её старые цены.
       for (const [id, v] of foxCache.prices) if (!prices.has(id)) prices.set(id, v);
@@ -2193,6 +2199,8 @@ function refreshFoxCache(force = false) {
       }
       if (ratios.length) foxCache.usdRate = Math.round(ratios[Math.floor(ratios.length / 2)] * 100) / 100;
       if (fails) foxCache.error = `не все цены обновились: ${lastErr.message}`;
+      const asked = 2 * (SUPPLIERS.foxreload.cats || []).length;
+      if (!asked || fails < asked) foxCache.okAt = Date.now(); // ответила хоть одна категория
     } catch (e) {
       foxCache.error = e.message;
     } finally {
@@ -2295,7 +2303,7 @@ function lcOfferInfo(spec) {
 
 // Кэш ByPrice для таблицы в админке и проверки при оформлении: баланс (с кредитом), цены товаров из suppliers.json
 // и сколько активаций их сайт примет сейчас. prices: товар → { usd, active } или { missing: true }; stock: товар → { available, at }.
-const bpCache = { at: 0, error: null, balance: null, prices: new Map(), stock: new Map(), stockAt: 0 };
+const bpCache = { at: 0, okAt: 0, error: null, balance: null, prices: new Map(), stock: new Map(), stockAt: 0 };
 let bpCacheBusy = null, bpStockBusy = null;
 const bpProducts = () => new Set(Object.values(SUPPLIERS.byprice?.games || {}).flatMap(g => Object.values(g.packages || {}).map(p => p.product)).filter(Boolean));
 // Наличие активаций — с их открытого сайта (без токена): раз в 5 минут, у тех товаров, что у нас продаются.
@@ -2330,6 +2338,7 @@ function refreshBpCache(force = false) {
       }
       for (const id of want) if (!prices.has(id)) prices.set(id, { missing: true });
       bpCache.prices = prices;
+      bpCache.okAt = Date.now();
     } catch (e) {
       bpCache.error = e.message;
     } finally {
@@ -3480,6 +3489,315 @@ function statsDetail(S, P) {
   };
 }
 
+// Строки таблицы «Поставщики»: каждый товар (у Steam — каждый регион) с позициями всех его поставщиков — цена в ₽,
+// остаток, хватает ли баланса — и тем, у кого купим. По ним же «Требует внимания» ищет проблемы с наличием и ценами.
+function supplierRows() {
+  const eff = getEffectiveCatalog({ includeHidden: true });
+  const rate = usdRate();
+  const pc = pricingCtx();
+  // Прибыль: покупатель платит цену + комиссию способа оплаты по умолчанию, cisPay удерживает свою долю, минус себестоимость.
+  const opt = payOptions()[0] || null;
+  const cust = opt ? opt.fee : 0, shop = shopFeeFor(opt?.method);
+  const net = price => (price + payFeeRub(price, cust)) * (1 - shop / 100);
+  const money = (row, costRub) => {
+    if (!(costRub > 0)) return;
+    row.costRub = Math.round(costRub);
+    row.profitRub = Math.round(net(row.price) - costRub);
+    row.marginPct = Math.round(row.profitRub / row.price * 1000) / 10;
+  };
+  // Позиция каждого поставщика по товару: цена в ₽ (доллары — по курсу), остаток, хватает ли баланса.
+  // steam — { cur, qty }: пополнение на пример суммы в валюте кошелька.
+  const offer = (spec, gId, p, steam) => {
+    let info;
+    if (spec.supplier === 'foxreload') info = foxOfferInfo(spec, steam || {});
+    else if (spec.supplier === 'lootcodes') info = lcOfferInfo(spec);
+    else if (spec.supplier === 'byprice') info = bpOfferInfo(spec);
+    else {
+      if (steam) {
+        const costUsd = supCache.steamRatio != null && supplierRates?.[steam.cur] ? steam.qty / supplierRates[steam.cur] * supCache.steamRatio : null;
+        info = { ref: `steam-topup, ${steam.cur}`, offerName: 'Пополнение по логину', costUsd, stock: null, available: costUsd != null };
+      } else {
+        info = supplierOfferInfo(spec, p);
+        if (info.costUsd == null && supCosts.get(`${gId}/${p.id}`) > 0) info.costUsd = supCosts.get(`${gId}/${p.id}`); // последняя известная
+      }
+      info.cmpUsd = info.costUsd ?? null;
+      info.payCur = 'usd';
+      info.costRub = info.costUsd != null ? info.costUsd * rate : null;
+      info.payable = info.costUsd == null || supCache.balance == null ? null : info.costUsd <= supCache.balance;
+    }
+    return { sid: spec.supplier, name: supplierName(spec.supplier), ready: supplierReady(spec.supplier), ...info };
+  };
+  // Как при закупке: выбранный для товара поставщик или самый дешёвый в $ из тех, у кого есть и хватает баланса.
+  const attach = (row, specs, offers, lot) => {
+    const cand = offers.filter(x => x.ready && (!lot.pick || x.sid === lot.pick));
+    const byCost = (a, b) => a.cmpUsd - b.cmpUsd;
+    const use = cand.filter(x => x.cmpUsd != null && x.available && x.payable !== false).sort(byCost)[0]
+      || cand.filter(x => x.cmpUsd != null).sort(byCost)[0] || cand[0] || offers.find(x => !lot.pick || x.sid === lot.pick) || offers[0];
+    use.use = true;
+    Object.assign(row, { supplier: use.sid, supplierName: use.name, offers, pick: lot.pick, auto: lot.auto,
+      noStock: cand.length > 0 && lotState(cand) === 'out' }); // как на сайте: нет ни у кого по свежим данным
+    money(row, use.costRub);
+  };
+  const rows = [];
+  for (const g of eff.games) {
+    if (g.partner) continue;
+    const gRow = { gameId: g.id, gameName: g.name, icon: g.icon, iconUrl: g.iconUrl || null, cat: g.cat, gameMarkup: pc.markups.get(g.id) ?? null };
+    if (g.custom) {
+      // Пополнение на любую сумму: строка на каждый регион с примером суммы.
+      const specs = supplierSpecs(g.id, '');
+      const lot = supplierLot(g.id, '');
+      const fee = Number(g.custom.fee) || 0;
+      for (const r of g.custom.regions || [{ cur: 'RUB', label: 'Россия', sign: '₽', rate: 1 }]) {
+        const sample = STEAM_SAMPLE[r.cur] || 1000;
+        const row = { ...gRow, packageId: '', region: r.cur, custom: true, serviceFee: fee, hidden: !!g.hidden,
+          title: `${r.label}: пополнение на ${sample.toLocaleString('ru-RU')} ${r.sign}`, price: customPrice(sample, r, fee) };
+        if (specs.length) attach(row, specs, specs.map(spec => offer(spec, g.id, null, { cur: r.cur, qty: sample })), lot);
+        rows.push(row);
+      }
+      continue;
+    }
+    for (const p of g.packages) {
+      const specs = supplierSpecs(g.id, p.id);
+      const row = { ...gRow, packageId: p.id, title: p.title, price: p.price, basePrice: p.basePrice, hidden: !!(g.hidden || p.hidden), pinned: !!p.pinned, autoPrice: p.autoPrice ?? null };
+      if (specs.length) {
+        attach(row, specs, specs.map(spec => offer(spec, g.id, p)), supplierLot(g.id, p.id));
+        // Цена по наценке считается от себестоимости Bulk Epin (как на сайте при включённых ценах по наценке).
+        const be = row.offers.find(x => x.sid === 'bulkepin');
+        row.markupPrice = markupPriceFor(pc, g.id, be?.costUsd ?? supCosts.get(`${g.id}/${p.id}`) ?? null);
+      }
+      rows.push(row);
+    }
+  }
+  return { eff, rate, pc, opt, cust, shop, rows };
+}
+
+// ───────── «Требует внимания»: наличие у поставщиков, цены, балансы, заказы ─────────
+// Раз в 5 минут (healthTick) обновляем цены и остатки поставщиков (сами кэши ходят к ним не чаще раза в 10 минут) и ищем
+// проблемы. Открытые лежат в health_issues с временем появления. Товар, которого нет ни у одного поставщика, на сайте
+// «Нет в наличии» и не продаётся, а появится у поставщика — вернётся сам. Данные поставщика устарели (не отвечает) —
+// по ним ничего не гасим и не снимаем: «не знаем» — это ни «есть», ни «нет».
+const HEALTH_FRESH_MS = (Number(process.env.HEALTH_FRESH_MIN) || 45) * 60e3; // в проверках можно уменьшить
+const HEALTH_MAX_AGE = { resellcodes: 150 * 60e3 }; // кто обновляется реже (ReSellCodes — раз в час из-за лимита)
+const HEALTH_TOP = 100; // «популярный товар» — из первой сотни по популярности, как на витрине
+const supCacheOf = sid => sid === 'foxreload' ? foxCache : sid === 'lootcodes' ? lcCache : sid === 'byprice' ? bpCache : supCache;
+const supMaxAge = sid => HEALTH_MAX_AGE[sid] || HEALTH_FRESH_MS;
+const supFresh = sid => Date.now() - (supCacheOf(sid).okAt || 0) < supMaxAge(sid);
+const supTried = sid => { const c = supCacheOf(sid); return !!(c.at || c.tryAt || c.okAt); };
+const isoMs = ms => ms ? new Date(ms).toISOString() : null;
+
+// Знаем ли, есть ли товар у поставщика: его данные свежие и по этой позиции что-то пришло.
+function offerKnown(x) {
+  if (!x.ready || !supFresh(x.sid) || x.offersError) return false;
+  if (x.sid === 'foxreload') { const e = foxCache.prices.get(x.ref); return !!e && Date.now() - (e.at || 0) < supMaxAge(x.sid); }
+  // Остаток активаций ByPrice обновляется отдельно, раз в минуту: «0» верим 15 минут, как и при оформлении (bpSoldOut).
+  if (x.sid === 'byprice' && x.stock === 0) { const st = bpCache.stock.get(x.ref); return !!st && Date.now() - st.at < 15 * 60e3; }
+  return !!x.missing || x.stock != null || x.cmpUsd != null;
+}
+// Точно нет: пропал из каталога поставщика, кончился (остаток 0 или меньше нужного), снят с продажи (у ByPrice остатка может не быть).
+const offerOut = x => !!x.missing || (x.cmpUsd != null && x.available === false && (x.stock != null || x.sid === 'byprice'));
+const offerWhy = x => x.missing ? 'нет в каталоге' : x.sid === 'byprice' && x.stock !== 0 ? 'снят с продажи' : 'закончился';
+const offerState = x => !offerKnown(x) ? 'unknown' : offerOut(x) ? 'out' : 'ok';
+// Товар целиком по тем, у кого его покупаем: ok — хоть у одного есть; out — точно нет ни у кого; unknown — не знаем.
+function lotState(cand) {
+  const st = cand.map(offerState);
+  return st.includes('ok') ? 'ok' : st.length && st.every(x => x === 'out') ? 'out' : 'unknown';
+}
+
+// Популярность — тот же порядок, что на витрине и в админке (public/rank.js): своих продаж пока мало, порядок —
+// по рейтингу витрин конкурентов. Не загрузился — все товары равны, проверка работает и так.
+const RANK = (() => {
+  try {
+    const ctx = { window: {} };
+    vm.runInNewContext(fs.readFileSync(path.join(PUBLIC, 'rank.js'), 'utf8'), ctx, { filename: 'rank.js', timeout: 1000 });
+    return ctx.window.VGRank || null;
+  } catch (e) { console.error('rank.js:', e.message); return null; }
+})();
+// Вес товара, как в «Популярном» на главной, по ключу «игра|товар|регион»: игра — по месту среди видимых, товар — по месту в игре.
+// Steam — по регионам: сумма весов быстрых сумм региона. Скрытое — без веса.
+function lotWeights(games) {
+  const w = new Map();
+  if (!RANK) return w;
+  const shown = games.filter(g => !g.hidden && (g.custom || g.partner || (g.packages || []).some(p => !p.hidden)));
+  RANK.sortGames(shown).forEach((g, rank) => {
+    const month = RANK.gameMonth(rank);
+    if (g.custom) {
+      const q = (g.custom.regions || []).filter(r => r.cur === 'RUB' || r.rate > 0)
+        .flatMap(r => (r.quick || []).map((a, i) => ({ cur: r.cur, s: RANK.steamScore(r.cur, i) }))).sort((a, b) => b.s - a.s);
+      RANK.lotWeights(month, q.length).forEach((x, j) => { const k = `${g.id}||${q[j].cur}`; w.set(k, (w.get(k) || 0) + x); });
+      return;
+    }
+    const ps = RANK.sortPackages(g.id, (g.packages || []).filter(p => !p.hidden));
+    RANK.lotWeights(month, ps.length).forEach((x, j) => w.set(`${g.id}|${ps[j].id}|`, x));
+  });
+  return w;
+}
+
+// Балансы поставщика: как в таблице «Поставщики» и в рублях — для оценки «на сколько заказов хватит».
+function supBalanceList(sid) {
+  if (sid === 'foxreload') { const b = foxCache.balances; return b ? [{ cur: 'rub', amount: b.rub }, { cur: 'usd', amount: b.usd }] : null; }
+  const c = supCacheOf(sid);
+  return c.balance != null ? [{ cur: 'usd', amount: c.balance }] : null;
+}
+function supBalanceRub(sid) {
+  if (sid === 'foxreload') { const b = foxCache.balances; return b ? (Number(b.rub) || 0) + (Number(b.usd) || 0) * (foxCache.usdRate || usdRate()) : null; }
+  const c = supCacheOf(sid);
+  return c.balance != null ? Number(c.balance) * usdRate() : null;
+}
+const median = a => { const s = a.slice().sort((x, y) => x - y); return s.length ? (s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : null; };
+
+// Товары без наличия («игра|товар|») — для сайта и проверки при оформлении. Берутся из открытых «nostock»:
+// пока поставщик не отвечает, товар остаётся в том состоянии, в каком был.
+let soldOutLots = new Set();
+const loadSoldOut = () => { soldOutLots = new Set(db.prepare(`SELECT lot FROM health_issues WHERE kind = 'nostock' AND lot IS NOT NULL`).all().map(r => r.lot)); };
+loadSoldOut();
+const lotSoldOut = (gameId, packageId) => !!packageId && soldOutLots.has(`${gameId}|${packageId}|`);
+let healthAt = 0; // когда последний раз искали проблемы
+
+// Найти проблемы по текущим данным поставщиков и сверить со списком открытых. Без запросов наружу — дёшево.
+function healthScan() {
+  const { eff, rows } = supplierRows();
+  const weights = lotWeights(eff.games);
+  const top = new Set([...weights].sort((a, b) => b[1] - a[1]).slice(0, HEALTH_TOP).map(([k]) => k));
+  const maxLoss = supMaxLossPct();
+  const found = new Map(), uncertain = new Set(), cheapest = {};
+  const add = (kind, sev, key, lot, supplier, info) => found.set(key, { key, kind, sev, lot, supplier, info });
+  for (const r of rows) {
+    if (r.hidden || !r.offers) continue;
+    const all = r.offers.filter(x => x.ready);
+    const cand = all.filter(x => !r.pick || x.sid === r.pick);
+    if (!cand.length) continue; // покупать не у кого (нет ключа) — выдаётся вручную
+    const lot = `${r.gameId}|${r.packageId}|${r.region || ''}`, w = Math.round((weights.get(lot) || 0) * 10) / 10;
+    const st = new Map(all.map(x => [x, offerState(x)]));
+    if (all.some(x => st.get(x) === 'unknown')) uncertain.add(lot);
+    const base = { gameId: r.gameId, packageId: r.packageId, region: r.region || null, title: r.title, gameName: r.gameName, w };
+    const state = lotState(cand);
+    if (state === 'out') {
+      add('nostock', 'crit', 'nostock|' + lot, lot, null, { ...base, why: cand.map(x => ({ name: x.name, why: offerWhy(x) })),
+        pick: r.pick ? supplierName(r.pick) : null, alt: r.pick ? all.filter(x => x.sid !== r.pick && st.get(x) === 'ok').map(x => x.name) : [] });
+      continue;
+    }
+    if (state !== 'ok') continue;
+    const live = cand.filter(x => st.get(x) === 'ok');
+    // Есть у кого купить, но ни у кого не хватает денег на балансе — закупка не пройдёт, пока не пополните.
+    if (live.every(x => x.payable === false)) add('nopay', 'crit', 'nopay|' + lot, lot, null, { ...base, why: live.map(x => ({ name: x.name, cost: x.costRub != null ? Math.round(x.costRub) : null })) });
+    const best = live.filter(x => x.cmpUsd != null).sort((a, b) => a.cmpUsd - b.cmpUsd)[0];
+    if (best) (cheapest[best.sid] ||= []).push({ title: `${r.gameName}: ${r.title}`, costRub: best.costRub, payable: best.payable, w });
+    if (r.profitRub != null && r.profitRub < 0) {
+      add('loss', 'warn', 'loss|' + lot, lot, null, { ...base, price: r.price, profitRub: r.profitRub, marginPct: r.marginPct, via: r.supplierName, refuse: r.profitRub < -r.price * maxLoss / 100 });
+    }
+    if (top.has(lot) && all.length >= 2) {
+      const left = all.filter(x => st.get(x) !== 'out');
+      if (left.length === 1) add('single', 'warn', 'single|' + lot, lot, null, { ...base, left: left[0].name, gone: all.filter(x => st.get(x) === 'out').map(x => ({ name: x.name, why: offerWhy(x) })) });
+    }
+    for (const x of all) if (st.get(x) === 'out' && x.missing) add('missing', 'info', `missing|${x.sid}|${lot}`, lot, x.sid, { ...base, name: x.name, ref: x.ref || null });
+  }
+  const ready = SUP_IDS.filter(sid => supplierReady(sid) && SUPPLIERS[sid]);
+  for (const sid of ready) {
+    const c = supCacheOf(sid);
+    if (!supFresh(sid)) {
+      if (supTried(sid)) add('supdown', 'crit', 'supdown|' + sid, null, sid, { name: supplierName(sid), error: c.error || null, okAt: isoMs(c.okAt) });
+      continue;
+    }
+    // Баланс — там, где этот поставщик дешевле всех: хватает ли на эти товары и примерно на сколько обычных заказов.
+    const list = (cheapest[sid] || []).sort((a, b) => b.w - a.w), bal = supBalanceRub(sid);
+    if (!list.length || bal == null) continue;
+    const typical = median(list.slice(0, 30).map(x => x.costRub).filter(v => v > 0));
+    const orders = typical ? Math.floor(bal / typical) : null, short = list.filter(x => x.payable === false);
+    if (short.length || (orders != null && orders < 5)) {
+      add('balance', 'warn', 'balance|' + sid, null, sid, { name: supplierName(sid), balances: supBalanceList(sid), orders, typical: typical ? Math.round(typical) : null,
+        lots: list.length, short: short.length, shortTop: short.slice(0, 3).map(x => x.title), w: list[0].w });
+    }
+  }
+  const stale = new Set(ready.filter(sid => !supFresh(sid)));
+  inTx(() => {
+    const del = db.prepare('DELETE FROM health_issues WHERE key = ?');
+    for (const o of db.prepare('SELECT key, kind, lot, supplier FROM health_issues').all()) {
+      if (found.has(o.key)) continue;
+      // Не знаем, что сейчас с товаром или поставщиком (не ответил), — проблему не снимаем.
+      if (o.lot ? uncertain.has(o.lot) : o.kind !== 'supdown' && stale.has(o.supplier)) continue;
+      del.run(o.key);
+    }
+    const up = db.prepare(`INSERT INTO health_issues (key, kind, sev, lot, supplier, info) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(key) DO UPDATE SET sev = excluded.sev, info = excluded.info, seen_at = datetime('now')`);
+    for (const i of found.values()) up.run(i.key, i.kind, i.sev, i.lot, i.supplier, JSON.stringify(i.info));
+  });
+  healthAt = Date.now();
+  loadSoldOut();
+}
+
+// Заказы, которые ждут человека: закупка не прошла, зависла у поставщика, ручная выдача дольше 30 минут, активация не прошла.
+function healthOrders() {
+  const cols = `o.id, o.title, o.game_id gameId, o.package_id packageId, o.sup_supplier supplier, o.sup_error error, o.created_at createdAt`;
+  const q = (where, order = 'o.created_at') => db.prepare(`SELECT ${cols} FROM orders o WHERE o.status IN ('paid', 'processing') AND ${where} ORDER BY ${order} LIMIT 50`).all();
+  return {
+    failed: q(`o.sup_status IN ('error', 'failed', 'cancelled', 'refunded')`),
+    stuck: q(`o.sup_status IN ('creating', 'pending', 'processing') AND o.sup_started_at < datetime('now', '-2 hours')`),
+    manual: q(`o.sup_status IS NULL AND o.created_at < datetime('now', '-30 minutes') AND NOT EXISTS (SELECT 1 FROM activations a WHERE a.order_id = o.id)`),
+    actfail: q(`EXISTS (SELECT 1 FROM activations a WHERE a.order_id = o.id AND a.state = 'failed')`),
+  };
+}
+// Для значка на вкладке: сколько открытых (не скрытых) проблем и заказов, из них срочных.
+function healthCounts() {
+  const by = Object.fromEntries(db.prepare(`SELECT sev, COUNT(*) n FROM health_issues WHERE muted_until IS NULL OR muted_until <= datetime('now') GROUP BY sev`).all().map(r => [r.sev, r.n]));
+  const o = healthOrders();
+  const crit = (by.crit || 0) + o.failed.length + o.actfail.length, warn = (by.warn || 0) + o.stuck.length + o.manual.length;
+  return { crit, warn, info: by.info || 0, n: crit + warn };
+}
+function healthReport() {
+  return {
+    checkedAt: isoMs(healthAt), maxLossPct: supMaxLossPct(), soldOut: soldOutLots.size,
+    suppliers: SUP_IDS.filter(sid => supplierReady(sid) && SUPPLIERS[sid]).map(sid => {
+      const c = supCacheOf(sid);
+      return { id: sid, name: supplierName(sid), fresh: supFresh(sid), okAt: isoMs(c.okAt), error: c.error || null, balances: supBalanceList(sid) };
+    }),
+    issues: db.prepare(`SELECT key, kind, sev, lot, supplier, info, since, seen_at seenAt,
+        CASE WHEN muted_until > datetime('now') THEN muted_until END mutedUntil FROM health_issues ORDER BY since`).all()
+      .map(r => ({ ...r, info: parseJson(r.info, {}) })),
+    orders: healthOrders(),
+  };
+}
+
+// Сводка раз в день, в 10:00 по Москве: лично админам, у кого привязан Telegram, и в чат поддержки (если задан).
+const ruN = (n, one, few, many) => { const a = Math.abs(n) % 100, b = a % 10; return `${n} ${a > 10 && a < 20 ? many : b === 1 ? one : b >= 2 && b <= 4 ? few : many}`; };
+function healthDigestText() {
+  const rows = db.prepare(`SELECT kind, info FROM health_issues WHERE muted_until IS NULL OR muted_until <= datetime('now')`).all().map(r => ({ kind: r.kind, info: parseJson(r.info, {}) }));
+  const o = healthOrders();
+  const of = k => rows.filter(r => r.kind === k).sort((a, b) => (b.info.w || 0) - (a.info.w || 0));
+  const names = (list, n = 3) => list.slice(0, n).map(r => r.info.gameName ? `${r.info.gameName}: ${r.info.title}` : r.info.name).join('; ') + (list.length > n ? ` и ещё ${list.length - n}` : '');
+  const lines = [];
+  const line = (n, text) => { if (n) lines.push(`• ${text}`); };
+  line(o.failed.length, `Закупка не прошла: ${ruN(o.failed.length, 'заказ', 'заказа', 'заказов')} — выдайте вручную или повторите закупку`);
+  line(o.actfail.length, `Активация не прошла: ${ruN(o.actfail.length, 'заказ', 'заказа', 'заказов')}`);
+  line(of('supdown').length, `Не отвечает: ${names(of('supdown'))}`);
+  line(of('nostock').length, `Нет ни у одного поставщика: ${ruN(of('nostock').length, 'товар', 'товара', 'товаров')} (${names(of('nostock'))}) — на сайте «Нет в наличии»`);
+  line(of('nopay').length, `Не хватает денег у поставщиков: ${ruN(of('nopay').length, 'товар', 'товара', 'товаров')} (${names(of('nopay'))})`);
+  line(o.stuck.length, `Зависли у поставщика дольше 2 часов: ${ruN(o.stuck.length, 'заказ', 'заказа', 'заказов')}`);
+  line(o.manual.length, `Ждут ручной выдачи дольше 30 минут: ${ruN(o.manual.length, 'заказ', 'заказа', 'заказов')}`);
+  for (const r of of('balance')) line(1, `${r.info.name}: ${r.info.short ? `не хватает баланса на ${ruN(r.info.short, 'товар', 'товара', 'товаров')}, где он дешевле всех` : `баланса хватит примерно на ${ruN(r.info.orders, 'заказ', 'заказа', 'заказов')}`}`);
+  line(of('loss').length, `В минус: ${ruN(of('loss').length, 'товар', 'товара', 'товаров')} (${names(of('loss'))})`);
+  line(of('single').length, `Популярные товары, оставшиеся у одного поставщика: ${ruN(of('single').length, 'товар', 'товара', 'товаров')}`);
+  const day = new Date().toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', timeZone: 'Europe/Moscow' });
+  if (!lines.length) return `✅ Vaigame, ${day}: всё в порядке — товары у поставщиков есть, балансов хватает, заказы не висят.`;
+  return [`📋 Vaigame, сводка на ${day}`, ...lines, `Подробно — в админке, вкладка «Внимание»: ${PUBLIC_URL}/admin.html#health`].join('\n');
+}
+function healthDigest() {
+  const msk = new Date(Date.now() + 3 * 3600e3); // Москва — UTC+3 круглый год
+  const day = msk.toISOString().slice(0, 10);
+  if (!healthAt || msk.getUTCHours() < 10 || getSetting('health_digest_day') === day) return;
+  setSetting('health_digest_day', day);
+  tellAdmins(healthDigestText(), 'HEALTH');
+}
+let healthBusy = false;
+async function healthTick() {
+  if (healthBusy) return;
+  healthBusy = true;
+  try {
+    if (anySupplierReady()) await Promise.allSettled([refreshSupplierCache(), refreshFoxCache(), refreshLcCache(), refreshBpCache()]);
+    healthScan();
+    healthDigest();
+  } catch (e) { console.error('health:', e.message); } finally { healthBusy = false; }
+}
+
 // ───────── API ─────────
 const ORDER_STATUSES = ['pending', 'paid', 'processing', 'done', 'canceled', 'refunded'];
 const routes = {
@@ -3767,6 +4085,7 @@ const routes = {
       balanceUsers: one('SELECT COUNT(*) n FROM users WHERE balance > 0').n,
       refWithdrawals: one(`SELECT COUNT(*) n FROM ref_withdrawals WHERE status IN ('pending', 'processing')`).n,
       refBalances: one('SELECT COALESCE(SUM(ref_balance),0) s FROM users WHERE ref_balance > 0').s,
+      health: healthCounts(),
     };
   },
 
@@ -4158,82 +4477,7 @@ const routes = {
     if (force || (BULKEPIN_KEY && !supCache.at) || (FOXRELOAD_KEY && !foxCache.at) || (LOOTCODES_ON && SUPPLIERS.lootcodes && !lcCache.okAt && !lcCache.error)
       || (BYPRICE_TOKEN && SUPPLIERS.byprice && !bpCache.at)) await refresh;
     else refresh.catch(() => {});
-    const eff = getEffectiveCatalog({ includeHidden: true });
-    const rate = usdRate();
-    const pc = pricingCtx();
-    // Прибыль: покупатель платит цену + комиссию способа оплаты по умолчанию, cisPay удерживает свою долю, минус себестоимость.
-    const opt = payOptions()[0] || null;
-    const cust = opt ? opt.fee : 0, shop = shopFeeFor(opt?.method);
-    const net = price => (price + payFeeRub(price, cust)) * (1 - shop / 100);
-    const money = (row, costRub) => {
-      if (!(costRub > 0)) return;
-      row.costRub = Math.round(costRub);
-      row.profitRub = Math.round(net(row.price) - costRub);
-      row.marginPct = Math.round(row.profitRub / row.price * 1000) / 10;
-    };
-    // Позиция каждого поставщика по товару: цена в ₽ (доллары — по курсу), остаток, хватает ли баланса.
-    // steam — { cur, qty }: пополнение на пример суммы в валюте кошелька.
-    const offer = (spec, gId, p, steam) => {
-      let info;
-      if (spec.supplier === 'foxreload') info = foxOfferInfo(spec, steam || {});
-      else if (spec.supplier === 'lootcodes') info = lcOfferInfo(spec);
-      else if (spec.supplier === 'byprice') info = bpOfferInfo(spec);
-      else {
-        if (steam) {
-          const costUsd = supCache.steamRatio != null && supplierRates?.[steam.cur] ? steam.qty / supplierRates[steam.cur] * supCache.steamRatio : null;
-          info = { ref: `steam-topup, ${steam.cur}`, offerName: 'Пополнение по логину', costUsd, stock: null, available: costUsd != null };
-        } else {
-          info = supplierOfferInfo(spec, p);
-          if (info.costUsd == null && supCosts.get(`${gId}/${p.id}`) > 0) info.costUsd = supCosts.get(`${gId}/${p.id}`); // последняя известная
-        }
-        info.cmpUsd = info.costUsd ?? null;
-        info.payCur = 'usd';
-        info.costRub = info.costUsd != null ? info.costUsd * rate : null;
-        info.payable = info.costUsd == null || supCache.balance == null ? null : info.costUsd <= supCache.balance;
-      }
-      return { sid: spec.supplier, name: supplierName(spec.supplier), ready: supplierReady(spec.supplier), ...info };
-    };
-    // Как при закупке: выбранный для товара поставщик или самый дешёвый в $ из тех, у кого есть и хватает баланса.
-    const attach = (row, specs, offers, lot) => {
-      const cand = offers.filter(x => x.ready && (!lot.pick || x.sid === lot.pick));
-      const byCost = (a, b) => a.cmpUsd - b.cmpUsd;
-      const use = cand.filter(x => x.cmpUsd != null && x.available && x.payable !== false).sort(byCost)[0]
-        || cand.filter(x => x.cmpUsd != null).sort(byCost)[0] || cand[0] || offers.find(x => !lot.pick || x.sid === lot.pick) || offers[0];
-      use.use = true;
-      Object.assign(row, { supplier: use.sid, supplierName: use.name, offers, pick: lot.pick, auto: lot.auto,
-        noStock: cand.length > 0 && cand.every(x => x.missing || x.stock === 0) });
-      money(row, use.costRub);
-    };
-    const rows = [];
-    for (const g of eff.games) {
-      if (g.partner) continue;
-      const gRow = { gameId: g.id, gameName: g.name, icon: g.icon, iconUrl: g.iconUrl || null, cat: g.cat, gameMarkup: pc.markups.get(g.id) ?? null };
-      if (g.custom) {
-        // Пополнение на любую сумму: строка на каждый регион с примером суммы.
-        const specs = supplierSpecs(g.id, '');
-        const lot = supplierLot(g.id, '');
-        const fee = Number(g.custom.fee) || 0;
-        for (const r of g.custom.regions || [{ cur: 'RUB', label: 'Россия', sign: '₽', rate: 1 }]) {
-          const sample = STEAM_SAMPLE[r.cur] || 1000;
-          const row = { ...gRow, packageId: '', region: r.cur, custom: true, serviceFee: fee, hidden: !!g.hidden,
-            title: `${r.label}: пополнение на ${sample.toLocaleString('ru-RU')} ${r.sign}`, price: customPrice(sample, r, fee) };
-          if (specs.length) attach(row, specs, specs.map(spec => offer(spec, g.id, null, { cur: r.cur, qty: sample })), lot);
-          rows.push(row);
-        }
-        continue;
-      }
-      for (const p of g.packages) {
-        const specs = supplierSpecs(g.id, p.id);
-        const row = { ...gRow, packageId: p.id, title: p.title, price: p.price, basePrice: p.basePrice, hidden: !!(g.hidden || p.hidden), pinned: !!p.pinned, autoPrice: p.autoPrice ?? null };
-        if (specs.length) {
-          attach(row, specs, specs.map(spec => offer(spec, g.id, p)), supplierLot(g.id, p.id));
-          // Цена по наценке считается от себестоимости Bulk Epin (как на сайте при включённых ценах по наценке).
-          const be = row.offers.find(x => x.sid === 'bulkepin');
-          row.markupPrice = markupPriceFor(pc, g.id, be?.costUsd ?? supCosts.get(`${g.id}/${p.id}`) ?? null);
-        }
-        rows.push(row);
-      }
-    }
+    const { rate, pc, opt, cust, shop, rows } = supplierRows();
     const fb = foxCache.balances;
     return {
       rate, rateSource: Number(getSetting('usd_rate')) > 0 ? 'manual' : supplierRubRate ? 'supplier' : 'fallback', supplierRate: supplierRubRate,
@@ -4332,6 +4576,7 @@ const routes = {
     db.prepare(`INSERT INTO supplier_auto (game_id, package_id, auto) VALUES (?, ?, ?)
       ON CONFLICT(game_id, package_id) DO UPDATE SET auto = excluded.auto`).run(game.id, pid, body.auto ? 1 : 0);
     logAdmin(user, 'suppliers.auto', lotLabel(game, pid), body.auto ? 'автозакуп включён' : 'автозакуп выключен');
+    try { healthScan(); } catch (e) { console.error('health:', e.message); }
     return { ok: true };
   },
 
@@ -4348,6 +4593,7 @@ const routes = {
     db.prepare(`INSERT INTO supplier_auto (game_id, package_id, auto, pick) VALUES (?, ?, 1, ?)
       ON CONFLICT(game_id, package_id) DO UPDATE SET pick = excluded.pick`).run(game.id, pid, pick);
     logAdmin(user, 'suppliers.pick', lotLabel(game, pid), pick ? `только ${supplierName(pick)}` : 'у кого дешевле');
+    try { healthScan(); } catch (e) { console.error('health:', e.message); } // у кого покупаем — от этого зависит «Нет в наличии» на сайте
     return { ok: true };
   },
 
@@ -4413,6 +4659,25 @@ const routes = {
       return { ok: true, state: 'wait' };
     }
     throw httpError(400, 'Неизвестное действие.');
+  },
+
+  // «Требует внимания». refresh=1 — сначала спросить поставщиков заново (не чаще раза в минуту на каждого).
+  'GET /api/admin/health': async ({ user, url }) => {
+    requireAdmin(user);
+    if (url.searchParams.get('refresh') === '1' && anySupplierReady()) {
+      await Promise.allSettled([refreshSupplierCache(true), refreshFoxCache(true), refreshLcCache(true), refreshBpCache(true)]);
+    }
+    healthScan();
+    return healthReport();
+  },
+  // Скрыть проблему из списка на days дней (0 — вернуть). На сайте это ничего не меняет; решится — исчезнет сама.
+  'POST /api/admin/health/mute': ({ user, body }) => {
+    requireAdmin(user);
+    const key = String(body.key || ''), days = Math.max(0, Math.min(90, Math.round(Number(body.days) || 0)));
+    const r = db.prepare(`UPDATE health_issues SET muted_until = CASE WHEN ? > 0 THEN datetime('now', '+' || ? || ' days') END WHERE key = ?`).run(days, days, key);
+    if (!r.changes) throw httpError(404, 'Эта проблема уже решилась.');
+    logAdmin(user, 'health.mute', key, days ? `скрыта на ${days} дн.` : 'возвращена в список');
+    return { ok: true };
   },
 
   'GET /api/admin/promos': ({ user }) => {
@@ -5039,6 +5304,8 @@ const routes = {
       if (!pkg) throw httpError(400, 'Выберите пакет.');
       // Активация на сайте: если у ByPrice кончились активации этого товара, не берём деньги за то, что не сможем выполнить.
       if (pkg.act && bpSoldOut(supplierSpec(game.id, pkg.id, 'byprice')?.product)) throw httpError(409, 'Этот товар сейчас закончился. Загляните чуть позже.');
+      // Нет ни у одного поставщика — денег не берём: товар вернётся на сайт сам, когда появится.
+      if (pkg.soldOut) throw httpError(409, 'Этого товара сейчас нет в наличии. Загляните чуть позже или выберите другой.');
       title = `${game.name}: ${pkg.title}`;
       amount = pkg.price;
       packageId = pkg.id;
@@ -5097,6 +5364,8 @@ const routes = {
       onOrderPaid(o.id, 'balance');
       return { order: publicOrder(db.prepare('SELECT * FROM orders WHERE id = ?').get(o.id)), balance: balanceOf(user.id) };
     }
+    // Пока заказ ждал оплаты, товар закончился у всех поставщиков: новый счёт не выставляем.
+    if (!o.payment_id && lotSoldOut(o.game_id, o.package_id)) throw httpError(409, 'Этот товар закончился, пока заказ ждал оплаты. Загляните чуть позже или выберите другой.');
     // Скидка друга — на один заказ: этот заказ создан со скидкой, а она уже ушла в другой, оплаченный.
     const other = o.ref_disc > 0 && db.prepare(`SELECT id FROM orders WHERE user_id = ? AND id != ? AND ref_disc > 0 AND status IN ('paid', 'processing', 'done') LIMIT 1`).get(user.id, o.id);
     if (other) throw httpError(409, `Скидка друга уже использована в заказе ${other.id}. Оформите этот заказ заново — уже без неё.`);
@@ -5456,6 +5725,10 @@ if (process.argv[2] === 'set-tg-webhook') {
     refreshBpStock().catch(() => {});
     setInterval(() => refreshBpStock().catch(() => {}), 60e3).unref();
   }
+  // «Требует внимания»: раз в 5 минут — цены и остатки поставщиков, проблемы и «Нет в наличии» на сайте; в 10:00 по Москве — сводка.
+  // Первый раз — через 20 секунд, когда поставщики ответят на запросы при запуске.
+  setTimeout(healthTick, 20e3).unref();
+  setInterval(healthTick, 5 * 60e3).unref();
   if (PAYMENT_MODE !== 'test') {
     let busy = false;
     setInterval(async () => {
@@ -5906,6 +6179,28 @@ function migrate() {
       );
       CREATE INDEX IF NOT EXISTS activations_state ON activations(state);
       PRAGMA user_version = 17;
+      COMMIT;
+    `);
+  }
+  if (version < 18) {
+    // v18: «Требует внимания» — открытые проблемы с наличием, ценами, балансами поставщиков. Решилась — строка удаляется.
+    // lot — «игра|товар|регион» (у проблем поставщика целиком — NULL); since — с какого времени; seen_at — когда проверка
+    // видела её последний раз; muted_until — админ скрыл её из списка до этого времени (на сайте это ничего не меняет).
+    db.exec(`
+      BEGIN;
+      CREATE TABLE IF NOT EXISTS health_issues (
+        key TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        sev TEXT NOT NULL,
+        lot TEXT,
+        supplier TEXT,
+        info TEXT,
+        since TEXT NOT NULL DEFAULT (datetime('now')),
+        seen_at TEXT NOT NULL DEFAULT (datetime('now')),
+        muted_until TEXT
+      );
+      CREATE INDEX IF NOT EXISTS health_issues_kind ON health_issues(kind);
+      PRAGMA user_version = 18;
       COMMIT;
     `);
   }

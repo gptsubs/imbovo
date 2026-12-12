@@ -28,7 +28,7 @@
     'promo.create': 'новый промокод', 'promo.toggle': 'промокод вкл/выкл', 'promo.delete': 'удалён промокод',
     'review.hide': 'отзыв скрыт/показан', 'review.delete': 'удалён отзыв', 'review.reply.delete': 'удалён ответ на отзыв',
     'request.clear': 'заявки очищены', 'request.delete': 'удалена заявка', 'broadcast': 'рассылка',
-    'suppliers.auto': 'автозакуп вкл/выкл', 'suppliers.pick': 'поставщик товара', 'suppliers.data': 'данные от поставщика', 'suppliers.markup': 'наценка', 'suppliers.settings': 'настройки поставщика',
+    'suppliers.auto': 'автозакуп вкл/выкл', 'suppliers.pick': 'поставщик товара', 'suppliers.data': 'данные от поставщика', 'suppliers.markup': 'наценка', 'suppliers.settings': 'настройки поставщика', 'health.mute': 'скрыта проблема во «Внимании»',
     'ref.settings': 'рефералы: условия', 'ref.payout': 'рефералы: выплата', 'ref.reject': 'рефералы: отказ в выводе', 'user.ref': 'рефералы: пользователь',
   };
   // Операции по балансу покупателя
@@ -291,6 +291,10 @@
     const queue = s.pendingFulfill || 0;
     const badge = (id, n) => { const el = $(id); if (el) { el.textContent = n || 0; el.hidden = !(n > 0); } };
     badge('#queueCnt', queue); badge('#reqCnt', s.gameRequests); badge('#rvCnt', s.unrepliedReviews); badge('#refCnt', s.refWithdrawals);
+    // «Внимание»: есть срочное — красный значок с числом срочных, иначе — число важных.
+    const h = s.health || {};
+    badge('#hlCnt', h.crit || h.warn); $('#hlCnt')?.classList.toggle('crit', h.crit > 0);
+    if ($('#hlCnt')) $('#hlCnt').title = `Срочно: ${h.crit || 0} · Важно: ${h.warn || 0}`;
     renderPeriodBar(s.period);
     const c = s.cur, p = s.prev;
     const was = p ? `За ${rangeText(s.period.cmpFrom, s.period.cmpTo)}: ` : '';
@@ -559,6 +563,110 @@
     </div>`;
   }
 
+  // ───────── «Внимание»: только то, что требует человека ─────────
+  // Сервер раз в 5 минут смотрит цены и остатки поставщиков, их балансы и заказы. Здесь — открытые проблемы: срочные сверху,
+  // внутри группы — популярные товары первыми. Пусто — всё в порядке. «Скрыть» убирает проблему из списка на неделю
+  // (на сайте это ничего не меняет); решится сама — исчезнет сама.
+  const HL_SEV = { crit: 'Срочно', warn: 'Важно', info: 'К сведению' };
+  const HL = [
+    { k: 'failed', sev: 'crit', t: 'Закупка не прошла', d: 'Покупатель заплатил, а поставщик не выдал товар. Повторите закупку в заказе или выдайте вручную.', go: 'supfail' },
+    { k: 'actfail', sev: 'crit', t: 'Активация не прошла', d: 'Покупатель заплатил, а ByPrice не подключил покупку. Причина и номер заявки — в заказе.', go: 'queue' },
+    { k: 'supdown', sev: 'crit', t: 'Поставщик не отвечает', d: 'Пока его данные не обновятся, наличие на сайте по нему не меняется: что продавалось — продаётся, чего не было — не продаётся.' },
+    { k: 'nostock', sev: 'crit', t: 'Нет ни у одного поставщика', d: 'На сайте эти товары показаны «Нет в наличии», купить их нельзя. Появятся у поставщика — вернутся в продажу сами.' },
+    { k: 'nopay', sev: 'crit', t: 'Не хватает денег на балансе поставщика', d: 'Товар у поставщиков есть, но закупку оплатить нечем — заказ придётся выдавать вручную. Пополните баланс.' },
+    { k: 'stuck', sev: 'warn', t: 'Заказ завис у поставщика', d: 'Поставщик больше 2 часов не выдаёт товар. Проверьте заказ в его кабинете.', go: 'queue' },
+    { k: 'manual', sev: 'warn', t: 'Ждут ручной выдачи', d: 'Оплачены больше 30 минут назад, автозакупа по ним нет — выдайте вручную.', go: 'queue' },
+    { k: 'balance', sev: 'warn', t: 'Заканчивается баланс у поставщика', d: 'Считаем по товарам, где этот поставщик дешевле всех: если денег не хватит, купим дороже у другого или выдавать придётся вручную.' },
+    { k: 'loss', sev: 'warn', t: 'Продаём в минус', d: 'Закупка дороже, чем мы получаем с покупателя. Поднимите цену в «Товарах и ценах» или наценку в «Поставщиках».' },
+    { k: 'single', sev: 'warn', t: 'Популярный товар остался у одного поставщика', d: 'Кончится и у него — товар пропадёт с сайта. Из первой сотни по популярности.' },
+    { k: 'missing', sev: 'info', t: 'Поставщик убрал товар из своего каталога', d: 'Его продают другие поставщики, но привязку к этому стоит поправить — это делает разработчик.' },
+  ];
+  const hlDate = s => new Date(/Z|T/.test(s) ? s : s.replace(' ', 'T') + 'Z');
+  const ago = s => {
+    const m = Math.max(1, Math.round((Date.now() - hlDate(s)) / 60e3));
+    return m < 60 ? `${m} мин` : m < 48 * 60 ? `${Math.round(m / 60)} ч` : `${Math.round(m / 1440)} дн`;
+  };
+  // Баланс: нулевые части не показываем (у FoxReload — рубли и доллары), всё по нулям — «0».
+  const hlBal = b => { const xs = (b || []).filter(x => Number(x.amount) > 0); return !b ? '—' : (xs.length ? xs : b.slice(0, 1)).map(x => x.cur === 'rub' ? rub(Math.round(x.amount)) : usd(x.amount)).join(' + '); };
+  const hlLot = i => {
+    const g = gamesMap[i.info.gameId];
+    return `<div class="gm">${g ? `<img src="${esc(gIcon(g))}" alt="">` : ''}<span><b>${esc(i.info.title || i.info.name || '')}</b><small>${esc(i.info.gameName || '')}</small></span></div>`;
+  };
+  const hlOrder = o => {
+    const g = gamesMap[o.gameId];
+    return `<div class="gm">${g ? `<img src="${esc(gIcon(g))}" alt="">` : ''}<span><b>${esc(o.title)}</b><small class="mono">${esc(o.id)}</small></span></div>`;
+  };
+  // Что именно не так — одной строкой по каждому виду проблемы.
+  function hlWhat(i) {
+    const x = i.info;
+    switch (i.kind) {
+      case 'nostock': return x.why.map(w => `${esc(w.name)} — ${esc(w.why)}`).join(' · ')
+        + (x.pick ? `<small class="hl-hint">Покупаем только у ${esc(x.pick)}${x.alt.length ? `, а у ${esc(x.alt.join(' и '))} есть — снимите выбор поставщика в «Поставщиках»` : ''}.</small>` : '');
+      case 'nopay': return x.why.map(w => `${esc(w.name)}${w.cost ? ` — нужно ${rub(w.cost)}` : ''}`).join(' · ');
+      case 'loss': return `Цена ${rub(x.price)}, выходит <span class="neg">${rub(x.profitRub)} (${x.marginPct}%)</span> у ${esc(x.via)}`
+        + (x.refuse ? ' <span class="adm-pill bad" title="Убыток больше допустимого в настройках «Поставщиков» — заказ придёт вам для ручной выдачи">автозакуп откажет</span>' : '');
+      case 'single': return `Остался только у ${esc(x.left)}${x.gone.length ? ` · ${x.gone.map(w => `${esc(w.name)} — ${esc(w.why)}`).join(' · ')}` : ''}`;
+      case 'missing': return `${esc(x.name)}${x.ref ? ` <small class="mono">${esc(x.ref)}</small>` : ''}`;
+      case 'supdown': return `${x.error ? esc(x.error) : 'Нет свежих данных'}${x.okAt ? ` · последний ответ ${when(x.okAt)}` : ''}`;
+      case 'balance': return `На балансе ${hlBal(x.balances)}${x.orders != null ? ` — примерно на ${x.orders} ${plural(x.orders, 'заказ', 'заказа', 'заказов')} по ${rub(x.typical)}` : ''}`
+        + (x.short ? `<small class="hl-hint">Не хватает на ${x.short} ${plural(x.short, 'товар', 'товара', 'товаров')}, где он дешевле всех${x.shortTop.length ? `: ${esc(x.shortTop.join('; '))}${x.short > x.shortTop.length ? ' и другие' : ''}` : ''}.</small>` : '');
+    }
+    return '';
+  }
+  function hlGroup(G, items, muted) {
+    if (!items.length) return '';
+    const LIM = 6, isOrder = !!G.go || ['failed', 'actfail', 'stuck', 'manual'].includes(G.k);
+    const tr = (i, n) => {
+      const order = !i.kind;
+      const name = order ? hlOrder(i) : ['supdown', 'balance'].includes(i.kind) ? `<div class="gm"><span><b>${esc(i.info.name)}</b></span></div>` : hlLot(i);
+      const what = order ? `${i.error ? esc(i.error) : i.supplier ? esc(i.supplier) : ''}` : hlWhat(i);
+      const since = order ? i.createdAt : i.since;
+      const acts = order ? '' : muted
+        ? `<button type="button" class="adm-btn adm-btn-sm" data-hl-mute="${esc(i.key)}" data-days="0">Вернуть</button><small>скрыто до ${when(i.mutedUntil)}</small>`
+        : `${i.info.gameId && i.kind !== 'missing' ? `<button type="button" class="adm-btn adm-btn-sm adm-btn-ghost" data-hl-find="${esc(i.info.title)}" title="Открыть товар в «Поставщиках»">В «Поставщиках»</button>` : ''}<button type="button" class="adm-btn adm-btn-sm adm-btn-ghost" data-hl-mute="${esc(i.key)}" data-days="7" title="Убрать из списка на 7 дней. На сайте ничего не изменится">Скрыть на неделю</button>`;
+      return `<tr${n >= LIM ? ' data-hl-rest hidden' : ''}><td>${name}</td><td class="hl-what">${what}</td><td class="hl-since" title="${esc(when(since))}">${order ? 'оплачен ' : ''}${ago(since)}${order ? ' назад' : ''}</td><td class="hl-acts">${acts}</td></tr>`;
+    };
+    return `<section class="hl-g ${G.sev}${muted ? ' muted' : ''}">
+      <div class="hl-gh"><span class="hl-sev">${HL_SEV[G.sev]}</span><h3>${esc(G.t)} <b>${items.length}</b></h3>${isOrder && !muted ? `<button type="button" class="adm-btn adm-btn-sm" data-hl-go="${G.go}">Открыть заказы</button>` : ''}</div>
+      ${muted ? '' : `<p class="hl-d">${esc(G.d)}</p>`}
+      <div class="adm-table hl-table"><table><thead><tr><th>${isOrder ? 'Заказ' : ['supdown', 'balance'].includes(G.k) ? 'Поставщик' : 'Товар'}</th><th>Что не так</th><th>${isOrder ? 'Когда' : 'Сколько уже'}</th><th></th></tr></thead>
+      <tbody>${items.map(tr).join('')}</tbody></table></div>
+      ${items.length > LIM ? `<button type="button" class="hl-more" data-hl-more>Показать ещё ${items.length - LIM}</button>` : ''}
+    </section>`;
+  }
+  async function renderHealth(box, refresh) {
+    if (refresh || !box.querySelector('.hl')) box.innerHTML = `<p class="empty">${refresh ? 'Спрашиваем поставщиков заново — это до минуты…' : 'Проверяем поставщиков…'}</p>`;
+    let d;
+    try { d = await API.admin.health(refresh); } catch (e) { box.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
+    if (tab !== 'health') return;
+    const byW = (a, b) => (b.info.w || 0) - (a.info.w || 0);
+    const active = d.issues.filter(i => !i.mutedUntil), muted = d.issues.filter(i => i.mutedUntil);
+    const list = (k, src) => ['failed', 'actfail', 'stuck', 'manual'].includes(k) ? (src ? [] : d.orders[k] || []) : (src || active).filter(i => i.kind === k).sort(byW);
+    const groups = HL.map(G => hlGroup(G, list(G.k))).join('');
+    const mutedHtml = HL.map(G => hlGroup(G, list(G.k, muted), true)).join('');
+    const n = active.filter(i => i.sev !== 'info').length + ['failed', 'actfail', 'stuck', 'manual'].reduce((a, k) => a + (d.orders[k] || []).length, 0);
+    const sups = d.suppliers.map(s => `<span class="hl-sup${s.fresh ? '' : ' bad'}" title="${esc(s.error || '')}"><i></i><b>${esc(s.name)}</b> ${s.fresh ? `данные ${s.okAt ? ago(s.okAt) + ' назад' : '—'}` : 'не отвечает'} · ${hlBal(s.balances)}</span>`).join('');
+    box.innerHTML = `<div class="hl">
+      <div class="hl-head">
+        <div><h2>Требует внимания</h2><small>Проверено ${d.checkedAt ? when(d.checkedAt) : '—'}. Цены и остатки поставщиков обновляются сами примерно раз в 10 минут${d.soldOut ? ` · на сайте «Нет в наличии»: ${d.soldOut} ${plural(d.soldOut, 'товар', 'товара', 'товаров')}` : ''}.</small></div>
+        <button type="button" class="adm-btn adm-btn-sm" id="hlRefresh">Спросить поставщиков сейчас</button>
+      </div>
+      ${sups ? `<div class="hl-sups">${sups}</div>` : ''}
+      ${n || active.length ? groups : `<div class="hl-ok"><svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><b>Всё в порядке</b><small>Товары у поставщиков есть, балансов хватает, заказы не висят.</small></div>`}
+      ${muted.length ? `<details class="hl-muted"><summary>Скрыто: ${muted.length}</summary>${mutedHtml}</details>` : ''}
+    </div>`;
+    box.querySelector('#hlRefresh').onclick = () => renderHealth(box, true);
+    box.querySelectorAll('[data-hl-more]').forEach(b => (b.onclick = () => { b.closest('.hl-g').querySelectorAll('[data-hl-rest]').forEach(tr => (tr.hidden = false)); b.remove(); }));
+    box.querySelectorAll('[data-hl-go]').forEach(b => (b.onclick = () => { switchTab('orders'); $('#statusFilter').value = b.dataset.hlGo; renderTab(); }));
+    box.querySelectorAll('[data-hl-find]').forEach(b => (b.onclick = () => { switchTab('suppliers'); $('#supFilter').value = ''; $('#search').value = b.dataset.hlFind; renderTab(); }));
+    box.querySelectorAll('[data-hl-mute]').forEach(b => (b.onclick = async () => {
+      b.disabled = true;
+      try { await API.admin.healthMute(b.dataset.hlMute, Number(b.dataset.days)); toast(Number(b.dataset.days) ? 'Скрыто на неделю' : 'Вернули в список'); }
+      catch (e) { toast(e.message); }
+      stats(); renderHealth(box);
+    }));
+  }
+
   function switchTab(next) {
     tab = next;
     $$('.adm-tabs button').forEach(x => x.classList.toggle('on', x.dataset.tab === tab));
@@ -581,6 +689,8 @@
       try { await stats(); } catch (e) { box.innerHTML = `<p class="empty">${esc(e.message)}</p>`; }
       return;
     }
+
+    if (tab === 'health') return renderHealth(box);
 
     if (tab === 'orders') {
       const { orders } = await API.admin.orders($('#statusFilter').value, q);
@@ -1946,6 +2056,7 @@
     stats(); renderTab(); toast('Обновлено');
   };
 
+  if (location.hash === '#health') switchTab('health'); // ссылка из сводки в Telegram
   await Promise.all([stats(), renderTab()]);
   setInterval(() => {
     if (!document.hidden && (tab === 'orders' || tab === 'users') && $('#userModal').hidden && $('#addOrderModal').hidden && $('#reviewReplyModal').hidden && !document.activeElement?.classList.contains('stsel')) {

@@ -188,7 +188,7 @@
         const pt = parseTitle(p.title);
         const [sub, subName] = subOf(g, p);
         const it = { id: p.id, g, title: p.title, price: p.price, sub, subName, big: pt.big, unit: pt.unit, note: pt.note,
-          w: lw[i], steam: p.steam };
+          w: lw[i], steam: p.steam, out: !!p.soldOut }; // out — нет ни у одного поставщика: видно, но не купить
         if (p.steam) { it.big = money(p.steam.amount, p.steam.sign); it.unit = 'на баланс Steam'; it.note = subName.split(' · ')[0]; }
         return it;
       });
@@ -201,8 +201,8 @@
       const subs = Object.keys(bySub).map(id => ({ id, name: bySub[id][0].subName, count: bySub[id].length, w: bySub[id].reduce((a, p) => a + p.w, 0) }))
         .sort((a, b) => (a.id === 'pass') - (b.id === 'pass') || (TIER_GAMES.includes(g.id) ? minPrice(a.id) - minPrice(b.id) : b.w - a.w));
       D[g.id] = { g, group: groupOf(g), items, byId: Object.fromEntries(items.map(p => [p.id, p])), subs };
-      // Steam в «Популярном» — одна карточка без суммы: «Пополнение Steam» и регионы.
-      if (!g.partner) all.push(...(g.custom ? items.slice(0, 1) : items));
+      // Steam в «Популярном» — одна карточка без суммы: «Пополнение Steam» и регионы. Чего нет в наличии — не советуем.
+      if (!g.partner) all.push(...(g.custom ? items.slice(0, 1) : items.filter(p => !p.out)));
     });
     all.sort((a, b) => b.w - a.w);
   };
@@ -236,7 +236,7 @@
   const limit = () => (window.matchMedia && matchMedia('(max-width:900px)').matches ? 6 : 12);
   PO.lots = (g, sel) => {
     const d = D[g.id]; if (!d || !d.items.length) return '<div class="packs"></div>';
-    if (!d.byId[sel]) sel = d.items[0].id;
+    if (!d.byId[sel]) sel = (d.items.find(p => !p.out) || d.items[0]).id; // по умолчанию — самый покупаемый из тех, что в наличии
     const groups = lotGroups(d), shown = groups.flatMap(x => x.items);
     const lim = limit(), si = shown.findIndex(p => p.id === sel);
     const cut = shown.length > lim + 2 && si < lim ? lim : 0; // прячем, только если под кнопкой хотя бы 3 товара
@@ -244,7 +244,7 @@
     const cards = groups.map(x => {
       // Заголовок группы — только в «Все товары» и если групп больше одной; спрятан, если все её товары под «Показать ещё».
       const head = groups.length > 1 ? `<div class="po-gh" data-po-gh="${esc(x.id)}"${cut && n >= cut ? ' hidden' : ''}>${esc(x.name)}</div>` : '';
-      return head + x.items.map(p => `<button type="button" class="po-card${p.id === sel ? ' on' : ''}" data-id="${esc(p.id)}" data-sub="${esc(p.sub)}"${cut && n++ >= cut ? ' data-po-rest hidden' : ''}>${art(p)}<span class="po-ci"><b>${esc(p.title)}</b></span><span class="po-pr">${rub(p.price)}</span></button>`).join('');
+      return head + x.items.map(p => `<button type="button" class="po-card${p.id === sel ? ' on' : ''}${p.out ? ' out' : ''}" data-id="${esc(p.id)}" data-sub="${esc(p.sub)}"${cut && n++ >= cut ? ' data-po-rest hidden' : ''}>${art(p)}<span class="po-ci"><b>${esc(p.title)}</b></span><span class="po-pr">${p.out ? '<span class="po-na">Нет в наличии</span>' : rub(p.price)}</span></button>`).join('');
     }).join('');
     return `<div class="po-lots">
       ${d.subs.length > 1 ? `<div class="po-tabs">${[{ id: '', name: 'Все товары', count: d.items.length }, ...d.subs].map((s, i) =>
@@ -405,12 +405,12 @@
     $$('[data-po-feed]').forEach(b => b.classList.toggle('on', b.dataset.poFeed === st.feed));
   }
 
-  const quickGames = () => QUICK.map(id => D[id]).filter(d => d && (d.g.custom || d.items.length)).map(d => d.g);
+  const quickGames = () => QUICK.map(id => D[id]).filter(d => d && (d.g.custom || d.items.some(p => !p.out))).map(d => d.g);
   const quickRegion = g => { const rs = PO.steamRegions(g); return rs.find(x => x.cur === st.reg) || rs[0]; };
   const quickPrice = g => rub(g.custom ? steamPrice(g, st.amount || 0, quickRegion(g)) : D[g.id].byId[st.pack[g.id]].price);
   // «Что купить» — в том же порядке, что на странице игры (lotGroups).
   const packOptions = (d, sel) => {
-    const opt = p => `<option value="${esc(p.id)}"${p.id === sel ? ' selected' : ''}>${esc(p.title)} — ${rub(p.price)}</option>`;
+    const opt = p => `<option value="${esc(p.id)}"${p.id === sel ? ' selected' : ''}${p.out ? ' disabled' : ''}>${esc(p.title)} — ${p.out ? 'нет в наличии' : rub(p.price)}</option>`;
     const groups = lotGroups(d);
     return groups.length > 1
       ? groups.map(x => `<optgroup label="${esc(x.name)}">${x.items.map(opt).join('')}</optgroup>`).join('')
@@ -434,7 +434,7 @@
         <label class="po-fld"><span>Сумма — от ${money(min, r.sign)} до ${money(max, r.sign)}</span><span class="po-inw"><input class="po-in po-in-amt" id="poAmt" inputmode="numeric" autocomplete="off" placeholder="0" value="${st.amount ? fmt(st.amount) : ''}"><i>${esc(r.sign)}</i></span></label>`;
     } else {
       const d = D[g.id];
-      if (!d.byId[st.pack[g.id]]) st.pack[g.id] = d.items[0].id; // выбран самый покупаемый
+      if (!d.byId[st.pack[g.id]] || d.byId[st.pack[g.id]].out) st.pack[g.id] = (d.items.find(p => !p.out) || d.items[0]).id; // самый покупаемый из тех, что в наличии
       form = `${acc}
         <label class="po-fld"><span>Что купить</span><select class="po-in" id="poPack">${packOptions(d, st.pack[g.id])}</select></label>
         <p class="po-note">${svg('bolt')}${esc(deliv(g))}</p>`;

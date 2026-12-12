@@ -51,7 +51,11 @@
   const byId = Object.fromEntries(games.map(g => [g.id, g]));
   // Порядок игр и товаров для витрины; товары каждой игры — от самого покупаемого (он выбран по умолчанию).
   PO.prepare(games);
-  const minPrice = g => g.custom ? `от ${g.custom.min} ₽` : (g.packages.length ? 'от ' + rub(Math.min(...g.packages.map(p => p.price))) : '—');
+  const minPrice = g => {
+    if (g.custom) return `от ${g.custom.min} ₽`;
+    const ps = g.packages.filter(p => !p.soldOut); // «от» — по тому, что можно купить
+    return ps.length ? 'от ' + rub(Math.min(...ps.map(p => p.price))) : g.packages.length ? 'Нет в наличии' : '—';
+  };
   let user = null;
   let supportBot = 'vaigame_bot';
   const supportUrl = start => `https://t.me/${supportBot}?start=${encodeURIComponent(start || 'support')}`;
@@ -1054,7 +1058,7 @@
     // Товар из поиска (#/game/<id>?p=<товар>) сразу выбран; из адреса его убираем.
     const wantPkg = new URLSearchParams(location.hash.split('?')[1] || '').get('p');
     if (wantPkg) history.replaceState(null, '', location.pathname + location.search + '#/game/' + g.id);
-    let pkg = g.packages.find(p => p.id === wantPkg) || g.packages[0];
+    let pkg = g.packages.find(p => p.id === wantPkg) || g.packages.find(p => !p.soldOut) || g.packages[0];
     // Поля «куда зачислить»: у пакетов — в панели «Ваш заказ», у пополнения на свою сумму — в форме слева, рядом с суммой.
     const accHtml = `
           <div class="sum-acc">
@@ -1232,10 +1236,13 @@
         : topupLimits ? `На балансе ${rub(balNow())}, не хватает ${rub(lastShort)}.${lastShort > topupLimits.max ? ` За один раз можно пополнить до ${rub(topupLimits.max)}.` : lastShort < topupLimits.min ? ` Пополнить можно от ${rub(topupLimits.min)}.` : ''}`
         : `На балансе ${rub(balNow())}, не хватает ${rub(lastShort)}. Выберите другой способ оплаты.`;
       const buyBtn = $('#gBuy');
-      buyBtn.disabled = busy || (fromBal && lastShort > 0 && !topupLimits);
+      // Нет ни у одного поставщика — купить нельзя (сервер тоже не примет заказ).
+      const soldOut = !custom && !!pkg?.soldOut;
+      if (soldOut) note.hidden = true;
+      buyBtn.disabled = busy || soldOut || (fromBal && lastShort > 0 && !topupLimits);
       $('#mBuyT').textContent = $('#sItem').textContent;
       $('#mBuyP').textContent = $('#sTotal').textContent;
-      buyBtn.innerHTML = !fromBal ? 'Перейти к оплате <svg class="i"><use href="#i-arrow"/></svg>'
+      buyBtn.innerHTML = soldOut ? 'Нет в наличии' : !fromBal ? 'Перейти к оплате <svg class="i"><use href="#i-arrow"/></svg>'
         : lastShort ? `Пополнить баланс на ${rub(topupFor(lastShort))} <svg class="i"><use href="#i-plus"/></svg>`
         : 'Оплатить с баланса <svg class="i"><use href="#i-bolt"/></svg>';
     };
@@ -1320,7 +1327,7 @@
       });
     });
     const buy = async () => {
-      if (busy) return;
+      if (busy || (!custom && pkg?.soldOut)) return;
       if (payPick === 'BALANCE' && lastShort > 0) {
         // Не хватает на балансе: пополняем на недостающую сумму (вернёмся к этому товару — см. gameCtx).
         return showBalance({ amount: topupFor(lastShort) });

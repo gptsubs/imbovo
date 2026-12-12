@@ -439,6 +439,8 @@ window.API = (function () {
       deleteGameRequest: b => call('POST', 'admin/game-requests/delete', b),
       logs: () => call('GET', 'admin/log'),
       suppliers: refresh => call('GET', `admin/suppliers${refresh ? '?refresh=1' : ''}`),
+      health: refresh => call('GET', `admin/health${refresh ? '?refresh=1' : ''}`),
+      healthMute: (key, days) => call('POST', 'admin/health/mute', { key, days }),
       supplierSettings: b => call('POST', 'admin/suppliers/settings', b),
       supplierAuto: b => call('POST', 'admin/suppliers/auto', b),
       supplierMarkup: b => call('POST', 'admin/suppliers/markup', b),
