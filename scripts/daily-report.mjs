@@ -92,7 +92,8 @@ function dbFacts(date) {
   const reviews = one(`SELECT COUNT(*) n, AVG(rating) r FROM reviews WHERE created_at >= ? AND created_at < ?`, dA, dB);
   const topups = one(`SELECT COUNT(*) n, COALESCE(SUM(t.amount), 0) s FROM topups t WHERE t.status = 'paid' AND t.user_id NOT IN (SELECT id FROM users WHERE is_admin = 1) AND COALESCE(t.paid_at, t.updated_at) >= ? AND COALESCE(t.paid_at, t.updated_at) < ?`, dA, dB);
   const health = all(`SELECT kind, sev, COUNT(*) n FROM health_issues WHERE muted_until IS NULL OR muted_until < datetime('now') GROUP BY kind, sev`);
-  const metrika = all(`SELECT status, COUNT(*) n FROM metrika_conv WHERE created_at >= ? AND created_at < ? GROUP BY status`, dA, dB);
+  // Оплаты (заказы), а не строки: у первой покупки человека их две — «оплата» и «первая покупка».
+  const metrika = all(`SELECT status, COUNT(DISTINCT order_id) n FROM metrika_conv WHERE created_at >= ? AND created_at < ? GROUP BY status`, dA, dB);
   const totals = one(`SELECT COUNT(*) users FROM users WHERE is_admin = 0`);
   return { days: byDay, games, sources, refunds, admin, seo, reviews, topups, health, metrika, totals };
 }
@@ -102,7 +103,8 @@ function awaitSqlite() { if (!sqliteMod) throw new Error('sqlite_not_loaded'); r
 function srcGroup(s) {
   if (!s || typeof s !== 'object') return 'Прямой заход или нет данных';
   const u = String(s.utm_source || '').toLowerCase();
-  if (s.yclid || /^(yandex|yandex[_-]?direct|direct|ya[_-]?direct)$/.test(u)) return 'Яндекс Директ';
+  const paid = !s.utm_medium || /^(cpc|ppc|cpm|cpa|paid|paidsearch|display|context|direct)$/i.test(String(s.utm_medium));
+  if (s.yclid || (paid && /^(yandex|yandex[_-]?direct|direct|ya[_-]?direct)$/.test(u))) return 'Яндекс Директ';
   if (u) return `Метка: ${u.slice(0, 40)}`;
   if (s.inv) return 'Приглашение друга';
   let h = '';
@@ -329,7 +331,7 @@ function compose(date, F) {
     const h = (D.health || []).reduce((m, x) => { m[x.kind] = (m[x.kind] || 0) + x.n; return m; }, {});
     const hl = Object.entries(h).map(([k, n]) => `${HEALTH[k] || k} ${n}`).join(', ');
     const mk = Object.fromEntries((D.metrika || []).map(x => [x.status, x.n]));
-    const mline = Object.keys(mk).length ? `Метрика: оплат отправлено ${mk.sent || 0}${mk.error ? `, отклонено ${mk.error}` : ''}${mk.unknown ? `, без ответа ${mk.unknown}` : ''}${mk.pending ? `, в очереди ${mk.pending}` : ''}` : '';
+    const mline = Object.keys(mk).length ? `Метрика: оплат отправлено ${mk.sent || 0}${mk.error ? `, отклонено ${mk.error}` : ''}${mk.unknown ? `, без ответа ${mk.unknown}` : ''}${mk.pending ? `, в очереди ${mk.pending}` : ''}${mk.expired ? `, не успели уйти ${mk.expired}` : ''}` : '';
     if (hl || mline) L.push('', 'Внимание', ...(hl ? ['• В админке: ' + hl] : []), ...(mline ? ['• ' + mline] : []));
   }
   return L.join('\n');

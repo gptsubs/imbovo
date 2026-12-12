@@ -3,6 +3,12 @@
 // Метрика работает у всех, кроме выбравших «Только обязательные» cookie. Номер счётчика подставляет сервер (data-ym);
 // без него (тестовые копии) Метрика не загружается, а источник перехода запоминается как обычно.
 (() => {
+  // Возврат из входа через Telegram: данные входа приходят в адресе (#tgAuthResult=…). Забираем их раньше всего и убираем
+  // из адреса — ни счётчик, ни Вебвизор их не увидят. app.js возьмёт их из window.__vgTgAuth.
+  if (/^#tgAuthResult=/.test(location.hash)) {
+    window.__vgTgAuth = location.hash;
+    history.replaceState(null, '', location.pathname + location.search + '#/');
+  }
   const me = document.currentScript, ID = (me && me.dataset.ym) || '';
   const off = () => { try { return (JSON.parse(localStorage.getItem('vaigame-cookies')) || {}).level === 'necessary'; } catch (e) { return false; } };
   const secure = location.protocol === 'https:' ? '; Secure' : '';
@@ -10,6 +16,11 @@
   const delCookie = n => {
     const host = location.hostname, top = host.split('.').slice(-2).join('.');
     for (const d of ['', `; Domain=${host}`, `; Domain=.${top}`]) document.cookie = `${n}=; Path=/; Max-Age=0${d}`;
+  };
+  // Все cookie Метрики (_ym*), какие видит страница, и наша vg_src.
+  const delYmCookies = () => {
+    const names = document.cookie.split(';').map(c => c.split('=')[0].trim()).filter(n => /^_ym/.test(n));
+    for (const n of new Set(['vg_src', '_ym_uid', '_ym_d', '_ym_isad', '_ym_visorc', ...names])) delCookie(n);
   };
 
   // Откуда пришли: метки рекламной ссылки (utm_*, yclid Директа), сайт, с которого перешли, ссылка приглашения.
@@ -20,7 +31,7 @@
   function capture() {
     if (captured) return;
     captured = true;
-    if (/^#\/(auth-ok|auth-error|account\?)|[?&]topup=/.test(location.hash)) return;
+    if (/^#(tgAuthResult=|\/(auth-ok|auth-error|account\?))|[?&]topup=/.test(location.hash)) return;
     const qs = new URLSearchParams(location.search), s = {};
     for (const k of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term']) { const v = qs.get(k); if (v) s[k] = v.slice(0, 80); }
     const yclid = qs.get('yclid');
@@ -38,23 +49,30 @@
     setCookie('vg_src', v, 90);
   }
 
+  let running = false;
   function load() {
-    if (!ID || off() || window.ym) return;
-    window.ym = function () { (window.ym.a = window.ym.a || []).push(arguments); };
-    window.ym.l = Date.now();
-    const k = document.createElement('script');
-    k.async = true;
-    k.src = 'https://mc.yandex.ru/metrika/tag.js';
-    document.head.appendChild(k);
+    if (!ID || off() || running) return;
+    running = true;
+    if (!window.ym) {
+      window.ym = function () { (window.ym.a = window.ym.a || []).push(arguments); };
+      window.ym.l = Date.now();
+      const k = document.createElement('script');
+      k.async = true;
+      k.src = 'https://mc.yandex.ru/metrika/tag.js';
+      document.head.appendChild(k);
+    }
     window.dataLayer = window.dataLayer || [];
     // trackHash: страницы игр и кабинета — это #/game/…, #/account; без него Метрика видела бы одну главную.
     window.ym(ID, 'init', { webvisor: true, clickmap: true, trackLinks: true, accurateTrackBounce: true, trackHash: true, ecommerce: 'dataLayer', url: location.href, referrer: document.referrer });
   }
 
-  // «Только обязательные»: Метрику выключаем сразу (до перезагрузки она больше ничего не отправит) и стираем её cookie.
+  // «Только обязательные»: останавливаем счётчик (destruct — так Яндекс советует для SPA), запрещаем его до перезагрузки
+  // и стираем cookie Метрики и источник перехода. Снова «Принять все» — счётчик запустится заново, без перезагрузки.
   function disable() {
     if (ID) window['disableYaCounter' + ID] = true;
-    for (const n of ['vg_src', '_ym_uid', '_ym_d', '_ym_isad', '_ym_visorc', '_ym_hostIndex', '_ym_wasSynced', '_ym_debug', '_ym_fa']) delCookie(n);
+    if (ID && running && window.ym) { try { window.ym(ID, 'destruct'); } catch (e) {} }
+    running = false; captured = false;
+    delYmCookies();
     try { for (const k of Object.keys(localStorage)) if (/^_ym/.test(k)) localStorage.removeItem(k); } catch (e) {}
   }
 
@@ -65,10 +83,33 @@
       capture();
       load();
     },
+    // Работает ли Метрика сейчас (для покупок в «электронной коммерции»: без неё ничего не запоминаем).
+    on: () => !!ID && running && !off(),
     // Цель Метрики: order_create — оформил заказ, signup — регистрация. Оплаты отправляет сервер (офлайн-конверсии).
-    goal(name, params) { if (ID && window.ym && !off()) window.ym(ID, 'reachGoal', name, params || {}); },
+    goal(name, params) { if (ID && running && window.ym && !off()) window.ym(ID, 'reachGoal', name, params || {}); },
     // Электронная коммерция: detail — смотрит товар, add — оформил заказ, purchase — оплатил.
-    ecom(data) { if (ID && window.ym && !off()) (window.dataLayer = window.dataLayer || []).push({ ecommerce: { currencyCode: 'RUB', ...data } }); },
+    ecom(data) { if (ID && running && !off()) (window.dataLayer = window.dataLayer || []).push({ ecommerce: { currencyCode: 'RUB', ...data } }); },
   };
+  // Выбор в другой вкладке действует и здесь.
+  window.addEventListener('storage', e => {
+    if (e.key !== 'vaigame-cookies') return;
+    try { const lv = (JSON.parse(e.newValue) || {}).level; if (lv) window.VGTrack.consent(lv); } catch (x) {}
+  });
   if (!off()) { capture(); load(); }
+
+  // На странице документов (legal.html) — тот же выбор, что в баннере магазина.
+  const box = document.getElementById('cookieChoice');
+  if (box) {
+    const show = () => { document.getElementById('cookieNow').textContent = off() ? 'аналитика отключена' : 'аналитика включена'; };
+    box.hidden = false; show();
+    box.addEventListener('click', e => {
+      const b = e.target.closest('[data-consent]'); if (!b) return;
+      const level = b.dataset.consent;
+      try { localStorage.setItem('vaigame-cookies', JSON.stringify({ level, at: new Date().toISOString() })); } catch (x) {}
+      window.VGTrack.consent(level);
+      // Как в магазине: ещё не отправленные оплаты этого покупателя в Метрику не уйдут.
+      if (level === 'necessary') fetch('/api/analytics/off', { method: 'POST', headers: { 'X-Vaigame': '1', 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {});
+      show();
+    });
+  }
 })();

@@ -251,16 +251,17 @@
   <div id="view-game" hidden></div>
 
   <!-- ───────── Кабинет ───────── -->
-  <div id="view-account" hidden></div>
+  <div id="view-account" class="ym-hide-content" hidden></div>
 
   <!-- ───────── Все отзывы ───────── -->
   <div id="view-reviews" hidden></div>
 
   <!-- ───────── Пригласи друга ───────── -->
-  <div id="view-invite" hidden></div>
+  <div id="view-invite" class="ym-hide-content" hidden></div>
 
   <!--seo-->
 </div>
+<!-- ym-hide-content: Вебвизор Метрики не записывает содержимое — кабинет (коды, IP), вывод денег, вход, окно оплаты и активации, уведомления. -->
 
 <footer>
   <div class="f-top">
@@ -281,12 +282,12 @@
 
 <!-- ───────── Модалка входа ───────── -->
 <div class="modal" id="authModal" hidden>
-  <form class="dialog" id="authForm" novalidate>
+  <form class="dialog ym-hide-content" id="authForm" novalidate>
     <button type="button" class="icon-btn x" data-close aria-label="Закрыть"><svg class="i"><use href="#i-x"/></svg></button>
     <h2 id="authTitle">Вход в Vaigame</h2>
     <p class="sub-t" id="authSub">Чтобы видеть заказы и получать донат быстрее.</p>
     <div class="social" id="socialLogin"><button type="button" class="soc soc-telegram" data-provider="telegram" hidden><svg><use href="#b-telegram"/></svg><span>Telegram</span></button><button type="button" class="soc soc-google" data-provider="google" hidden><svg><use href="#b-google"/></svg><span>Google</span></button><button type="button" class="soc soc-steam" data-provider="steam" hidden><svg><use href="#b-steam"/></svg><span>Steam</span></button><button type="button" class="soc soc-discord" data-provider="discord" hidden><svg><use href="#b-discord"/></svg><span>Discord</span></button></div>
-    <p class="soc-note" id="socNote" hidden>Входя через соцсеть, вы принимаете <a href="legal.html#offer" target="_blank">оферту</a>, <a href="legal.html#privacy" target="_blank">политику обработки данных</a> и <a href="legal.html#cookies" target="_blank">cookie</a>.</p>
+    <p class="soc-note" id="socNote" hidden>Входя через соцсеть, вы принимаете <a href="legal.html#offer" target="_blank">оферту</a> и <a href="legal.html#privacy" target="_blank">политику обработки данных</a>.</p>
     <div class="or" id="socOr" hidden><span>или по email</span></div>
     <div class="tabs" role="tablist">
       <button type="button" class="on" data-mode="login">Вход</button>
@@ -295,7 +296,7 @@
     <label class="field" id="nameField" hidden><span>Имя или ник</span><input id="authName" autocomplete="nickname" maxlength="40"></label>
     <label class="field"><span>Email</span><input id="authEmail" type="email" autocomplete="email" required></label>
     <label class="field"><span>Пароль</span><input id="authPass" type="password" autocomplete="current-password" minlength="8" required></label>
-    <label class="check" id="consentRow" hidden><input type="checkbox" id="authConsent"><span>Принимаю <a href="legal.html#offer" target="_blank">оферту</a>, даю согласие на обработку персональных данных по <a href="legal.html#privacy" target="_blank">политике конфиденциальности</a> и на использование <a href="legal.html#cookies" target="_blank">cookie</a></span></label>
+    <label class="check" id="consentRow" hidden><input type="checkbox" id="authConsent"><span>Принимаю <a href="legal.html#offer" target="_blank">оферту</a> и даю согласие на обработку персональных данных по <a href="legal.html#privacy" target="_blank">политике конфиденциальности</a></span></label>
     <p class="err" id="authErr" hidden></p>
     <button class="cta" type="submit" id="authSubmit">Войти</button>
   </form>
@@ -303,19 +304,19 @@
 
 <!-- ───────── Модалка оплаты ───────── -->
 <div class="modal" id="payModal" hidden>
-  <div class="dialog" id="payBody"></div>
+  <div class="dialog ym-hide-content" id="payBody"></div>
 </div>
 
 <!-- ───────── Cookie ───────── -->
 <div class="cookie" id="cookie" hidden role="dialog" aria-label="Согласие на cookie">
-  <p><b>Мы используем cookie.</b> Обязательные нужны для входа в аккаунт и оформления заказов, аналитические (Яндекс Метрика) помогают делать сайт удобнее — их можно отключить. Подробнее в <a href="legal.html#cookies">политике cookie</a>.</p>
+  <p><b>Мы используем cookie.</b> Обязательные нужны для входа в аккаунт и заказов. Аналитические (Яндекс Метрика) показывают, откуда приходят покупатели и как пользуются сайтом; они включены, их можно отключить. Подробнее в <a href="legal.html#cookies">политике cookie</a>.</p>
   <div class="btns">
     <button class="cta" id="cookieAll" type="button">Принять все</button>
     <button class="cta ghost" id="cookieMin" type="button">Только обязательные</button>
   </div>
 </div>
 
-<div class="toast" id="toast" hidden></div>
+<div class="toast ym-hide-content" id="toast" hidden></div>
 
 <script src="metrika.js?v=1" data-ym=""></script>
 <script src="api.js?v=1797012075"></script>

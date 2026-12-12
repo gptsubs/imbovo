@@ -920,3 +920,10 @@ footer{margin-top:72px;background:var(--panel);color:var(--panel-ink);border-rad
 .f-games span{color:var(--panel-muted)}
 .f-games a:hover{color:var(--lime-hi)}
 @media (max-width:720px){.seo-grid{grid-template-columns:1fr}.seo-card{padding:18px}}
+/* Баннер cookie не закрывает «Ваш заказ» и кнопку оплаты: на широком экране он слева и уже правой колонки (380 px),
+   внизу страницы — место под него (--cookie-h ставит app.js), на телефоне панель «Оформить» поднимается над ним. */
+.cookie{margin:0;max-width:min(640px,calc(100vw - var(--side-w) - 470px))}
+.main{padding-bottom:var(--cookie-h,0px)}
+@media (max-width:1180px){.cookie{max-width:760px;margin:0 auto}}
+@media (max-width:900px){.m-buy{bottom:calc(max(12px,env(safe-area-inset-bottom,0px)) + var(--cookie-h,0px))}}
+.cookie-choice{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}

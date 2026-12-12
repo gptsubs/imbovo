@@ -128,18 +128,26 @@
     $('#cookie').hidden = true;
     // Яндекс Метрика (metrika.js) работает, пока посетитель не выбрал «Только обязательные»: выключаем или включаем её сразу.
     window.VGTrack?.consent(level);
+    // Сервер тоже перестаёт: ещё не отправленные оплаты этого покупателя в Метрику не уйдут.
+    if (level === 'necessary' && user) API.analyticsOff?.().catch(() => {});
   }
   // Метрика: цели и «электронная коммерция». Оплату как цель шлёт сервер; здесь — покупка для отчётов о товарах,
   // один раз на заказ (вернулся с оплаты, увидел оплату в «Моих покупках» или оплатил с баланса).
-  const ymGoal = (name, params) => window.VGTrack?.goal(name, params);
-  const ymProduct = o => ({ id: `${o.gameId}/${o.packageId || ''}`, name: o.title, brand: byId[o.gameId]?.name || o.gameId, price: o.amount - (o.fee || 0), quantity: 1 });
+  // Админы проверяют магазин своими заказами — в Метрику их действия не идут (как и оплаты с сервера).
+  const ymGoal = (name, params) => { if (!user?.isAdmin) window.VGTrack?.goal(name, params); };
+  const ymEcom = data => { if (!user?.isAdmin) window.VGTrack?.ecom(data); };
+  // Один id товара на всех шагах: у пополнения на свою сумму (Steam) — «topup».
+  const ymProduct = o => ({ id: `${o.gameId}/${o.packageId || 'topup'}`, name: o.title, brand: byId[o.gameId]?.name || o.gameId, price: o.amount - (o.fee || 0), quantity: 1 });
   function ymPurchase(o) {
-    if (!o || !['paid', 'processing', 'done'].includes(o.status)) return;
+    if (!o || !['paid', 'processing', 'done'].includes(o.status) || user?.isAdmin || !window.VGTrack?.on()) return;
     const seen = store.get('vaigame-ym-paid', []);
     if (!Array.isArray(seen) || seen.includes(o.id)) return;
     store.set('vaigame-ym-paid', [...seen, o.id].slice(-50));
-    window.VGTrack?.ecom({ purchase: { actionField: { id: o.id }, products: [ymProduct(o)] } });
+    ymEcom({ purchase: { actionField: { id: o.id }, products: [ymProduct(o)] } });
   }
+  window.addEventListener('storage', e => { if (e.key === 'vaigame-cookies' && e.newValue) $('#cookie').hidden = true; });
+  // Высота баннера — в --cookie-h: нижняя панель «Оформить» на телефоне поднимается над ним, а не прячется под него.
+  if (window.ResizeObserver) new ResizeObserver(() => document.documentElement.style.setProperty('--cookie-h', $('#cookie').hidden ? '0px' : $('#cookie').offsetHeight + 12 + 'px')).observe($('#cookie'));
   $('#cookieAll').onclick = () => setConsent('all');
   $('#cookieMin').onclick = () => setConsent('necessary');
   $('#cookieSettings').onclick = () => ($('#cookie').hidden = false);
@@ -465,7 +473,6 @@
   }).catch(() => {});
   function signedIn(u, how) {
     user = u;
-    if (!store.get('vaigame-cookies', null)) setConsent('all'); // согласие на cookie дано при регистрации; баннер больше не нужен
     if (u.isNew) ymGoal('signup');
     $('#authModal').hidden = true;
     renderUser();
@@ -488,7 +495,9 @@
   }));
   // Возврат с сайта провайдера: #/auth-ok, #/auth-error?причина или #tgAuthResult=… от Telegram.
   async function handleAuthReturn() {
-    const h = location.hash;
+    // #tgAuthResult=… metrika.js уже убрал из адреса (до Метрики) и оставил в window.__vgTgAuth.
+    const h = window.__vgTgAuth || location.hash;
+    window.__vgTgAuth = null;
     if (h.startsWith('#tgAuthResult=')) {
       const back = store.get('vaigame-after-auth', null); store.set('vaigame-after-auth', null);
       history.replaceState(null, '', location.pathname + location.search + (/^#\/[\w/?=&%.-]*$/.test(back || '') ? back : '#/'));
@@ -513,7 +522,6 @@
       history.replaceState(null, '', location.pathname + location.search + (/^#\/[\w/?=&%.-]*$/.test(back || '') ? back : '#/'));
       try { user = (await API.me()).user; } catch (e) {}
       if (user) {
-        if (!store.get('vaigame-cookies', null)) setConsent('all');
         if (/[?&]new=1/.test(h)) ymGoal('signup'); // аккаунт создан этим входом через соцсеть
         renderUser(); refreshOrdersDot(); toast(`Вы вошли. Привет, ${user.name}!`);
       }
@@ -545,7 +553,6 @@
       const r = await (authMode === 'register' ? API.register(data) : API.login(data));
       user = r.user;
       // Регистрация включает согласие на cookie, поэтому баннер больше не показываем.
-      if (authMode === 'register' && !store.get('vaigame-cookies', null)) setConsent('all');
       if (authMode === 'register') ymGoal('signup');
       $('#authModal').hidden = true;
       $('#authPass').value = '';
@@ -678,9 +685,11 @@
     if (!user) return openAuth('Войдите, чтобы оформить заказ.', () => checkout(payload, errEl, onCreated, onFailed));
     if (typeof payload === 'function') { payload = payload(); if (!payload) return; }
     try {
-      const { order, balance } = await API.createOrder(payload);
-      ymGoal('order_create', { order_price: order.amount - (order.fee || 0), currency: 'RUB' });
-      window.VGTrack?.ecom({ add: { products: [ymProduct(order)] } });
+      const { order, balance, repeat } = await API.createOrder(payload);
+      if (!repeat) { // повтор того же нажатия вернул уже созданный заказ — второй раз не считаем
+        ymGoal('order_create', { order_price: order.amount - (order.fee || 0), currency: 'RUB' });
+        ymEcom({ add: { products: [ymProduct(order)] } });
+      }
       ymPurchase(order); // с баланса — уже оплачен
       onCreated?.(order);
       setBalance(balance);
@@ -1072,7 +1081,7 @@
   function renderGame(g) {
     const recent = [g.id, ...store.get('vaigame-recent', []).filter(x => x !== g.id)].slice(0, 8);
     store.set('vaigame-recent', recent); renderRecent();
-    window.VGTrack?.ecom({ detail: { products: (g.packages.length ? g.packages.slice(0, 30) : [{ id: 'topup', title: 'пополнение' }])
+    ymEcom({ detail: { products: (g.packages.length ? g.packages.slice(0, 30) : [{ id: 'topup', title: 'пополнение' }])
       .map(p => ({ id: `${g.id}/${p.id}`, name: `${g.name}: ${p.title}`, brand: g.name, ...(p.price ? { price: p.price } : {}) })) } });
     const cat = catalog.categories.find(c => c.id === g.cat);
     const custom = !!g.custom;
@@ -1089,10 +1098,10 @@
     // Поля «куда зачислить»: у пакетов — в панели «Ваш заказ», у пополнения на свою сумму — в форме слева, рядом с суммой.
     const accHtml = `
           <div class="sum-acc">
-            <label class="field"><span>${esc(g.field.label)}</span><input id="gAccount" placeholder="${esc(g.field.placeholder)}" autocomplete="off"${isEmailField ? ` type="email" inputmode="email" value="${esc(user?.email || '')}"` : ''}></label>
+            <label class="field"><span>${esc(g.field.label)}</span><input id="gAccount" class="ym-hide-content ym-disable-keys" placeholder="${esc(g.field.placeholder)}" autocomplete="off"${isEmailField ? ` type="email" inputmode="email" value="${esc(user?.email || '')}"` : ''}></label>
             ${(g.extra || []).map(f => f.options
               ? `<label class="field x-field"><span>${esc(f.label)}</span><select data-extra="${esc(f.key)}" required><option value="">Выберите</option>${f.options.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('')}</select></label>`
-              : `<label class="field x-field"><span>${esc(f.label)}</span><input data-extra="${esc(f.key)}" placeholder="${esc(f.placeholder || '')}" autocomplete="off"${/\\d/.test(f.pattern || '') ? ' inputmode="numeric"' : ''}></label>${f.hint ? `<p class="note">${esc(f.hint)}</p>` : ''}`).join('')}
+              : `<label class="field x-field"><span>${esc(f.label)}</span><input data-extra="${esc(f.key)}" class="ym-hide-content ym-disable-keys" placeholder="${esc(f.placeholder || '')}" autocomplete="off"${/\\d/.test(f.pattern || '') ? ' inputmode="numeric"' : ''}></label>${f.hint ? `<p class="note">${esc(f.hint)}</p>` : ''}`).join('')}
             <p class="err" id="gAccErr" hidden></p>
             <p class="note" id="gAccNote">${g.field.format === 'steam' ? 'Нужен логин для входа в Steam, а не ник из профиля. ' : ''}${isEmailField ? 'Код появится в «Моих покупках».' : 'Проверьте данные перед оплатой.'} Пароль от аккаунта мы не спрашиваем никогда.</p>
           </div>`;

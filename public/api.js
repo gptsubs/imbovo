@@ -394,6 +394,7 @@ window.API = (function () {
     profile: () => call('GET', 'me/profile'),
     setAvatar: image => call('POST', 'me/avatar', { image }),
     setName: name => call('POST', 'me/name', { name }),
+    analyticsOff: () => call('POST', 'analytics/off', {}),
     linkStart: provider => {
       try { if (provider === 'telegram') localStorage.setItem('vaigame-tg-link', '1'); } catch (e) {}
       location.href = `api/auth/${provider}/start?link=1`;

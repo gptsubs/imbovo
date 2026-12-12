@@ -531,7 +531,8 @@ const srcHost = s => { try { return new URL(s.ref).hostname.replace(/^www\./, ''
 function srcGroup(s) {
   if (!s) return 'Прямой заход или нет данных';
   const u = String(s.utm_source || '').toLowerCase();
-  if (s.yclid || /^(yandex|yandex[_-]?direct|direct|ya[_-]?direct)$/.test(u)) return 'Яндекс Директ';
+  const paid = !s.utm_medium || /^(cpc|ppc|cpm|cpa|paid|paidsearch|display|context|direct)$/i.test(String(s.utm_medium));
+  if (s.yclid || (paid && /^(yandex|yandex[_-]?direct|direct|ya[_-]?direct)$/.test(u))) return 'Яндекс Директ';
   if (u) return `Метка: ${u.slice(0, 40)}`;
   if (s.inv) return 'Приглашение друга';
   const h = srcHost(s);
@@ -3981,8 +3982,10 @@ function statsDetail(S, P) {
 function statsSources(P) {
   const by = new Map();
   const row = g => by.get(g) || by.set(g, { group: g, regs: 0, created: 0, paid: 0, revenue: 0 }).get(g);
-  for (const u of db.prepare('SELECT src FROM users WHERE created_at >= ? AND created_at < ?').all(P.A, P.B)) row(srcGroup(srcClean(u.src))).regs++;
-  for (const o of db.prepare(`SELECT o.src, o.amount, ${STAT_PAID} paid FROM orders o WHERE o.created_at >= ? AND o.created_at < ?`).all(P.A, P.B)) {
+  // Без админов: их регистрации и заказы — проверки магазина.
+  for (const u of db.prepare('SELECT src FROM users WHERE is_admin = 0 AND created_at >= ? AND created_at < ?').all(P.A, P.B)) row(srcGroup(srcClean(u.src))).regs++;
+  for (const o of db.prepare(`SELECT o.src, o.amount, ${STAT_PAID} paid FROM orders o WHERE o.created_at >= ? AND o.created_at < ?
+      AND o.user_id NOT IN (SELECT id FROM users WHERE is_admin = 1)`).all(P.A, P.B)) {
     const r = row(srcGroup(srcClean(o.src)));
     r.created++;
     if (o.paid) { r.paid++; r.revenue += o.amount; }
@@ -4331,7 +4334,7 @@ async function healthTick() {
 // засчитал бы оплату дважды, поэтому сами не повторяем. Особый режим Метрики (с 2026 г.): визиты из Директа — 10 дней.
 const YM_GOAL_PAY = 'vaigame_payment', YM_GOAL_FIRST = 'vaigame_first_purchase', YM_DAYS = 10;
 const YM_GOALS = [[YM_GOAL_PAY, 'Оплаченный заказ (с сервера)'], [YM_GOAL_FIRST, 'Первая оплаченная покупка (с сервера)']];
-let ymBusy = false, ymGoalsOk = false, ymLastError = null, ymLastOkAt = 0;
+let ymBusy = false, ymGoalsOk = false, ymLastError = null, ymLastOkAt = 0, ymPauseUntil = 0;
 function ymQueue(o) {
   if (!METRIKA_ID) return;
   const s = srcClean(o.src), clientId = /^\d{5,30}$/.test(o.ym_uid || '') ? o.ym_uid : null, yclid = s?.yclid || null;
@@ -4365,12 +4368,22 @@ async function ymEnsureGoals() {
   ymGoalsOk = true;
 }
 const ymFail = e => { ymLastError = { at: new Date().toISOString(), message: String(e.message).slice(0, 200) }; };
+// Сверка: оплаченный заказ с ClientID или yclid, но без строки в очереди (сбой между оплатой и очередью) — ставим в очередь.
+function ymReconcile() {
+  const rows = db.prepare(`SELECT o.* FROM orders o JOIN users u ON u.id = o.user_id
+    WHERE u.is_admin = 0 AND o.status IN ('paid', 'processing', 'done') AND o.created_at > datetime('now', '-${YM_DAYS} days')
+      AND (o.ym_uid IS NOT NULL OR o.src LIKE '%"yclid"%') AND NOT EXISTS (SELECT 1 FROM metrika_conv m WHERE m.key = 'pay|' || o.id)
+    ORDER BY o.created_at LIMIT 50`).all();
+  for (const o of rows) { try { ymQueue(o); } catch (e) { console.error('metrika reconcile:', o.id, e.message); } }
+}
 async function ymUpload() {
-  if (!METRIKA_ID || !METRIKA_TOKEN || ymBusy) return;
+  // После «слишком много запросов» (429) вся очередь ждёт: 1, 2, 4… минуты, не больше часа.
+  if (!METRIKA_ID || !METRIKA_TOKEN || ymBusy || Date.now() < ymPauseUntil) return;
   ymBusy = true;
   try {
+    ymReconcile();
     db.prepare(`UPDATE metrika_conv SET status = 'expired', error = ? WHERE status = 'pending' AND conv_at < ?`)
-      .run(`Не отправилась за ${YM_DAYS} дней — Метрика её уже не примет`, Math.floor(Date.now() / 1000) - YM_DAYS * 86400);
+      .run(`Не отправилась за ${YM_DAYS} дней — Метрика уже не свяжет её с рекламным визитом`, Math.floor(Date.now() / 1000) - YM_DAYS * 86400);
     const rows = db.prepare(`SELECT * FROM metrika_conv WHERE status = 'pending' ORDER BY created_at, key LIMIT 20`).all();
     if (rows.length) await ymEnsureGoals();
     for (const r of rows) {
@@ -4386,23 +4399,28 @@ async function ymUpload() {
         ymLastOkAt = Date.now();
         ymLastError = null;
       } catch (e) {
-        const st = e.status === 429 ? (r.attempts + 1 >= 5 ? 'error' : 'pending') : e.status >= 400 && e.status < 500 ? 'error' : 'unknown';
+        const st = e.status === 429 ? (r.attempts + 1 >= 8 ? 'error' : 'pending') : e.status >= 400 && e.status < 500 ? 'error' : 'unknown';
         db.prepare('UPDATE metrika_conv SET status = ?, error = ? WHERE key = ?').run(st, String(e.message).slice(0, 200), r.key);
         ymFail(e);
         console.error('metrika upload:', r.key, e.message);
-        if (e.status === 429) break;
+        if (e.status === 429) { ymPauseUntil = Date.now() + Math.min(3600e3, 60e3 * 2 ** Math.min(r.attempts, 6)); break; }
       }
     }
-    // Связала ли Метрика оплату с визитом: спрашиваем раз в 10 минут, пока ответ не окончательный.
+    // Обработала ли Метрика загрузку (PROCESSED) или не нашла ни одного визита (LINKAGE_FAILURE): раз в 10 минут, пока ответ
+    // не окончательный. Сколько строк связалось с визитами, API не говорит — это видно в настройках счётчика («Загрузка данных»).
     const ups = db.prepare(`SELECT upload_id FROM metrika_conv WHERE status = 'sent' AND upload_id IS NOT NULL
       AND COALESCE(upload_status, '') NOT IN ('PROCESSED', 'LINKAGE_FAILURE') AND sent_at > datetime('now', '-21 days')
       AND (checked_at IS NULL OR checked_at < datetime('now', '-10 minutes')) GROUP BY upload_id ORDER BY MIN(COALESCE(checked_at, '')) LIMIT 20`).all();
     for (const u of ups) {
       try {
         const x = (await ymApi('GET', `/offline_conversions/uploading/${encodeURIComponent(u.upload_id)}`))?.uploading;
-        if (x) db.prepare(`UPDATE metrika_conv SET upload_status = ?, linked = ?, checked_at = datetime('now') WHERE upload_id = ?`)
-          .run(x.status || null, x.linked_quantity ?? null, u.upload_id);
-      } catch (e) { console.error('metrika status:', u.upload_id, e.message); }
+        if (x) db.prepare(`UPDATE metrika_conv SET upload_status = ?, checked_at = datetime('now') WHERE upload_id = ?`).run(x.status || null, u.upload_id);
+      } catch (e) {
+        // Ошибку не повторяем сразу: следующая попытка — через 10 минут, после 429 ждёт вся очередь.
+        db.prepare(`UPDATE metrika_conv SET checked_at = datetime('now') WHERE upload_id = ?`).run(u.upload_id);
+        console.error('metrika status:', u.upload_id, e.message);
+        if (e.status === 429) { ymPauseUntil = Date.now() + 120e3; break; }
+      }
     }
   } catch (e) {
     ymFail(e);
@@ -4412,12 +4430,15 @@ async function ymUpload() {
 // Для «Статистики»: что ушло в Метрику за 30 дней и связалось ли с визитами.
 function ymStats() {
   if (!METRIKA_ID) return null;
-  const c = db.prepare(`SELECT COALESCE(SUM(status = 'sent'), 0) sent, COALESCE(SUM(status IN ('pending', 'sending')), 0) pending,
-      COALESCE(SUM(status = 'error'), 0) error, COALESCE(SUM(status = 'unknown'), 0) unknown, COALESCE(SUM(status = 'expired'), 0) expired,
-      COALESCE(SUM(status = 'sent' AND upload_status = 'PROCESSED' AND linked > 0), 0) linked,
-      COALESCE(SUM(status = 'sent' AND (upload_status = 'LINKAGE_FAILURE' OR (upload_status = 'PROCESSED' AND linked = 0))), 0) unlinked,
-      COALESCE(SUM(status = 'sent' AND goal = ?), 0) firstSent
-    FROM metrika_conv WHERE created_at > datetime('now', '-30 days')`).get(YM_GOAL_FIRST);
+  // У первой покупки человека две строки (цели «оплата» и «первая покупка»): переданные оплаты считаем по первой цели,
+  // проблемы — по заказам (одна оплата с двумя неотправленными строками — одна проблема). failed — не ушли совсем.
+  const c = db.prepare(`SELECT COALESCE(SUM(status = 'sent' AND goal = :pay), 0) sent, COALESCE(SUM(status = 'sent' AND goal = :first), 0) firstSent,
+      COUNT(DISTINCT CASE WHEN status IN ('pending', 'sending') THEN order_id END) pending,
+      COUNT(DISTINCT CASE WHEN status = 'error' THEN order_id END) error, COUNT(DISTINCT CASE WHEN status = 'unknown' THEN order_id END) unknown,
+      COUNT(DISTINCT CASE WHEN status = 'expired' THEN order_id END) expired,
+      COUNT(DISTINCT CASE WHEN status IN ('error', 'unknown', 'expired') THEN order_id END) failed,
+      COALESCE(SUM(status = 'sent' AND goal = :pay AND upload_status = 'LINKAGE_FAILURE'), 0) unlinked
+    FROM metrika_conv WHERE created_at > datetime('now', '-30 days')`).get({ pay: YM_GOAL_PAY, first: YM_GOAL_FIRST });
   return { id: METRIKA_ID, token: !!METRIKA_TOKEN, ...c, lastError: ymLastError, lastOkAt: isoMs(ymLastOkAt) };
 }
 // Одной фразой — для сводки в Telegram (в админке то же самое показывает admin.js).
@@ -4433,9 +4454,13 @@ function ymHealthText(i) {
 // Для «Внимания»: оплаты не уходят в Метрику — Директ не узнает о продажах.
 function ymHealth() {
   if (!METRIKA_ID) return null;
-  const c = db.prepare(`SELECT COALESCE(SUM(status = 'pending' AND created_at < datetime('now', '-1 hour')), 0) late,
-      COALESCE(SUM(status = 'error'), 0) error, COALESCE(SUM(status = 'unknown'), 0) unknown, COALESCE(SUM(status = 'expired'), 0) expired
-    FROM metrika_conv WHERE created_at > datetime('now', '-7 days')`).get();
+  // Ошибки — за 7 дней; просроченные (через ${YM_DAYS} дней после оплаты) — ещё 7 дней после просрочки.
+  // Считаем оплаты (заказы), а не строки: у первой покупки их две.
+  const c = db.prepare(`SELECT COUNT(DISTINCT CASE WHEN status = 'pending' AND created_at < datetime('now', '-1 hour') THEN order_id END) late,
+      COUNT(DISTINCT CASE WHEN status = 'error' AND created_at > datetime('now', '-7 days') THEN order_id END) error,
+      COUNT(DISTINCT CASE WHEN status = 'unknown' AND created_at > datetime('now', '-7 days') THEN order_id END) unknown,
+      COUNT(DISTINCT CASE WHEN status = 'expired' THEN order_id END) expired
+    FROM metrika_conv WHERE created_at > datetime('now', '-${YM_DAYS + 7} days')`).get();
   if (METRIKA_TOKEN && !c.late && !c.error && !c.unknown && !c.expired) return null;
   return { name: 'Яндекс Метрика', noToken: !METRIKA_TOKEN, ...c, lastError: ymLastError?.message || null };
 }
@@ -4456,6 +4481,12 @@ function indexNowKey() {
 const seoState = () => parseJson(getSetting('seo_pages'), {});
 // Сверка страниц: новые и изменённые (отпечаток — заголовок, описание, цены) получают дату изменения и ждут отправки;
 // пропавшие (игру скрыли) отправляем один раз, чтобы поисковик увидел 404 и убрал страницу.
+// Не дошло (сеть, 429, 5xx) — повторяем через 15, 30 и 60 минут, дальше — в обычной сверке раз в 6 часов.
+let seoFails = 0;
+function seoRetryLater() {
+  if (++seoFails > 3) return;
+  setTimeout(() => seoSync().catch(e => console.error('seo sync:', e.message)), 15 * 60e3 * 2 ** (seoFails - 1)).unref();
+}
 async function seoSync() {
   const cat = getEffectiveCatalog({ includeHidden: false });
   const st = seoState(), now = new Date().toISOString();
@@ -4475,8 +4506,15 @@ async function seoSync() {
       for (const u of todo) if (fresh[u]) { fresh[u].sent = fresh[u].fp; if (fresh[u].fp === 'gone') delete fresh[u]; }
       setSetting('seo_pages', JSON.stringify(fresh));
       logAdmin({ name: 'SEO' }, 'seo.indexnow', null, `${todo.length} адресов`);
-    } else console.error('IndexNow:', r.status, (await r.text().catch(() => '')).slice(0, 200));
-  } catch (e) { console.error('IndexNow:', e.message); }
+      seoFails = 0;
+    } else {
+      console.error('IndexNow:', r.status, (await r.text().catch(() => '')).slice(0, 200));
+      if (r.status === 429 || r.status >= 500) seoRetryLater();
+    }
+  } catch (e) {
+    console.error('IndexNow:', e.message, e.cause?.code || e.cause?.message || '');
+    seoRetryLater();
+  }
 }
 function sendHtml(res, html) {
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
@@ -5821,6 +5859,17 @@ const routes = {
     return { user: { ...user, avatar: file ? `avatars/${file}` : null } };
   },
 
+  // «Только обязательные» cookie: ещё не отправленные оплаты покупателя в Метрику не уйдут, а у неоплаченных заказов
+  // стираем ClientID и yclid (по ним Метрика нашла бы визит). Новые заказы и так без них: cookie Метрики браузер стёр.
+  'POST /api/analytics/off': ({ user }) => {
+    if (!user) return { ok: true };
+    inTx(() => {
+      db.prepare(`UPDATE orders SET ym_uid = NULL, src = CASE WHEN json_valid(src) THEN json_remove(src, '$.yclid') ELSE NULL END
+        WHERE user_id = ? AND status = 'pending' AND (ym_uid IS NOT NULL OR src LIKE '%"yclid"%')`).run(user.id);
+      db.prepare(`UPDATE metrika_conv SET status = 'canceled', error = 'Покупатель отключил аналитику' WHERE user_id = ? AND status = 'pending'`).run(user.id);
+    });
+    return { ok: true };
+  },
   'POST /api/me/name': ({ user, body }) => {
     requireUser(user);
     const name = String(body.name || '').replace(/\s+/g, ' ').trim().slice(0, 40);
@@ -5969,7 +6018,7 @@ const routes = {
     // Повтор того же нажатия (двойной клик, обрыв связи) возвращает уже созданный заказ, а не создаёт второй.
     const reqKey = typeof body.reqKey === 'string' && /^[\w-]{8,64}$/.test(body.reqKey) ? body.reqKey : null;
     const prev = reqKey && db.prepare('SELECT * FROM orders WHERE user_id = ? AND req_key = ?').get(user.id, reqKey);
-    if (prev) return { order: publicOrder(prev), balance: balanceOf(user.id) };
+    if (prev) return { order: publicOrder(prev), balance: balanceOf(user.id), repeat: true };
     const eff = getEffectiveCatalog({ includeHidden: false });
     const game = eff.games.find(g => g.id === body.gameId);
     if (!game || game.partner) throw httpError(400, 'Такой игры нет в каталоге или она временно скрыта.');
@@ -6363,7 +6412,10 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   const url = new URL(req.url, 'http://x');
   // Страницы магазина — с Метрикой (если задан счётчик). Админка и API — без неё, и во фрейм их не встроить никому.
-  const ym = !!METRIKA_ID && !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/admin');
+  // Путь — тот, что откроет serveStatic: раскодированный и без ../ (/%61dmin.html — тоже админка).
+  let realPath = url.pathname;
+  try { realPath = path.posix.normalize(decodeURIComponent(url.pathname)); } catch {}
+  const ym = !!METRIKA_ID && !realPath.startsWith('/api/') && !realPath.startsWith('/admin');
   if (!ym) res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Content-Security-Policy', ym ? CSP_YM : CSP);
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()');
