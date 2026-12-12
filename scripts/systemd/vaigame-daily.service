@@ -10,10 +10,12 @@ Type=oneshot
 User=root
 Environment=TZ=Europe/Moscow
 Environment=DAILY_STATE=/var/lib/vaigame-daily
-# Ключи — только через credentials: Метрика (как у сайта), Вебмастер (тот же аккаунт Яндекса), бот T3.
+# Ключи — только через credentials: Метрика (как у сайта), Вебмастер (тот же аккаунт Яндекса), бот T3,
+# сервисный аккаунт Google Search Console (общий с GPTSubs; отчёт читает только ресурс vaigame.com).
 LoadCredential=metrika-token:/root/.metrika_token
 LoadCredential=webmaster-token:/etc/gptsubs-seo/yandex-seo-token
 LoadCredential=telegram-token:/etc/gptsubs-seo/telegram-token
+LoadCredential=google-key:/etc/gptsubs-seo/google-search-console.json
 ExecStart=/usr/bin/flock -n /run/vaigame-daily.lock /usr/local/bin/node --disable-warning=ExperimentalWarning /opt/vaigame/app/scripts/daily-report.mjs
 StateDirectory=vaigame-daily
 StateDirectoryMode=0700

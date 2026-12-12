@@ -1,7 +1,7 @@
 // Ежедневный отчёт Vaigame в Telegram: тема «Vaigame · ежедневный отчёт» в группе T3 CODE (бот T3_my_code_bot),
 // как SEO-отчёты GPTSubs. Каждый день в 10:00 МСК (vaigame-daily.timer, от root) за вчерашний день по Москве:
 // что сделано за сутки (выпуски сайта, правки в админке), посетители (Метрика), покупатели (база, без заказов админов),
-// поиск (Яндекс Вебмастер), «Внимание» — всё против позавчера и среднего за 7 дней, и выводы Claude по этим цифрам.
+// поиск (Яндекс Вебмастер, Google Search Console), «Внимание» — всё против позавчера и среднего за 7 дней, и выводы Claude по этим цифрам.
 //
 //   node daily-report.mjs                    отчёт за вчера; отправляет, если за этот день ещё не отправлял
 //   node daily-report.mjs --dry              только напечатать (и выводы Claude), ничего не отправлять
@@ -9,10 +9,12 @@
 //   node daily-report.mjs --intro            первое сообщение в тему: что здесь будет
 //   node daily-report.mjs --db-facts --date=…  внутренний шаг: цифры из базы (root запускает его от пользователя vaigame)
 //
-// Ключи — только из файлов (systemd LoadCredential): metrika-token, webmaster-token, telegram-token.
-// Настройки — /etc/vaigame-daily/config.json: { metrikaId, webmasterHost, telegram: { botUsername, botId, chatId, topicId } }.
+// Ключи — только из файлов (systemd LoadCredential): metrika-token, webmaster-token, telegram-token, google-key
+// (сервисный аккаунт Search Console, общий с GPTSubs: читаем только ресурс vaigame.com).
+// Настройки — /etc/vaigame-daily/config.json: { metrikaId, webmasterHost, googleSite?, telegram: { botUsername, botId, chatId, topicId } }.
 import fs from 'node:fs';
 import path from 'node:path';
+import { sign } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -218,6 +220,65 @@ async function webmaster(cfg, date) {
   return out;
 }
 
+// ───────── Google Search Console ─────────
+// Только чтение и только ресурс vaigame.com: сервисный аккаунт общий с GPTSubs, gptsubs.com не трогаем.
+const GSC_SITE = /^(https:\/\/vaigame\.com\/|sc-domain:vaigame\.com)$/;
+async function google(cfg, date) {
+  const raw = readCred('google-key');
+  const site = cfg.googleSite || 'https://vaigame.com/';
+  if (!raw) return { error: 'нет ключа' };
+  if (!GSC_SITE.test(site)) return { error: 'ресурс не vaigame.com' };
+  const cred = JSON.parse(raw);
+  const enc = v => Buffer.from(JSON.stringify(v)).toString('base64url');
+  const now = Math.floor(Date.now() / 1000);
+  const unsigned = enc({ alg: 'RS256', typ: 'JWT' }) + '.' + enc({ iss: cred.client_email, scope: 'https://www.googleapis.com/auth/webmasters.readonly', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 });
+  const assertion = unsigned + '.' + sign('RSA-SHA256', Buffer.from(unsigned), cred.private_key).toString('base64url');
+  const t = await (await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }).toString(), signal: AbortSignal.timeout(60e3) })).json().catch(() => ({}));
+  if (!t.access_token) throw new Error('Google: вход сервисного аккаунта не удался');
+  const api = async (method, url, body) => {
+    const r = await fetch(url, { method, headers: { Authorization: 'Bearer ' + t.access_token, 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(60e3) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(`Google ${r.status}${j.error?.message ? ': ' + String(j.error.message).slice(0, 100) : ''}`);
+    return j;
+  };
+  const sb = 'https://www.googleapis.com/webmasters/v3/sites/' + encodeURIComponent(site);
+  const out = { site };
+  const soft = async (key, fn) => { try { out[key] = await fn(); } catch (e) { out[key] = { error: String(e.message).slice(0, 140) }; } };
+  // Показы и клики по дням (Google отдаёт их с задержкой 2–3 дня; dataState all — вместе с неокончательными).
+  await soft('days', async () => {
+    const j = await api('POST', sb + '/searchAnalytics/query', { startDate: addDays(date, -20), endDate: date, dimensions: ['date'], type: 'web', dataState: 'all', rowLimit: 100 });
+    return Object.fromEntries((j.rows || []).map(r => [r.keys[0], { clicks: r.clicks, shows: r.impressions, pos: r.position }]));
+  });
+  await soft('queries', async () => {
+    const j = await api('POST', sb + '/searchAnalytics/query', { startDate: addDays(date, -6), endDate: date, dimensions: ['query'], type: 'web', dataState: 'all', rowLimit: 8 });
+    return (j.rows || []).map(r => ({ q: String(r.keys[0]).slice(0, 80), shows: r.impressions, clicks: r.clicks, pos: r.position }));
+  });
+  await soft('sitemap', async () => {
+    const s = ((await api('GET', sb + '/sitemaps')).sitemap || []).find(x => x.path === 'https://vaigame.com/sitemap.xml');
+    return s ? { submitted: s.lastSubmitted || null, downloaded: s.lastDownloaded || null, errors: Number(s.errors || 0), urls: (s.contents || []).reduce((n, c) => n + Number(c.submitted || 0), 0) } : null;
+  });
+  // Сколько страниц карты сайта уже в индексе: «Проверка URL» по каждой (до 100 адресов; лимит Google — 2000 в сутки).
+  await soft('index', async () => {
+    const xml = await (await fetch('https://vaigame.com/sitemap.xml', { signal: AbortSignal.timeout(30e3) })).text();
+    const urls = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1].trim()).filter(u => u.startsWith('https://vaigame.com/')).slice(0, 100);
+    let i = 0, checked = 0, indexed = 0;
+    const worker = async () => {
+      while (i < urls.length) {
+        const u = urls[i++];
+        try {
+          const j = await api('POST', 'https://searchconsole.googleapis.com/v1/urlInspection/index:inspect', { siteUrl: site, inspectionUrl: u, languageCode: 'ru-RU' });
+          checked++;
+          if (j.inspectionResult?.indexStatusResult?.verdict === 'PASS') indexed++;
+        } catch {}
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+    return { total: urls.length, checked, indexed };
+  });
+  return out;
+}
+
 // ───────── что сделано: выпуски сайта ─────────
 function deploys(date) {
   const A = Date.parse(date + 'T00:00:00Z') - MSK, B = A + DAY;
@@ -333,7 +394,23 @@ function compose(date, F) {
     }
     if (Array.isArray(W.queries) && W.queries.length) L.push('• Запросы: ' + W.queries.slice(0, 5).map(q => `«${q.q}» ${fmt(q.shows)} пок., ${fmt(q.clicks)} кл.${q.pos ? ', поз. ' + Math.round(q.pos) : ''}`).join('; '));
   }
-  L.push(`• Google: ${F.google || 'не подключён'}`);
+  const G = F.google;
+  if (!G || G.error) L.push(`• Google: нет данных (${G?.error || 'не ответил'})`);
+  else {
+    const D = G.days && !G.days.error ? G.days : null;
+    const sum = (to, k) => { let s = 0; for (let i = 0; i < 7; i++) s += D[addDays(to, -i)]?.[k] || 0; return s; };
+    if (D && Object.keys(D).length) {
+      const sh = sum(date, 'shows'), pr = sum(addDays(date, -7), 'shows');
+      L.push(`• Google за 7 дней (по ${human(date).replace(/ \(.*/, '')}): показы ${fmt(sh)} (неделей раньше ${fmt(pr)}), клики ${fmt(sum(date, 'clicks'))} (${fmt(sum(addDays(date, -7), 'clicks'))}); последние 2–3 дня Google дополняет позже`);
+    } else if (D) L.push('• Google: показов пока нет');
+    else L.push(`• Google: показы недоступны (${G.days?.error || 'нет ответа'})`);
+    const ix = G.index && !G.index.error ? G.index : null;
+    if (ix?.checked) L.push(`• В индексе Google ${fmt(ix.indexed)} из ${fmt(ix.total)} страниц карты сайта${ix.checked < ix.total ? ` (проверено ${fmt(ix.checked)})` : ''}`);
+    const sm = G.sitemap && !G.sitemap.error ? G.sitemap : null;
+    if (sm) L.push(`• Карта сайта в Google: ${sm.downloaded ? `прочитана ${sm.downloaded.slice(0, 10)}, адресов ${fmt(sm.urls)}${sm.errors ? `, ошибок ${fmt(sm.errors)}` : ''}` : 'отправлена, Google её ещё не прочитал'}`);
+    else if (G.sitemap === null) L.push('• Карта сайта в Google не отправлена');
+    if (Array.isArray(G.queries) && G.queries.length) L.push('• Запросы Google: ' + G.queries.slice(0, 5).map(q => `«${q.q}» ${fmt(q.shows)} пок., ${fmt(q.clicks)} кл., поз. ${Math.round(q.pos)}`).join('; '));
+  }
 
   // Внимание
   if (D && !D.error) {
@@ -423,7 +500,7 @@ async function main() {
   F.metrika = await soft(() => metrika(cfg, date), 'Метрика не ответила');
   F.webmaster = await soft(() => webmaster(cfg, date), 'Вебмастер не ответил');
   F.deploys = deploys(date);
-  F.google = cfg.google ? 'подключение в работе' : 'не подключён';
+  F.google = await soft(() => google(cfg, date), 'Google не ответил');
   let text = compose(date, F);
   const ai = ARGS.get('no-ai') ? null : aiAnalyze(date, text, F);
   if (ai && !ai.error && (ai.findings.length || ai.next.length)) {
