@@ -19,9 +19,8 @@ StateDirectory=vaigame-daily
 StateDirectoryMode=0700
 UMask=0077
 PrivateTmp=true
-NoNewPrivileges=true
 ProtectSystem=strict
-# База читается от vaigame (runuser), выводы пишет Claude от claude-desktop (runuser).
+# База читается от vaigame, выводы пишет Claude от claude-desktop — через runuser (поэтому без NoNewPrivileges: с ним runuser не меняет пользователя).
 ReadWritePaths=/opt/vaigame/data /home/claude-desktop
 ProtectKernelTunables=true
 ProtectKernelModules=true
