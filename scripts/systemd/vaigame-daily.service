@@ -1,0 +1,31 @@
+# Ежедневный отчёт Vaigame в Telegram (тема «Vaigame · ежедневный отчёт» в группе T3 CODE).
+# Установка: cp в /etc/systemd/system, настройки — /etc/vaigame-daily/config.json (без ключей).
+[Unit]
+Description=Vaigame: ежедневный отчёт в Telegram
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+Environment=TZ=Europe/Moscow
+Environment=DAILY_STATE=/var/lib/vaigame-daily
+# Ключи — только через credentials: Метрика (как у сайта), Вебмастер (тот же аккаунт Яндекса), бот T3.
+LoadCredential=metrika-token:/root/.metrika_token
+LoadCredential=webmaster-token:/etc/gptsubs-seo/yandex-seo-token
+LoadCredential=telegram-token:/etc/gptsubs-seo/telegram-token
+ExecStart=/usr/bin/flock -n /run/vaigame-daily.lock /usr/local/bin/node --disable-warning=ExperimentalWarning /opt/vaigame/app/scripts/daily-report.mjs
+StateDirectory=vaigame-daily
+StateDirectoryMode=0700
+UMask=0077
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectSystem=strict
+# База читается от vaigame (runuser), выводы пишет Claude от claude-desktop (runuser).
+ReadWritePaths=/opt/vaigame/data /home/claude-desktop
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+TimeoutStartSec=900
