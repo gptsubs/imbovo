@@ -3659,7 +3659,7 @@ function healthScan() {
   const weights = lotWeights(eff.games);
   const top = new Set([...weights].sort((a, b) => b[1] - a[1]).slice(0, HEALTH_TOP).map(([k]) => k));
   const maxLoss = supMaxLossPct();
-  const found = new Map(), uncertain = new Set(), cheapest = {};
+  const found = new Map(), uncertain = new Set(), unknown = new Set(), cheapest = {}, nopay = [];
   const add = (kind, sev, key, lot, supplier, info) => found.set(key, { key, kind, sev, lot, supplier, info });
   for (const r of rows) {
     if (r.hidden || !r.offers) continue;
@@ -3676,10 +3676,13 @@ function healthScan() {
         pick: r.pick ? supplierName(r.pick) : null, alt: r.pick ? all.filter(x => x.sid !== r.pick && st.get(x) === 'ok').map(x => x.name) : [] });
       continue;
     }
-    if (state !== 'ok') continue;
+    if (state !== 'ok') { unknown.add(lot); continue; } // ни у кого нет свежих данных — можно ли купить, неизвестно
     const live = cand.filter(x => st.get(x) === 'ok');
     // Есть у кого купить, но ни у кого не хватает денег на балансе — закупка не пройдёт, пока не пополните.
-    if (live.every(x => x.payable === false)) add('nopay', 'crit', 'nopay|' + lot, lot, null, { ...base, why: live.map(x => ({ name: x.name, cost: x.costRub != null ? Math.round(x.costRub) : null })) });
+    if (live.every(x => x.payable === false)) {
+      const costs = live.map(x => x.costRub).filter(v => v > 0);
+      nopay.push({ lot, title: `${r.gameName}: ${r.title}`, w, cost: costs.length ? Math.round(Math.min(...costs)) : null });
+    }
     const best = live.filter(x => x.cmpUsd != null).sort((a, b) => a.cmpUsd - b.cmpUsd)[0];
     if (best) (cheapest[best.sid] ||= []).push({ title: `${r.gameName}: ${r.title}`, costRub: best.costRub, payable: best.payable, w });
     if (r.profitRub != null && r.profitRub < 0) {
@@ -3690,6 +3693,12 @@ function healthScan() {
       if (left.length === 1) add('single', 'warn', 'single|' + lot, lot, null, { ...base, left: left[0].name, gone: all.filter(x => st.get(x) === 'out').map(x => ({ name: x.name, why: offerWhy(x) })) });
     }
     for (const x of all) if (st.get(x) === 'out' && x.missing) add('missing', 'info', `missing|${x.sid}|${lot}`, lot, x.sid, { ...base, name: x.name, ref: x.ref || null });
+  }
+  // Причина у всех одна — балансы, поэтому одной строкой: сколько товаров, от какой суммы закупки, самые популярные.
+  if (nopay.length) {
+    nopay.sort((a, b) => b.w - a.w);
+    const costs = nopay.map(x => x.cost).filter(v => v > 0);
+    add('nopay', 'crit', 'nopay', null, null, { n: nopay.length, from: costs.length ? Math.min(...costs) : null, lots: nopay.slice(0, 500), w: nopay[0].w });
   }
   const ready = SUP_IDS.filter(sid => supplierReady(sid) && SUPPLIERS[sid]);
   for (const sid of ready) {
@@ -3710,11 +3719,13 @@ function healthScan() {
   }
   const stale = new Set(ready.filter(sid => !supFresh(sid)));
   inTx(() => {
+    db.prepare(`DELETE FROM health_issues WHERE kind = 'nopay' AND lot IS NOT NULL`).run(); // в 3b64e88 было по строке на товар
     const del = db.prepare('DELETE FROM health_issues WHERE key = ?');
-    for (const o of db.prepare('SELECT key, kind, lot, supplier FROM health_issues').all()) {
+    for (const o of db.prepare(`SELECT key, kind, lot, supplier, CASE WHEN kind = 'nopay' THEN info END info FROM health_issues`).all()) {
       if (found.has(o.key)) continue;
       // Не знаем, что сейчас с товаром или поставщиком (не ответил), — проблему не снимаем.
       if (o.lot ? uncertain.has(o.lot) : o.kind !== 'supdown' && stale.has(o.supplier)) continue;
+      if (o.kind === 'nopay' && (parseJson(o.info, {}).lots || []).some(l => unknown.has(l.lot))) continue;
       del.run(o.key);
     }
     const up = db.prepare(`INSERT INTO health_issues (key, kind, sev, lot, supplier, info) VALUES (?, ?, ?, ?, ?, ?)
@@ -3770,7 +3781,7 @@ function healthDigestText() {
   line(o.actfail.length, `Активация не прошла: ${ruN(o.actfail.length, 'заказ', 'заказа', 'заказов')}`);
   line(of('supdown').length, `Не отвечает: ${names(of('supdown'))}`);
   line(of('nostock').length, `Нет ни у одного поставщика: ${ruN(of('nostock').length, 'товар', 'товара', 'товаров')} (${names(of('nostock'))}) — на сайте «Нет в наличии»`);
-  line(of('nopay').length, `Не хватает денег у поставщиков: ${ruN(of('nopay').length, 'товар', 'товара', 'товаров')} (${names(of('nopay'))})`);
+  for (const r of of('nopay')) line(1, `Не купить автоматически — у поставщиков не хватает денег: ${ruN(r.info.n, 'товар', 'товара', 'товаров')}${r.info.from ? ` с закупкой от ${r.info.from.toLocaleString('ru-RU')} ₽` : ''} (${(r.info.lots || []).slice(0, 3).map(x => x.title).join('; ')}${r.info.n > 3 ? ' и другие' : ''})`);
   line(o.stuck.length, `Зависли у поставщика дольше 2 часов: ${ruN(o.stuck.length, 'заказ', 'заказа', 'заказов')}`);
   line(o.manual.length, `Ждут ручной выдачи дольше 30 минут: ${ruN(o.manual.length, 'заказ', 'заказа', 'заказов')}`);
   for (const r of of('balance')) line(1, `${r.info.name}: ${r.info.short ? `не хватает баланса на ${ruN(r.info.short, 'товар', 'товара', 'товаров')}, где он дешевле всех` : `баланса хватит примерно на ${ruN(r.info.orders, 'заказ', 'заказа', 'заказов')}`}`);

@@ -573,7 +573,7 @@
     { k: 'actfail', sev: 'crit', t: 'Активация не прошла', d: 'Покупатель заплатил, а ByPrice не подключил покупку. Причина и номер заявки — в заказе.', go: 'queue' },
     { k: 'supdown', sev: 'crit', t: 'Поставщик не отвечает', d: 'Пока его данные не обновятся, наличие на сайте по нему не меняется: что продавалось — продаётся, чего не было — не продаётся.' },
     { k: 'nostock', sev: 'crit', t: 'Нет ни у одного поставщика', d: 'На сайте эти товары показаны «Нет в наличии», купить их нельзя. Появятся у поставщика — вернутся в продажу сами.' },
-    { k: 'nopay', sev: 'crit', t: 'Не хватает денег на балансе поставщика', d: 'Товар у поставщиков есть, но закупку оплатить нечем — заказ придётся выдавать вручную. Пополните баланс.' },
+    { k: 'nopay', sev: 'crit', t: 'Не хватает денег на балансах поставщиков', d: 'Товары у поставщиков есть, но закупку оплатить нечем: заказ на них придётся выдавать вручную. Пополните балансы — сколько на каждом, видно ниже и в «Поставщиках».' },
     { k: 'stuck', sev: 'warn', t: 'Заказ завис у поставщика', d: 'Поставщик больше 2 часов не выдаёт товар. Проверьте заказ в его кабинете.', go: 'queue' },
     { k: 'manual', sev: 'warn', t: 'Ждут ручной выдачи', d: 'Оплачены больше 30 минут назад, автозакупа по ним нет — выдайте вручную.', go: 'queue' },
     { k: 'balance', sev: 'warn', t: 'Заканчивается баланс у поставщика', d: 'Считаем по товарам, где этот поставщик дешевле всех: если денег не хватит, купим дороже у другого или выдавать придётся вручную.' },
@@ -587,7 +587,7 @@
     return m < 60 ? `${m} мин` : m < 48 * 60 ? `${Math.round(m / 60)} ч` : `${Math.round(m / 1440)} дн`;
   };
   // Баланс: нулевые части не показываем (у FoxReload — рубли и доллары), всё по нулям — «0».
-  const hlBal = b => { const xs = (b || []).filter(x => Number(x.amount) > 0); return !b ? '—' : (xs.length ? xs : b.slice(0, 1)).map(x => x.cur === 'rub' ? rub(Math.round(x.amount)) : usd(x.amount)).join(' + '); };
+  const hlBal = b => { const xs = (b || []).filter(x => Number(x.amount) > 0); return !b ? '—' : (xs.length ? xs : b.slice(0, 1)).map(x => x.cur === 'rub' ? rub(Math.round(x.amount)) : Number(x.amount) > 0 ? usd(x.amount) : '$0').join(' + '); };
   const hlLot = i => {
     const g = gamesMap[i.info.gameId];
     return `<div class="gm">${g ? `<img src="${esc(gIcon(g))}" alt="">` : ''}<span><b>${esc(i.info.title || i.info.name || '')}</b><small>${esc(i.info.gameName || '')}</small></span></div>`;
@@ -602,7 +602,8 @@
     switch (i.kind) {
       case 'nostock': return x.why.map(w => `${esc(w.name)} — ${esc(w.why)}`).join(' · ')
         + (x.pick ? `<small class="hl-hint">Покупаем только у ${esc(x.pick)}${x.alt.length ? `, а у ${esc(x.alt.join(' и '))} есть — снимите выбор поставщика в «Поставщиках»` : ''}.</small>` : '');
-      case 'nopay': return x.why.map(w => `${esc(w.name)}${w.cost ? ` — нужно ${rub(w.cost)}` : ''}`).join(' · ');
+      case 'nopay': { const lots = x.lots || []; return `${x.from ? `Закупка от ${rub(x.from)}. ` : ''}Самые популярные: ${esc(lots.slice(0, 5).map(l => l.title).join('; '))}${x.n > 5 ? '…' : ''}`
+        + (x.n > 5 ? `<details class="hl-all"><summary>Все ${x.n}</summary>${lots.map(l => `<div>${esc(l.title)}${l.cost ? ` <small>от ${rub(l.cost)}</small>` : ''}</div>`).join('')}</details>` : ''); }
       case 'loss': return `Цена ${rub(x.price)}, выходит <span class="neg">${rub(x.profitRub)} (${x.marginPct}%)</span> у ${esc(x.via)}`
         + (x.refuse ? ' <span class="adm-pill bad" title="Убыток больше допустимого в настройках «Поставщиков» — заказ придёт вам для ручной выдачи">автозакуп откажет</span>' : '');
       case 'single': return `Остался только у ${esc(x.left)}${x.gone.length ? ` · ${x.gone.map(w => `${esc(w.name)} — ${esc(w.why)}`).join(' · ')}` : ''}`;
@@ -618,7 +619,8 @@
     const LIM = 6, isOrder = !!G.go || ['failed', 'actfail', 'stuck', 'manual'].includes(G.k);
     const tr = (i, n) => {
       const order = !i.kind;
-      const name = order ? hlOrder(i) : ['supdown', 'balance'].includes(i.kind) ? `<div class="gm"><span><b>${esc(i.info.name)}</b></span></div>` : hlLot(i);
+      const name = order ? hlOrder(i) : i.kind === 'nopay' ? `<div class="gm"><span><b>${i.info.n} ${plural(i.info.n, 'товар', 'товара', 'товаров')}</b><small>не купить автоматически</small></span></div>`
+        : ['supdown', 'balance'].includes(i.kind) ? `<div class="gm"><span><b>${esc(i.info.name)}</b></span></div>` : hlLot(i);
       const what = order ? `${i.error ? esc(i.error) : i.supplier ? esc(i.supplier) : ''}` : hlWhat(i);
       const since = order ? i.createdAt : i.since;
       const acts = order ? '' : muted
@@ -629,7 +631,7 @@
     return `<section class="hl-g ${G.sev}${muted ? ' muted' : ''}">
       <div class="hl-gh"><span class="hl-sev">${HL_SEV[G.sev]}</span><h3>${esc(G.t)} <b>${items.length}</b></h3>${isOrder && !muted ? `<button type="button" class="adm-btn adm-btn-sm" data-hl-go="${G.go}">Открыть заказы</button>` : ''}</div>
       ${muted ? '' : `<p class="hl-d">${esc(G.d)}</p>`}
-      <div class="adm-table hl-table"><table><thead><tr><th>${isOrder ? 'Заказ' : ['supdown', 'balance'].includes(G.k) ? 'Поставщик' : 'Товар'}</th><th>Что не так</th><th>${isOrder ? 'Когда' : 'Сколько уже'}</th><th></th></tr></thead>
+      <div class="adm-table hl-table"><table><thead><tr><th>${isOrder ? 'Заказ' : ['supdown', 'balance'].includes(G.k) ? 'Поставщик' : G.k === 'nopay' ? 'Товары' : 'Товар'}</th><th>Что не так</th><th>${isOrder ? 'Когда' : 'Сколько уже'}</th><th></th></tr></thead>
       <tbody>${items.map(tr).join('')}</tbody></table></div>
       ${items.length > LIM ? `<button type="button" class="hl-more" data-hl-more>Показать ещё ${items.length - LIM}</button>` : ''}
     </section>`;

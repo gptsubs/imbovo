@@ -529,5 +529,9 @@ body.adm{min-height:100vh}
 .hl-ok b{font-size:18px;color:var(--ink)}
 .hl-ok small{color:var(--muted);font-size:13.5px}
 .hl-muted summary{cursor:pointer;color:var(--muted);font-weight:600;font-size:13.5px;padding:4px 0}
+.hl-all{margin-top:6px}
+.hl-all summary{cursor:pointer;color:var(--lime-2);font-weight:600}
+.hl-all div{padding:2px 0}
+.hl-all div small{display:inline;margin-left:4px}
 .hl-muted .hl-g{margin-top:14px}
 .hl-muted .hl-table{opacity:.8}
