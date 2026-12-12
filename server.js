@@ -1554,7 +1554,8 @@ function rsBalance(prio = 'order', fresh = false) {
   return rsBalP;
 }
 const rsSteamDiscount = () => { const d = Number(SUPPLIERS.resellcodes?.steamDiscount); return d >= 0 && d < 0.5 ? d : 0.03; };
-const rsMissing = e => { throw e.status === 404 ? new SupplierError('товар пропал у поставщика', { status: 404 }) : e; };
+// Категории нет (404): ReSellCodes сейчас не продаёт эту игру — у них категории пропадают и возвращаются, привязка при этом верная.
+const rsMissing = e => { throw e.status === 404 ? new SupplierError('сейчас не продаёт эту игру', { status: 404 }) : e; };
 // Поля пополнения ReSellCodes — по тем, что сейчас просит категория (fields): все значения — строки, у списка — только из его вариантов.
 function rsFields(spec, o, need) {
   const data = orderData(o), out = {};
@@ -2736,7 +2737,7 @@ function refreshRsCache(force = false) {
 }
 // Позиция ReSellCodes для товара в админке (steam — { cur, qty }: пополнение на пример суммы в валюте кошелька).
 function rsOfferInfo(spec, steam) {
-  let usd = null, stock = null, ref = '', offerName = null, missing = false, err = null, catAt;
+  let usd = null, stock = null, ref = '', offerName = null, missing = false, off = false, err = null, catAt;
   switch (spec.kind) {
     case 'steam-topup': {
       const cur = steam?.cur || 'RUB', rate = Number(rsCache.rates?.[cur]);
@@ -2757,16 +2758,20 @@ function rsOfferInfo(spec, steam) {
       const x = e?.list?.find(x => (x.offer_id || x.card_id) === id);
       ref = `${spec.category_id} / ${id}`; offerName = x?.name || null;
       usd = Number(x?.price_usd) > 0 ? Number(x.price_usd) : null; stock = x?.stock ?? null;
-      missing = !!e?.missing || (!!e?.list && !x);
+      // Нет всей категории (404) — временно не продаёт (off): товара нет, но и привязку править не нужно.
+      // Нет позиции в категории — пропала (missing): её могли переименовать.
+      off = !!e?.missing;
+      if (off) stock = 0;
+      missing = !!e?.list && !x;
       catAt = e?.at || 0;
     }
   }
   if (usd != null) usd = Math.round(usd * 1e4) / 1e4;
-  else if (!missing) err = rsCache.error || (rsCacheBusy ? 'цены ещё загружаются' : null);
+  else if (!missing && !off) err = rsCache.error || (rsCacheBusy ? 'цены ещё загружаются' : null);
   return {
     ref, offerName, cmpUsd: usd, payCur: 'usd', costUsd: usd, costRub: usd != null ? usd * usdRate() : null,
     payable: usd == null || rsCache.balance == null ? null : usd <= rsCache.balance,
-    stock, available: usd != null && (stock == null || stock > 0), missing, offersError: err, catAt,
+    stock, available: usd != null && (stock == null || stock > 0), missing, off, offersError: err, catAt,
   };
 }
 
@@ -4005,9 +4010,10 @@ function offerKnown(x) {
   if (x.sid === 'byprice' && x.stock === 0) { const st = bpCache.stock.get(x.ref); return !!st && Date.now() - st.at < 15 * 60e3; }
   return !!x.missing || x.stock != null || x.cmpUsd != null;
 }
-// Точно нет: пропал из каталога поставщика, кончился (остаток 0 или меньше нужного), снят с продажи (у ByPrice остатка может не быть).
-const offerOut = x => !!x.missing || (x.cmpUsd != null && x.available === false && (x.stock != null || x.sid === 'byprice'));
-const offerWhy = x => x.missing ? 'нет в каталоге' : x.sid === 'byprice' && x.stock !== 0 ? 'снят с продажи' : 'закончился';
+// Точно нет: пропал из каталога поставщика, кончился (остаток 0 или меньше нужного), снят с продажи (у ByPrice остатка может не быть),
+// временно не продаёт (off: у ReSellCodes пропала вся категория — они возвращаются сами).
+const offerOut = x => !!x.missing || !!x.off || (x.cmpUsd != null && x.available === false && (x.stock != null || x.sid === 'byprice'));
+const offerWhy = x => x.missing ? 'нет в каталоге' : x.off ? 'временно не продаёт' : x.sid === 'byprice' && x.stock !== 0 ? 'снят с продажи' : 'закончился';
 const offerState = x => !offerKnown(x) ? 'unknown' : offerOut(x) ? 'out' : 'ok';
 // Товар целиком по тем, у кого его покупаем: ok — хоть у одного есть; out — точно нет ни у кого; unknown — не знаем.
 function lotState(cand) {
