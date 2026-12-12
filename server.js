@@ -1037,7 +1037,8 @@ async function syncTopupWithGateway(t) {
 
 // ───────── Поставщики: автозакуп ─────────
 // Что у кого закупать, лежит в suppliers.json (только сервер, не в public/ — поставщиков не светим).
-// Поставщиков три: Bulk Epin (баланс в $), FoxReload (балансы в ₽ и $) и LootCodes (баланс в $). Если товар есть у нескольких,
+// Поставщиков пять: Bulk Epin (баланс в $), FoxReload (балансы в ₽ и $), LootCodes (баланс в $), ByPrice (USDT; коды Roblox Plus
+// и Fortnite активируются у нас на сайте) и ReSellCodes (баланс в $, каталог как у Bulk Epin). Если товар есть у нескольких,
 // покупаем у того, у кого сейчас дешевле (или только у выбранного для товара в админке), а если у него не вышло до списания
 // денег — у следующего.
 // Поток: оплата → цена у каждого сейчас (проверка на убыток и баланс) → заказ у поставщика с ключом идемпотентности →
@@ -1059,6 +1060,9 @@ const LOOTCODES_ON = !!(LOOTCODES_KEY_ID && LOOTCODES_SECRET);
 const BYPRICE_TOKEN = process.env.BYPRICE_API_TOKEN || '';
 const BYPRICE_URL = (process.env.BYPRICE_API_URL || 'https://287.bypriceactivate.pro/api/v1/store').replace(/\/$/, '');
 const BYPRICE_ACT_URL = (process.env.BYPRICE_ACT_URL || 'https://bypriceactivate.pro').replace(/\/$/, '');
+// ReSellCodes (resell.codes): каталог тот же, что у Bulk Epin (те же id категорий и позиций), но своё API и свой баланс в $.
+const RESELL_KEY = process.env.RESELLCODES_API_KEY || '';
+const RESELL_URL = (process.env.RESELLCODES_API_URL || 'https://resell.codes/api/v1').replace(/\/$/, '');
 const SUP_KEY_PREFIX = process.env.SUP_KEY_PREFIX || 'vaigame'; // ключи идемпотентности; у копии сайта для проверок — свой
 const PAY_FEE_PCT = Number(process.env.PAY_FEE_PCT ?? 4); // комиссия платёжки, для расчёта маржи
 const SUP_ACTIVE = ['creating', 'pending', 'processing'];
@@ -1067,8 +1071,9 @@ const getSetting = (k, def = null) => db.prepare('SELECT value FROM settings WHE
 const setSetting = (k, v) => db.prepare(`INSERT INTO settings (key, value, updated_at) VALUES (?, ?, datetime('now'))
   ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`).run(k, v == null ? null : String(v));
 
+// transient — временный сбой, можно повторить; unknown — запрос мог дойти и выполниться (обрыв, 5xx, неполный ответ).
 class SupplierError extends Error {
-  constructor(msg, { status = 0, code = '', transient = false } = {}) { super(msg); Object.assign(this, { status, code, transient }); }
+  constructor(msg, { status = 0, code = '', transient = false, unknown = false } = {}) { super(msg); Object.assign(this, { status, code, transient, unknown }); }
 }
 
 async function bulkepin(method, urlPath, body) {
@@ -1272,9 +1277,65 @@ async function bpAct(method, urlPath, body) {
   return data;
 }
 
+// ReSellCodes: ошибка — { error: { type, message } }, суммы — строки в $ с 4 знаками. Лимит на аккаунт — 30 запросов в минуту
+// и 5000 в день (берём из заголовков X-RateLimit-*: поднимут лимит — сами пойдём быстрее), поэтому запросы идут через очередь:
+// цены для админки — до половины лимита в минуту, опрос заказов — до 80%, закупка — до лимита без двух (она ждёт место
+// до 20 секунд, опрос не ждёт). Ключа идемпотентности у них нет.
+const RS_ERR = { unauthorized: 'неверный API-ключ', forbidden: 'аккаунт у поставщика заблокирован', not_found: 'не найдено',
+  rate_limited: 'слишком много запросов', invalid_request: 'поставщик не принял запрос', server_error: 'сбой у поставщика' };
+const rsHits = []; // когда были запросы за последнюю минуту
+const rsLim = { minute: 30, dayLeft: null, dayAt: 0, pauseUntil: 0 };
+async function rsSlot(prio) {
+  for (;;) {
+    const now = Date.now();
+    while (rsHits.length && now - rsHits[0] >= 60e3) rsHits.shift();
+    // Дневной лимит почти исчерпан — цены для админки не обновляем, остаток бережём для закупок (раз в час пробуем снова).
+    if (prio === 'bg' && rsLim.dayLeft != null && rsLim.dayLeft < 1000 && now - rsLim.dayAt < 3600e3) {
+      throw new SupplierError('почти кончился дневной лимит запросов — цены обновим позже', { transient: true });
+    }
+    const cap = Math.max(1, prio === 'bg' ? Math.floor(rsLim.minute * 0.5) : prio === 'poll' ? Math.floor(rsLim.minute * 0.8) : rsLim.minute - 2);
+    if (now >= rsLim.pauseUntil && rsHits.length < cap) { rsHits.push(now); return; }
+    const wait = Math.max(rsLim.pauseUntil - now, rsHits.length >= cap ? 60e3 - (now - rsHits[0]) + 50 : 0, 100);
+    if (prio === 'poll' || (prio === 'order' && wait > 20e3)) {
+      throw new SupplierError(`слишком много запросов — пауза ещё ${Math.ceil(wait / 1000)} с`, { status: 429, code: 'rate_limited', transient: true });
+    }
+    await new Promise(r => setTimeout(r, Math.min(wait, 5000)));
+  }
+}
+async function resell(method, urlPath, { body, prio = 'order' } = {}) {
+  await rsSlot(prio);
+  let r;
+  try {
+    r = await fetch(RESELL_URL + urlPath, {
+      method,
+      headers: { Authorization: `Bearer ${RESELL_KEY}`, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(30_000),
+    });
+  } catch (e) {
+    throw new SupplierError(`поставщик не ответил (${e.name === 'TimeoutError' ? 'таймаут' : e.message})`, { transient: true, unknown: true });
+  }
+  const minute = Number(r.headers.get('x-ratelimit-limit-minute')), day = r.headers.get('x-ratelimit-remaining-day');
+  if (minute > 0) rsLim.minute = minute;
+  if (day != null && day !== '' && Number.isFinite(Number(day))) Object.assign(rsLim, { dayLeft: Number(day), dayAt: Date.now() });
+  if (r.status === 429) rsLim.pauseUntil = Date.now() + Math.min(Math.max(Number(r.headers.get('retry-after')) || 10, 1), 300) * 1000;
+  // Ответ не дочитан или это не JSON (обрыв, страница прокси) — исход неизвестен: заказ мог создаться.
+  let data;
+  try { data = JSON.parse(await r.text()); } catch {
+    throw new SupplierError(`поставщик прислал неполный ответ (HTTP ${r.status})`, { status: r.status, transient: true, unknown: r.status !== 429 });
+  }
+  if (!r.ok) {
+    const type = typeof data?.error?.type === 'string' ? data.error.type : '';
+    const text = typeof data?.error?.message === 'string' ? data.error.message.trim().slice(0, 200) : '';
+    const msg = type === 'invalid_request' && text ? `${RS_ERR.invalid_request}: ${text}` : RS_ERR[type] || text || `ошибка ${r.status}`;
+    throw new SupplierError(msg, { status: r.status, code: type, transient: r.status === 429 || r.status >= 500, unknown: r.status >= 500 });
+  }
+  return data;
+}
+
 const supplierName = id => SUPPLIERS[id]?.name || id;
 const supplierReady = id => (id === 'bulkepin' && !!BULKEPIN_KEY) || (id === 'foxreload' && !!FOXRELOAD_KEY) || (id === 'lootcodes' && LOOTCODES_ON)
-  || (id === 'byprice' && !!BYPRICE_TOKEN);
+  || (id === 'byprice' && !!BYPRICE_TOKEN) || (id === 'resellcodes' && !!RESELL_KEY);
 const anySupplierReady = () => SUP_IDS.some(supplierReady);
 
 // У кого и что закупать для товара: по записи на каждого поставщика, у которого он есть. Пусто — выдаётся вручную.
@@ -1475,6 +1536,113 @@ async function foxBalances() {
   return b;
 }
 
+// Баланс ReSellCodes в $. Из /me берём только balance_usd и статус (остальное — данные их аккаунта, не храним).
+// Запрос — один на всех, кто ждёт; ответ годен 30 секунд (у них лимит запросов), после закупки спрашиваем заново. fresh — не из кэша.
+let rsBalP = null;
+const rsBalFresh = () => !!rsCache.balAt && Date.now() - rsCache.balAt < 30e3;
+function rsBalance(prio = 'order', fresh = false) {
+  if (!fresh && rsBalFresh()) return Promise.resolve(rsCache.balance);
+  if (rsBalP) return rsBalP;
+  rsBalP = resell('GET', '/me', { prio }).then(me => {
+    if (typeof me?.status === 'string' && me.status !== 'ACTIVE') throw new SupplierError('аккаунт у поставщика заблокирован', { status: 403 });
+    const b = Number(me?.balance_usd);
+    rsCache.balance = Number.isFinite(b) ? b : null;
+    rsCache.balAt = Date.now();
+    return rsCache.balance;
+  }).finally(() => { rsBalP = null; });
+  rsBalP.catch(() => {});
+  return rsBalP;
+}
+const rsSteamDiscount = () => { const d = Number(SUPPLIERS.resellcodes?.steamDiscount); return d >= 0 && d < 0.5 ? d : 0.03; };
+const rsMissing = e => { throw e.status === 404 ? new SupplierError('товар пропал у поставщика', { status: 404 }) : e; };
+// Поля пополнения ReSellCodes — по тем, что сейчас просит категория (fields): все значения — строки, у списка — только из его вариантов.
+function rsFields(spec, o, need) {
+  const data = orderData(o), out = {};
+  const list = Array.isArray(need) && need.length ? need : Object.keys(spec.fields || {}).map(key => ({ key }));
+  for (const f of list) {
+    const src = spec.fields?.[f.key], name = f.label || f.key;
+    if (!src) throw new SupplierError(`поставщик просит поле «${name}», его нет в заказе — проверьте привязку товара`);
+    const v = String(data[src] ?? '').trim();
+    if (!v) throw new SupplierError(`в заказе не заполнено поле «${src}» (${name})`);
+    const opts = Array.isArray(f.options) ? f.options.map(x => String(x?.value ?? x)) : null;
+    if (opts?.length && !opts.includes(v)) throw new SupplierError(`«${v}» нет у поставщика для поля «${name}»`);
+    out[f.key] = v.slice(0, 200);
+  }
+  return out;
+}
+// Цена у ReSellCodes сейчас и тело заказа. Списание — ровно по цене каталога (поля «не дороже» у них нет; если цена
+// изменится до выполнения, заказ вернётся с price_changed и деньгами).
+async function rsQuote(spec, o, force) {
+  const get = p => withRetry(() => resell('GET', p), force);
+  const data = orderData(o);
+  const cached = !force && rsBalFresh(), balP = rsBalance('order', force).catch(() => null);
+  const tgUser = () => {
+    const u = tgUsername(data[spec.fields?.telegram_username || 'account']);
+    if (!u) throw new SupplierError('в заказе не указан Telegram-юзернейм');
+    return u;
+  };
+  let usd, name = null, req;
+  switch (spec.kind) {
+    case 'giftcards': {
+      const c = await get(`/gift-cards/categories/${encodeURIComponent(spec.category_id)}/cards`).catch(rsMissing);
+      const x = (Array.isArray(c?.offers) ? c.offers : []).find(x => x?.card_id === spec.card_id);
+      if (!x) throw new SupplierError('товар пропал у поставщика', { status: 404 });
+      if (!(Number(x.stock) >= 1) || Number(x.min_quantity) > 1 || Number(x.max_quantity) < 1) throw new SupplierError('нет в наличии');
+      usd = Number(x.price_usd); name = x.name || null;
+      req = { type: 'gift_card', path: '/gift-cards/order', order: { category_id: spec.category_id, card_id: spec.card_id, quantity: 1 } };
+      break;
+    }
+    case 'topups': {
+      const c = await get(`/top-ups/categories/${encodeURIComponent(spec.category_id)}/offers`).catch(rsMissing);
+      const x = (Array.isArray(c?.offers) ? c.offers : []).find(x => x?.offer_id === spec.offer_id);
+      if (!x) throw new SupplierError('товар пропал у поставщика', { status: 404 });
+      usd = Number(x.price_usd); name = x.name || null;
+      // В заказе пополнения у них нет id категории и позиции — только названия (catName, name): по ним и ищем заказ после обрыва.
+      req = { type: 'game_topup', path: '/top-ups/order', catName: typeof c.name === 'string' ? c.name : null,
+        order: { category_id: spec.category_id, offer_id: spec.offer_id, fields: rsFields(spec, o, c.fields) } };
+      break;
+    }
+    case 'telegram-stars': {
+      const user = tgUser(), p = await get('/telegram/stars'), n = Number(spec.quantity), min = Number(p?.min) || 50, max = Number(p?.max) || 0;
+      if (!(n >= min) || (max && n > max)) throw new SupplierError(`столько звёзд не продаёт: от ${min}${max ? ` до ${max}` : ''}`);
+      usd = Math.round(Number(p?.price_per_star) * n * 1e4) / 1e4; name = `${n} Stars`;
+      req = { type: 'telegram_stars', path: '/telegram/stars/buy', order: { telegram_username: user, quantity: n } };
+      break;
+    }
+    case 'telegram-premium': {
+      const user = tgUser(), p = await get('/telegram/premium');
+      const plan = (Array.isArray(p?.plans) ? p.plans : []).find(x => Number(x?.months) === Number(spec.months));
+      if (!plan) throw new SupplierError('товар пропал у поставщика', { status: 404 });
+      usd = Number(plan.price_usd); name = `Premium ${spec.months} мес.`;
+      req = { type: 'telegram_premium', path: '/telegram/premium/buy', order: { telegram_username: user, months: Number(spec.months) } };
+      break;
+    }
+    case 'steam-topup': {
+      // Сумма — в валюте кошелька; списание — сумма в $ по их курсу минус скидка (3%, видна только в кабинете — берём из suppliers.json).
+      const cur = String(data.currency || 'RUB').toUpperCase(), sum = steamSum(o, data);
+      const login = String(data[spec.fields?.steam_login || 'account'] ?? '').trim();
+      if (!(sum > 0) || (cur === 'USD' ? Math.round(sum * 100) !== sum * 100 : !Number.isInteger(sum))) throw new SupplierError('не удалось определить сумму пополнения');
+      if (!login) throw new SupplierError('в заказе не указан логин Steam');
+      const rate = Number((await get('/steam-topup/rates'))?.rates?.[cur]);
+      if (!(rate > 0)) throw new SupplierError(`нет пополнения в валюте ${cur}`);
+      if (sum / rate < 0.15) throw new SupplierError('сумма меньше минимальной ($0.15)');
+      // Логин проверяем до оплаты — это бесплатно. Проверка не ответила — не мешает: поставщик проверит логин сам.
+      const chk = await resell('POST', '/steam-topup/check-login', { body: { steam_login: login } }).catch(() => null);
+      if (chk?.can_refill === false) throw new SupplierError('на этот логин Steam пополнение не пройдёт — проверьте логин в заказе');
+      usd = Math.round(sum / rate * (1 - rsSteamDiscount()) * 1e4) / 1e4; name = `Steam, ${cur}`;
+      req = { type: 'steam_topup', path: '/steam-topup/order', order: { steam_login: login, currency: cur, amount: String(sum) } };
+      break;
+    }
+    default: throw new SupplierError(`неизвестный тип товара у поставщика: ${spec.kind}`);
+  }
+  if (!(usd > 0)) throw new SupplierError('не назвал цену');
+  let bal = await balP;
+  // По кэшу денег не хватает — спросим заново: баланс могли только что пополнить.
+  if (cached && bal != null && bal < usd) bal = await rsBalance('order', true).catch(() => bal);
+  return { sid: 'resellcodes', cur: 'usd', cmpUsd: usd, costUsd: usd, costRub: usd * usdRate(), costText: usdText(usd), payable: bal == null || bal >= usd,
+    short: `не хватает денег на балансе: нужно ${usdText(usd)}, есть ${usdText(bal || 0)}`, body: { ...req, name } };
+}
+
 // Цена закупки у одного поставщика сейчас: { sid, cur, cmpUsd, costRub, costUsd, costText, payable, short, body }.
 // Поставщиков сравниваем по цене в долларах (cmpUsd): у Bulk Epin она одна, у FoxReload — из его долларового прайса.
 // costUsd/costRub — сколько реально спишется (в $ или ₽; рублёвый эквивалент — для проверки на убыток).
@@ -1527,6 +1695,7 @@ async function supplierQuote(spec, o, force) {
       short: `не хватает денег на балансе: нужно ${usdText(usd)}, есть ${usdText((power || 0) / 1e6)}`,
       body: { items: [{ product_key: spec.product, quantity: 1 }], allow_backorder: false } };
   }
+  if (sid === 'resellcodes') return rsQuote(spec, o, force);
   if (sid !== 'foxreload') throw new SupplierError('неизвестный поставщик');
   const item = foxItem(spec, o);
   const bal = await withRetry(foxBalances, force);
@@ -1638,6 +1807,23 @@ async function supplierFulfill(orderId, { force = false, only = null } = {}) {
         return { ok: true, found: true, supplierOrderId: lo.order_id };
       }
     }
+    // Прошлая попытка ушла к ReSellCodes, но чем кончилась, так и не узнали (за 10 минут заказ у них не нашёлся): ищем ещё раз —
+    // если он всё же появился, берём его, а не покупаем второй раз (у кого бы ни покупали теперь).
+    const rsReq = o.sup_supplier === 'resellcodes' && o.sup_status === 'error' && !o.sup_order_id && RESELL_KEY ? parseJson(o.sup_request, {}) : null;
+    if (rsReq?.sent) {
+      let ro;
+      try { ro = await rsExclusive(() => rsSearch(o, rsReq)); } catch (e) {
+        return { error: `не удалось проверить у ReSellCodes прошлую попытку: ${e.message}. Повторите чуть позже` };
+      }
+      if (ro) {
+        const won = db.prepare(`UPDATE orders SET sup_status = 'creating', sup_error = NULL, sup_updated_at = datetime('now')
+          WHERE id = ? AND sup_status = 'error' AND sup_order_id IS NULL`).run(o.id);
+        if (!won.changes) return { skipped: 'Закупка уже идёт.' };
+        logAdmin({ name: 'Автозакуп' }, 'suppliers.found', o.id, `ReSellCodes: нашёлся заказ №${ro.number} прошлой попытки — второй не покупали`);
+        const r = await rsAccept(o, ro, false);
+        return r.error ? r : { ok: true, found: true, supplierOrderId: String(ro.number) };
+      }
+    }
     // Цены у всех сразу, потом от дешёвого к дорогому (в долларах): убыток, баланс. Кто прошёл — по очереди, пока кто-то не примет заказ.
     const quotes = await quoteAll(ready, o, force);
     const why = [], go = [];
@@ -1665,10 +1851,10 @@ async function supplierStart(orderId, q, more) {
   const attempt = (o.sup_attempts || 0) + 1;
   const key = `${SUP_KEY_PREFIX}-${o.id}-${attempt}`;
   // Ключ идемпотентности: у Bulk Epin и FoxReload — в теле, у LootCodes — в заголовке (и как partner_reference — для поиска в их кабинете),
-  // у ByPrice — только в заголовке.
+  // у ByPrice — только в заголовке. У ReSellCodes ключа нет — у нас он только метка попытки.
   const req = q.sid === 'foxreload' ? { cur: q.cur, body: { ...q.body, idempotencyKey: key } }
     : q.sid === 'lootcodes' ? { path: q.body.path, order: { partner_reference: key, ...q.body.order } }
-    : q.sid === 'byprice' ? { order: q.body } : { ...q.body, idempotency_key: key };
+    : q.sid === 'byprice' ? { order: q.body } : q.sid === 'resellcodes' ? { ...q.body } : { ...q.body, idempotency_key: key };
   const claimed = db.prepare(`UPDATE orders SET sup_supplier = ?, sup_status = 'creating', sup_key = ?, sup_request = ?, sup_attempts = ?, sup_order_id = NULL,
       sup_error = NULL, sup_cost_usd = ?, sup_cost_rub = ?, sup_cur = ?, sup_started_at = datetime('now'), sup_updated_at = datetime('now')
     WHERE id = ? AND (sup_status IS NULL OR sup_status NOT IN ('creating', 'pending', 'processing'))`)
@@ -1676,6 +1862,9 @@ async function supplierStart(orderId, q, more) {
   if (!claimed.changes) return { skipped: 'Закупка уже идёт.' };
   return supplierCreate(o.id, { inPlan: true, more });
 }
+
+// Как найти в кабинете поставщика заказ этой попытки: по нашему ключу, а у ReSellCodes ключа нет — среди последних заказов.
+const supWhere = o => o.sup_supplier === 'resellcodes' ? 'среди последних заказов' : `с ключом ${o.sup_key}`;
 
 // Создать (и у FoxReload — оплатить) заказ у поставщика. Повтор после обрыва — с тем же ключом: поставщик вернёт тот же заказ.
 // inPlan — вызов из supplierFulfill: отказ до списания денег отдаём ему ({ fallback }), он попробует следующего поставщика.
@@ -1686,12 +1875,12 @@ async function supplierCreate(orderId, { inPlan = false, more = false } = {}) {
   const nm = supplierName(o.sup_supplier);
   if (!['paid', 'processing'].includes(o.status)) {
     if (o.sup_supplier === 'foxreload') foxDrop(o).catch(() => {});
-    alertAdmin(`Заказ ${o.id} (${o.title}) перевели в «${ORDER_STATUS_RU[o.status] || o.status}», пока шла закупка у ${nm} — закупку остановили. Связь с поставщиком обрывалась: проверьте в его кабинете, не создан ли заказ с ключом ${o.sup_key}.`);
-    return supplierFail(o, `заказ в статусе «${ORDER_STATUS_RU[o.status] || o.status}» — закупку остановили. Проверьте в кабинете ${nm} заказ с ключом ${o.sup_key}`, { alert: false });
+    alertAdmin(`Заказ ${o.id} (${o.title}) перевели в «${ORDER_STATUS_RU[o.status] || o.status}», пока шла закупка у ${nm} — закупку остановили. Связь с поставщиком обрывалась: проверьте в его кабинете, не создан ли заказ ${supWhere(o)}.`);
+    return supplierFail(o, `заказ в статусе «${ORDER_STATUS_RU[o.status] || o.status}» — закупку остановили. Проверьте в кабинете ${nm} заказ ${supWhere(o)}`, { alert: false });
   }
   supLastTry.set(o.id, Date.now());
   return o.sup_supplier === 'foxreload' ? foxCreate(o, inPlan, more) : o.sup_supplier === 'lootcodes' ? lcCreate(o, inPlan)
-    : o.sup_supplier === 'byprice' ? bpCreate(o, inPlan) : bulkepinCreate(o, inPlan);
+    : o.sup_supplier === 'byprice' ? bpCreate(o, inPlan) : o.sup_supplier === 'resellcodes' ? rsCreate(o, inPlan, more) : bulkepinCreate(o, inPlan);
 }
 
 // Bulk Epin: создание заказа сразу списывает деньги.
@@ -1835,6 +2024,111 @@ async function bpCreate(o, inPlan) {
   return { ok: true, supplierOrderId: bo.public_id };
 }
 
+// ReSellCodes: создание заказа сразу списывает деньги, а ключа идемпотентности у них нет — повтор после обрыва купил бы второй раз.
+// Поэтому: заказы к ним — по одному; перед созданием запоминаем номер их последнего заказа (mark) и время отправки (sent).
+// Исход неизвестен (обрыв, 5xx, неполный ответ, сервер перезапустился посреди запроса) — заново не отправляем, а ищем свой заказ
+// в их списке: номер больше mark, тот же товар и получатель, не привязан к другому нашему заказу. Нашёлся — берём его;
+// нет 10 минут — решает админ (повторная закупка сначала ещё раз поищет).
+let rsLock = Promise.resolve();
+function rsExclusive(fn) {
+  const p = rsLock.then(fn, fn);
+  rsLock = p.catch(() => {});
+  return p;
+}
+const RS_SETTLE_MS = 10 * 60e3;
+const rsSave = (id, req) => db.prepare('UPDATE orders SET sup_request = ? WHERE id = ?').run(JSON.stringify(req), id);
+async function rsCreate(o, inPlan, more) {
+  return rsExclusive(async () => {
+    o = db.prepare('SELECT * FROM orders WHERE id = ?').get(o.id);
+    if (!o || o.sup_status !== 'creating') return { skipped: 'state' };
+    const req = parseJson(o.sup_request, {});
+    if (!req.path || !req.order) return supplierFail(o, 'ReSellCodes: нет данных заказа для поставщика — повторите закупку');
+    if (req.sent) return rsSettle(o, req);
+    // Ничего не отправлено: при отказе или сбое — к следующему поставщику (если он есть), иначе повторим позже.
+    const notSent = (e, what) => e.transient
+      ? (inPlan && more ? supplierRelease(o, `временно недоступен: ${e.message}`) : supplierRetry(o, e.message))
+      : (inPlan ? supplierRelease(o, `отклонил ${what}: ${e.message}`) : supplierFail(o, `ReSellCodes отклонил ${what}: ${e.message}`));
+    let mark;
+    try {
+      const r = await resell('GET', '/orders?limit=1');
+      if (!Array.isArray(r?.data)) throw new SupplierError('непонятный ответ на список заказов', { transient: true });
+      mark = Number(r.data[0]?.number) || 0;
+    } catch (e) { return notSent(e, 'запрос'); }
+    // Отметку «отправлен» пишем до запроса: если сервер упадёт посреди него, следующая проверка будет искать, а не покупать снова.
+    rsSave(o.id, { ...req, mark, sent: Date.now() });
+    let ro;
+    try { ro = await resell('POST', req.path, { body: req.order }); } catch (e) {
+      if (e.unknown) return supplierRetry(o, `${e.message} — ищем заказ у поставщика`);
+      // Отказ (4xx) или лимит запросов (429) — заказа нет, денег не списано.
+      rsSave(o.id, { ...req, mark, sent: null });
+      return notSent(e, 'заказ');
+    } finally { rsCache.balAt = 0; }
+    if (!(Number(ro?.number) > 0)) return supplierRetry(o, 'не вернул номер заказа — ищем его у поставщика');
+    return rsAccept(o, ro, inPlan);
+  });
+}
+// Исход отправленного заказа неизвестен: ищем его у поставщика.
+async function rsSettle(o, req) {
+  let found;
+  try { found = await rsSearch(o, req); } catch (e) { return supplierRetry(o, `не удалось проверить, создан ли заказ: ${e.message}`); }
+  if (found) {
+    logAdmin({ name: 'Автозакуп' }, 'suppliers.found', o.id, `ReSellCodes: связь обрывалась на создании, заказ нашёлся — №${found.number}, второй не покупали`);
+    return rsAccept(o, found, false);
+  }
+  if (Date.now() - Number(req.sent) < RS_SETTLE_MS) return supplierRetry(o, 'связь оборвалась при создании заказа — ищем его у поставщика');
+  return supplierFail(o, 'ReSellCodes не ответил на создание заказа, и за 10 минут заказ у них не появился — скорее всего, он не создан. '
+    + 'Проверьте последние заказы в кабинете ReSellCodes. Кнопка «Закупить» сначала ещё раз поищет его и второй раз не купит, если найдёт');
+}
+// Наш заказ у ReSellCodes, отправленный после mark: номер больше, тот же товар и получатель, не занят другим нашим заказом.
+async function rsSearch(o, req) {
+  const taken = new Set(db.prepare(`SELECT sup_order_id FROM orders WHERE sup_supplier = 'resellcodes' AND sup_order_id IS NOT NULL AND id != ?`)
+    .all(o.id).map(r => String(r.sup_order_id)));
+  const mark = Number(req.mark) || 0, nums = [];
+  let cursor = null;
+  for (let page = 0; page < 5; page++) {
+    const r = await resell('GET', `/orders?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
+    if (!Array.isArray(r?.data)) throw new SupplierError('непонятный ответ на список заказов');
+    for (const x of r.data) if (Number(x?.number) > mark && !taken.has(String(x.number)) && (x.channel == null || x.channel === 'api')) nums.push(Number(x.number));
+    if (!r.has_more || r.next_cursor == null || r.data.some(x => Number(x?.number) <= mark)) break;
+    cursor = r.next_cursor;
+  }
+  // В списке не всё о заказе — каждого кандидата (их единицы) смотрим целиком, от старых к новым.
+  for (const n of [...new Set(nums)].sort((a, b) => a - b).slice(0, 10)) {
+    const x = await resell('GET', `/orders/${n}`);
+    if (rsSame(x, req)) return x;
+  }
+  return null;
+}
+const rsUser = s => String(s ?? '').trim().replace(/^@/, '').toLowerCase();
+const rsText = s => String(s ?? '').trim().toLowerCase();
+function rsSame(x, req) {
+  const b = req.order || {};
+  if (!x || x.type !== req.type) return false;
+  switch (req.type) {
+    case 'gift_card': return x.category_id === b.category_id && x.card_id === b.card_id && Number(x.quantity) === b.quantity;
+    case 'game_topup': return !!x.offer_name && rsText(x.offer_name) === rsText(req.name)
+      && (!req.catName || !x.category_name || rsText(x.category_name) === rsText(req.catName))
+      && !!x.fields && typeof x.fields === 'object' && Object.entries(b.fields || {}).every(([k, v]) => String(x.fields[k] ?? '').trim() === v);
+    case 'steam_topup': return rsUser(x.steam_login) === rsUser(b.steam_login) && x.currency === b.currency && Number(x.amount) === Number(b.amount);
+    case 'telegram_stars': return rsUser(x.telegram_username) === rsUser(b.telegram_username) && Number(x.stars) === b.quantity;
+    case 'telegram_premium': return rsUser(x.telegram_username) === rsUser(b.telegram_username) && Number(x.months) === b.months;
+  }
+  return false;
+}
+// Заказ у ReSellCodes есть: привязываем. Деньги вернулись сразу (refund) — можно к другому поставщику.
+async function rsAccept(o, ro, inPlan) {
+  const so = rsNorm(ro);
+  db.prepare(`UPDATE orders SET sup_order_id = ?, sup_cost_usd = COALESCE(?, sup_cost_usd), sup_cost_rub = COALESCE(?, sup_cost_rub), sup_error = NULL,
+    sup_updated_at = datetime('now') WHERE id = ?`).run(so.id, so.costUsd, so.costUsd && Math.round(so.costUsd * usdRate() * 100) / 100, o.id);
+  if (so.status === 'refunded') {
+    return inPlan ? supplierRelease(o, `вернул деньги, не выполнив заказ: ${so.error || 'без объяснения причины'}`)
+      : supplierFail(o, `ReSellCodes вернул деньги, не выполнив заказ №${so.id}: ${so.error || 'без объяснения причины'}`);
+  }
+  supplierAccepted(o, so.id);
+  await applySupplierOrder(o.id, so);
+  return { ok: true, supplierOrderId: so.id };
+}
+
 // Поставщик принял заказ (деньги у него списаны): наш заказ — «В работе». У товара с активацией на сайте
 // покупателю напишем, когда придёт код: тогда уже можно активировать.
 function supplierAccepted(o, supOrderId) {
@@ -1914,7 +2208,29 @@ async function bpState(bo) {
   }
   return bpNorm({ ...bo, deliveries: Array.isArray(d?.data) ? d.data : [] });
 }
-async function supplierGet(o) {
+// ReSellCodes: created и processing — в работе, completed — выдан (коды — в codes, ключи игр — в keys), refund — деньги вернулись,
+// failed — не выполнен (деньги обычно возвращаются тоже; если нет — через их поддержку). «Выдано» у кодов — только когда все коды на руках.
+const RS_STATUS = { created: 'processing', processing: 'processing', completed: 'completed', failed: 'failed', refund: 'refunded' };
+const RS_FAIL = {
+  out_of_stock: 'товар кончился', stock_short: 'в наличии меньше, чем заказано', price_changed: 'цена изменилась до выполнения',
+  offer_gone: 'товар больше не продаётся', account_problem: 'аккаунт, логин или ID получателя не принят', region_restricted: 'аккаунт или регион не подходит',
+  limit_exceeded: 'превышен лимит по количеству или частоте', timed_out: 'не выполнен вовремя', cancelled: 'заказ отменён', declined: 'заказ отклонён',
+};
+function rsNorm(ro) {
+  const codes = [...(Array.isArray(ro.codes) ? ro.codes : []), ...(Array.isArray(ro.keys) ? ro.keys : [])]
+    .map(c => typeof c === 'string' ? c.trim() : String(c?.code || c?.key || '').trim()).filter(Boolean);
+  const want = ['gift_card', 'game_key'].includes(ro.type) ? Math.max(1, Number(ro.quantity) || 1) : 0;
+  let status = RS_STATUS[ro.status] || 'processing';
+  if (status === 'completed' && want && codes.length < want) status = 'processing'; // кодов ещё нет (или не все) — спросим снова
+  const why = ro.fail_code ? RS_FAIL[ro.fail_code] || ro.fail_code : typeof ro.status_reason === 'string' ? ro.status_reason.slice(0, 200) : '';
+  const error = status === 'failed' ? `${why || 'не выполнен'}; если деньги не вернутся на баланс ReSellCodes — напишите в их поддержку про заказ №${ro.number}`
+    : status === 'refunded' ? why || 'не выполнен' : null;
+  const usd = Number(ro.charged_usd);
+  return { id: String(ro.number), status, raw: ro.status, codes, codeDelivery: want > 0, error, costUsd: usd > 0 ? usd : null };
+}
+// prio — для ReSellCodes: фоновая проверка не ждёт места в лимите запросов, проверка по кнопке в админке ждёт.
+async function supplierGet(o, prio = 'poll') {
+  if (o.sup_supplier === 'resellcodes') return rsNorm(await resell('GET', `/orders/${encodeURIComponent(o.sup_order_id)}`, { prio }));
   if (o.sup_supplier === 'byprice') return bpState((await byprice('GET', `/orders/${encodeURIComponent(o.sup_order_id)}`))?.data || {});
   if (o.sup_supplier === 'foxreload') return foxNorm(await foxGetOrder(o.sup_order_id));
   if (o.sup_supplier === 'lootcodes') return lcState({ kind: lcKind(o), ...await lootcodes('GET', `/v1/orders/${encodeURIComponent(o.sup_order_id)}`) });
@@ -2362,6 +2678,98 @@ function bpOfferInfo(spec) {
   };
 }
 
+// Кэш ReSellCodes для таблицы в админке: баланс, курсы Steam, цены Stars и Premium, позиции категорий из suppliers.json.
+// Запросов десятки, а лимит у них — 30 в минуту на аккаунт: обновляем раз в час (по кнопке — не чаще раза в 10 минут),
+// с низким приоритетом (закупки идут вперёд). offers: 'kind:категория' → { list, at } или { missing: true, at }.
+// okAt — последнее удачное обновление (по нему «Внимание» решает, свежие ли данные), askAt — начало последней попытки,
+// tryAt — её конец: пока идёт самая первая, «Внимание» не пишет, что поставщик не отвечает.
+const rsCache = { at: 0, okAt: 0, askAt: 0, tryAt: 0, error: null, balance: null, balAt: 0, offers: new Map(), stars: null, premium: new Map(), rates: null };
+let rsCacheBusy = null;
+function rsCategories() {
+  const s = new Set();
+  for (const g of Object.values(SUPPLIERS.resellcodes?.games || {})) {
+    if (!['topups', 'giftcards'].includes(g.kind)) continue;
+    if (g.category_id) s.add(`${g.kind}:${g.category_id}`);
+    for (const p of Object.values(g.packages || {})) if (p.category_id) s.add(`${g.kind}:${p.category_id}`);
+  }
+  return [...s];
+}
+function refreshRsCache(force = false) {
+  if (!RESELL_KEY || !SUPPLIERS.resellcodes) return Promise.resolve();
+  const now = Date.now();
+  if (rsCacheBusy) return rsCacheBusy;
+  if (now - rsCache.askAt < (force ? 10 * 60e3 : rsCache.error ? 10 * 60e3 : 60 * 60e3)) return Promise.resolve();
+  rsCache.askAt = now;
+  rsCacheBusy = (async () => {
+    let fails = 0, got = 0, lastErr = null;
+    const bg = p => resell('GET', p, { prio: 'bg' });
+    try {
+      await rsBalance('bg');
+      const [rates, stars, prem] = [await bg('/steam-topup/rates'), await bg('/telegram/stars'), await bg('/telegram/premium')];
+      if (rates?.rates) rsCache.rates = rates.rates;
+      if (Number(stars?.price_per_star) > 0) rsCache.stars = { price: Number(stars.price_per_star), min: Number(stars.min) || 50, max: Number(stars.max) || null };
+      if (Array.isArray(prem?.plans)) rsCache.premium = new Map(prem.plans.map(x => [Number(x.months), Number(x.price_usd)]));
+      const cats = rsCategories();
+      for (const c of cats) {
+        const [kind, id] = c.split(':');
+        try {
+          const r = await bg(kind === 'giftcards' ? `/gift-cards/categories/${encodeURIComponent(id)}/cards` : `/top-ups/categories/${encodeURIComponent(id)}/offers`);
+          rsCache.offers.set(c, { list: Array.isArray(r?.offers) ? r.offers : [], at: Date.now() });
+          got++;
+        } catch (e) {
+          if (e.status === 404) { rsCache.offers.set(c, { missing: true, at: Date.now() }); got++; continue; }
+          fails++; lastErr = e;
+          if (e.message.includes('дневной лимит')) break; // остальное — в следующий раз
+        }
+      }
+      rsCache.error = fails ? `не все цены обновились: ${lastErr.message}` : null;
+      rsCache.at = Date.now();
+      if (!cats.length || got) rsCache.okAt = rsCache.at; // ответила хоть одна категория; не ответившие держат старые цены со своим at
+    } catch (e) {
+      rsCache.error = e.message;
+    } finally {
+      rsCache.tryAt = Date.now();
+      rsCacheBusy = null;
+    }
+  })();
+  return rsCacheBusy;
+}
+// Позиция ReSellCodes для товара в админке (steam — { cur, qty }: пополнение на пример суммы в валюте кошелька).
+function rsOfferInfo(spec, steam) {
+  let usd = null, stock = null, ref = '', offerName = null, missing = false, err = null, catAt;
+  switch (spec.kind) {
+    case 'steam-topup': {
+      const cur = steam?.cur || 'RUB', rate = Number(rsCache.rates?.[cur]);
+      ref = `steam-topup, ${cur}`; offerName = 'Пополнение по логину';
+      usd = rate > 0 && steam?.qty ? steam.qty / rate * (1 - rsSteamDiscount()) : null;
+      break;
+    }
+    case 'telegram-stars':
+      ref = `telegram-stars × ${spec.quantity}`; offerName = `${spec.quantity} Stars на @username`;
+      usd = rsCache.stars ? rsCache.stars.price * spec.quantity : null;
+      break;
+    case 'telegram-premium':
+      ref = `telegram-premium × ${spec.months} мес.`; offerName = `Premium ${spec.months} мес. на @username`;
+      usd = rsCache.premium.get(Number(spec.months)) ?? null;
+      break;
+    default: {
+      const id = spec.offer_id || spec.card_id, e = rsCache.offers.get(`${spec.kind}:${spec.category_id}`);
+      const x = e?.list?.find(x => (x.offer_id || x.card_id) === id);
+      ref = `${spec.category_id} / ${id}`; offerName = x?.name || null;
+      usd = Number(x?.price_usd) > 0 ? Number(x.price_usd) : null; stock = x?.stock ?? null;
+      missing = !!e?.missing || (!!e?.list && !x);
+      catAt = e?.at || 0;
+    }
+  }
+  if (usd != null) usd = Math.round(usd * 1e4) / 1e4;
+  else if (!missing) err = rsCache.error || (rsCacheBusy ? 'цены ещё загружаются' : null);
+  return {
+    ref, offerName, cmpUsd: usd, payCur: 'usd', costUsd: usd, costRub: usd != null ? usd * usdRate() : null,
+    payable: usd == null || rsCache.balance == null ? null : usd <= rsCache.balance,
+    stock, available: usd != null && (stock == null || stock > 0), missing, offersError: err, catAt,
+  };
+}
+
 // Что показать в админке по закупке заказа у поставщика.
 function adminOrderSup(o) {
   const specs = supplierSpecs(o.game_id, o.package_id || '');
@@ -2400,7 +2808,7 @@ async function supplierTick() {
           const stuck = ageSec(o.sup_started_at) > 30 * 60;
           if (stuck && sid !== 'lootcodes' && sid !== 'byprice') {
             if (sid === 'foxreload') foxDrop(o).catch(() => {});
-            supplierFail(o, `${supplierName(sid)} не отвечал 30 минут. Перед повтором проверьте в кабинете поставщика, нет ли заказа с ключом ${o.sup_key}`);
+            supplierFail(o, `${supplierName(sid)} не отвечал 30 минут. Перед повтором проверьте в кабинете поставщика, нет ли заказа ${supWhere(o)}`);
             continue;
           }
           // LootCodes и ByPrice: повтор с тем же ключом безопасен (вернёт тот же заказ, второго не будет) — не бросаем, а повторяем раз в 5 минут.
@@ -2413,7 +2821,8 @@ async function supplierTick() {
         }
         if (!o.sup_order_id) continue;
         // Долгие заказы опрашиваем реже: после 10 минут — раз в минуту, после 2 часов — раз в 5 минут.
-        const age = ageSec(o.sup_started_at), every = age > 7200 ? 300 : age > 600 ? 60 : 0;
+        // ReSellCodes — не чаще раза в 20 секунд: у них 30 запросов в минуту на весь аккаунт.
+        const age = ageSec(o.sup_started_at), every = age > 7200 ? 300 : age > 600 ? 60 : sid === 'resellcodes' ? 20 : 0;
         if (every && ageSec(o.sup_updated_at) < every) continue;
         spend(sid === 'lootcodes' || sid === 'byprice' ? 2 : 1); // выполненный заказ кодов — бывает два запроса: заказ и коды
         const so = await supplierGet(o);
@@ -3512,6 +3921,7 @@ function supplierRows() {
     if (spec.supplier === 'foxreload') info = foxOfferInfo(spec, steam || {});
     else if (spec.supplier === 'lootcodes') info = lcOfferInfo(spec);
     else if (spec.supplier === 'byprice') info = bpOfferInfo(spec);
+    else if (spec.supplier === 'resellcodes') info = rsOfferInfo(spec, steam);
     else {
       if (steam) {
         const costUsd = supCache.steamRatio != null && supplierRates?.[steam.cur] ? steam.qty / supplierRates[steam.cur] * supCache.steamRatio : null;
@@ -3579,7 +3989,7 @@ function supplierRows() {
 const HEALTH_FRESH_MS = (Number(process.env.HEALTH_FRESH_MIN) || 45) * 60e3; // в проверках можно уменьшить
 const HEALTH_MAX_AGE = { resellcodes: 150 * 60e3 }; // кто обновляется реже (ReSellCodes — раз в час из-за лимита)
 const HEALTH_TOP = 100; // «популярный товар» — из первой сотни по популярности, как на витрине
-const supCacheOf = sid => sid === 'foxreload' ? foxCache : sid === 'lootcodes' ? lcCache : sid === 'byprice' ? bpCache : supCache;
+const supCacheOf = sid => sid === 'foxreload' ? foxCache : sid === 'lootcodes' ? lcCache : sid === 'byprice' ? bpCache : sid === 'resellcodes' ? rsCache : supCache;
 const supMaxAge = sid => HEALTH_MAX_AGE[sid] || HEALTH_FRESH_MS;
 const supFresh = sid => Date.now() - (supCacheOf(sid).okAt || 0) < supMaxAge(sid);
 const supTried = sid => { const c = supCacheOf(sid); return !!(c.at || c.tryAt || c.okAt); };
@@ -3589,6 +3999,8 @@ const isoMs = ms => ms ? new Date(ms).toISOString() : null;
 function offerKnown(x) {
   if (!x.ready || !supFresh(x.sid) || x.offersError) return false;
   if (x.sid === 'foxreload') { const e = foxCache.prices.get(x.ref); return !!e && Date.now() - (e.at || 0) < supMaxAge(x.sid); }
+  // ReSellCodes: коды и пополнения — по категориям; не ответившая в прошлый раз категория держит старые цены — верим им, пока свежие.
+  if (x.sid === 'resellcodes' && x.catAt !== undefined && !(Date.now() - x.catAt < supMaxAge(x.sid))) return false;
   // Остаток активаций ByPrice обновляется отдельно, раз в минуту: «0» верим 15 минут, как и при оформлении (bpSoldOut).
   if (x.sid === 'byprice' && x.stock === 0) { const st = bpCache.stock.get(x.ref); return !!st && Date.now() - st.at < 15 * 60e3; }
   return !!x.missing || x.stock != null || x.cmpUsd != null;
@@ -3759,7 +4171,8 @@ function healthReport() {
     checkedAt: isoMs(healthAt), maxLossPct: supMaxLossPct(), soldOut: soldOutLots.size,
     suppliers: SUP_IDS.filter(sid => supplierReady(sid) && SUPPLIERS[sid]).map(sid => {
       const c = supCacheOf(sid);
-      return { id: sid, name: supplierName(sid), fresh: supFresh(sid), okAt: isoMs(c.okAt), error: c.error || null, balances: supBalanceList(sid) };
+      // loading — ещё ни одной законченной попытки (ReSellCodes после запуска загружает цены минутами): это не «не отвечает».
+      return { id: sid, name: supplierName(sid), fresh: supFresh(sid), loading: !supTried(sid), okAt: isoMs(c.okAt), error: c.error || null, balances: supBalanceList(sid) };
     }),
     issues: db.prepare(`SELECT key, kind, sev, lot, supplier, info, since, seen_at seenAt,
         CASE WHEN muted_until > datetime('now') THEN muted_until END mutedUntil FROM health_issues ORDER BY since`).all()
@@ -3803,7 +4216,10 @@ async function healthTick() {
   if (healthBusy) return;
   healthBusy = true;
   try {
-    if (anySupplierReady()) await Promise.allSettled([refreshSupplierCache(), refreshFoxCache(), refreshLcCache(), refreshBpCache()]);
+    if (anySupplierReady()) {
+      refreshRsCache().catch(() => {}); // минуты из-за лимита 30 запросов в минуту — не ждём: его данные свежие 150 минут
+      await Promise.allSettled([refreshSupplierCache(), refreshFoxCache(), refreshLcCache(), refreshBpCache()]);
+    }
     healthScan();
     healthDigest();
   } catch (e) { console.error('health:', e.message); } finally { healthBusy = false; }
@@ -4485,6 +4901,8 @@ const routes = {
     // Цены у поставщиков собираются десятками запросов и долго: отдаём кэш сразу, устаревший обновляем в фоне.
     const force = url.searchParams.get('refresh') === '1';
     const refresh = Promise.all([refreshSupplierCache(force), refreshFoxCache(force), refreshLcCache(force), refreshBpCache(force)]);
+    // ReSellCodes обновляется минутами (лимит 30 запросов в минуту) — не ждём, таблица покажет, что уже есть.
+    refreshRsCache(force).catch(() => {});
     if (force || (BULKEPIN_KEY && !supCache.at) || (FOXRELOAD_KEY && !foxCache.at) || (LOOTCODES_ON && SUPPLIERS.lootcodes && !lcCache.okAt && !lcCache.error)
       || (BYPRICE_TOKEN && SUPPLIERS.byprice && !bpCache.at)) await refresh;
     else refresh.catch(() => {});
@@ -4504,10 +4922,11 @@ const routes = {
         }),
       },
       suppliers: SUP_IDS.map(id => {
-        const fox = id === 'foxreload', c = fox ? foxCache : id === 'lootcodes' ? lcCache : id === 'byprice' ? bpCache : supCache, at = id === 'lootcodes' ? c.okAt : c.at;
+        const fox = id === 'foxreload';
+        const c = fox ? foxCache : id === 'lootcodes' ? lcCache : id === 'byprice' ? bpCache : id === 'resellcodes' ? rsCache : supCache, at = id === 'lootcodes' ? c.okAt : c.at;
         return {
           id, name: supplierName(id), connected: supplierReady(id), error: c.error, checkedAt: at ? new Date(at).toISOString() : null,
-          // Балансы: у Bulk Epin и LootCodes — в $ (у LootCodes — свободный, за вычетом удержаний), у ByPrice — в USDT (= $, с кредитом), у FoxReload — в ₽ и в $.
+          // Балансы: у Bulk Epin, LootCodes и ReSellCodes — в $ (у LootCodes — свободный, за вычетом удержаний), у ByPrice — в USDT (= $, с кредитом), у FoxReload — в ₽ и в $.
           balances: fox ? (fb ? [{ cur: 'rub', amount: fb.rub }, { cur: 'usd', amount: fb.usd }] : null) : c.balance != null ? [{ cur: 'usd', amount: c.balance }] : null,
           lots: rows.filter(r => r.offers?.some(x => x.sid === id)).length,
           cant: rows.filter(r => r.offers?.some(x => x.sid === id && x.payable === false)).length,
@@ -4622,7 +5041,7 @@ const routes = {
       try {
         // Заказ ещё создаётся (обрыв связи; у FoxReload — создан, но не оплачен) — доводим так же, как фоновая проверка, с тем же ключом.
         if (o.sup_status === 'creating') await supplierCreate(o.id);
-        else await applySupplierOrder(o.id, await supplierGet(o));
+        else await applySupplierOrder(o.id, await supplierGet(o, 'order'));
         return { ok: true, status: db.prepare('SELECT sup_status FROM orders WHERE id = ?').get(o.id).sup_status };
       } catch (e) { throw httpError(502, `${supplierName(o.sup_supplier)}: ${e.message}`); }
       finally { supBusy.delete(o.id); }
@@ -4676,6 +5095,7 @@ const routes = {
   'GET /api/admin/health': async ({ user, url }) => {
     requireAdmin(user);
     if (url.searchParams.get('refresh') === '1' && anySupplierReady()) {
+      refreshRsCache(true).catch(() => {}); // ReSellCodes обновляется минутами — не ждём, «Внимание» учтёт его при следующей проверке
       await Promise.allSettled([refreshSupplierCache(true), refreshFoxCache(true), refreshLcCache(true), refreshBpCache(true)]);
     }
     healthScan();
@@ -5727,7 +6147,8 @@ if (process.argv[2] === 'set-tg-webhook') {
     refreshFoxCache().catch(() => {});
     refreshLcCache().catch(() => {});
     refreshBpCache().catch(() => {});
-    setInterval(() => { refreshSupplierCache().catch(() => {}); refreshFoxCache().catch(() => {}); refreshLcCache().catch(() => {}); refreshBpCache().catch(() => {}); }, 30 * 60e3).unref();
+    refreshRsCache().catch(() => {}); // сам решает, пора ли: раз в час
+    setInterval(() => { refreshSupplierCache().catch(() => {}); refreshFoxCache().catch(() => {}); refreshLcCache().catch(() => {}); refreshBpCache().catch(() => {}); refreshRsCache().catch(() => {}); }, 30 * 60e3).unref();
     setInterval(() => supplierTick().catch(e => console.error('supplier tick:', e.message)), 10e3).unref();
   }
   // Активация на сайте (ByPrice): опрос заявок раз в 15 с; наличие активаций — с их открытого сайта раз в 5 минут.

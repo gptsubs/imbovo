@@ -647,10 +647,10 @@
     const groups = HL.map(G => hlGroup(G, list(G.k))).join('');
     const mutedHtml = HL.map(G => hlGroup(G, list(G.k, muted), true)).join('');
     const n = active.filter(i => i.sev !== 'info').length + ['failed', 'actfail', 'stuck', 'manual'].reduce((a, k) => a + (d.orders[k] || []).length, 0);
-    const sups = d.suppliers.map(s => `<span class="hl-sup${s.fresh ? '' : ' bad'}" title="${esc(s.error || '')}"><i></i><b>${esc(s.name)}</b> ${s.fresh ? `данные ${s.okAt ? ago(s.okAt) + ' назад' : '—'}` : 'не отвечает'} · ${hlBal(s.balances)}</span>`).join('');
+    const sups = d.suppliers.map(s => `<span class="hl-sup${s.fresh || s.loading ? '' : ' bad'}" title="${esc(s.error || '')}"><i></i><b>${esc(s.name)}</b> ${s.fresh ? `данные ${s.okAt ? ago(s.okAt) + ' назад' : '—'}` : s.loading ? 'загружает цены' : 'не отвечает'} · ${hlBal(s.balances)}</span>`).join('');
     box.innerHTML = `<div class="hl">
       <div class="hl-head">
-        <div><h2>Требует внимания</h2><small>Проверено ${d.checkedAt ? when(d.checkedAt) : '—'}. Цены и остатки поставщиков обновляются сами примерно раз в 10 минут${d.soldOut ? ` · на сайте «Нет в наличии»: ${d.soldOut} ${plural(d.soldOut, 'товар', 'товара', 'товаров')}` : ''}.</small></div>
+        <div><h2>Требует внимания</h2><small>Проверено ${d.checkedAt ? when(d.checkedAt) : '—'}. Цены и остатки поставщиков обновляются сами примерно раз в 10 минут${d.suppliers.some(s => s.id === 'resellcodes') ? ', у ReSellCodes — раз в час' : ''}${d.soldOut ? ` · на сайте «Нет в наличии»: ${d.soldOut} ${plural(d.soldOut, 'товар', 'товара', 'товаров')}` : ''}.</small></div>
         <button type="button" class="adm-btn adm-btn-sm" id="hlRefresh">Спросить поставщиков сейчас</button>
       </div>
       ${sups ? `<div class="hl-sups">${sups}</div>` : ''}
