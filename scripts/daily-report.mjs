@@ -100,15 +100,24 @@ function dbFacts(date) {
 let sqliteMod = null;
 function awaitSqlite() { if (!sqliteMod) throw new Error('sqlite_not_loaded'); return sqliteMod; }
 // Как srcGroup в server.js (коротко): реклама, метка, приглашение, поисковик, соцсеть, сайт или «прямой заход».
+// ИИ-ассистенты: ChatGPT добавляет к ссылкам utm_source=chatgpt.com, остальных видно по сайту, с которого перешли.
+const AI_SRC = [[/^(chatgpt\.com|chat\.openai\.com|chatgpt|openai(\.com)?)$/, 'ChatGPT'], [/^(perplexity(\.ai)?)$/, 'Perplexity'],
+  [/^((chat\.)?deepseek(\.com)?)$/, 'DeepSeek'], [/^(alice\.yandex\.ru|alice)$/, 'Алиса'], [/^(giga\.chat|gigachat)$/, 'GigaChat'],
+  [/^(gemini\.google\.com|bard\.google\.com|gemini)$/, 'Gemini'], [/^(claude(\.ai)?)$/, 'Claude'], [/^(copilot\.microsoft\.com|copilot)$/, 'Copilot'],
+  [/^(grok\.com|grok)$/, 'Grok'], [/^(chat\.qwen\.ai|qwen)$/, 'Qwen'], [/^(kimi\.(com|ai)|kimi\.moonshot\.cn|kimi)$/, 'Kimi'],
+  [/^(chat\.mistral\.ai|mistral)$/, 'Mistral'], [/^(poe\.com|poe)$/, 'Poe'], [/^(meta\.ai)$/, 'Meta AI']];
+const aiName = v => { const s = String(v || '').toLowerCase().replace(/^www\./, ''); return s ? AI_SRC.find(([re]) => re.test(s))?.[1] || null : null; };
 function srcGroup(s) {
   if (!s || typeof s !== 'object') return 'Прямой заход или нет данных';
   const u = String(s.utm_source || '').toLowerCase();
   const paid = !s.utm_medium || /^(cpc|ppc|cpm|cpa|paid|paidsearch|display|context|direct)$/i.test(String(s.utm_medium));
   if (s.yclid || (paid && /^(yandex|yandex[_-]?direct|direct|ya[_-]?direct)$/.test(u))) return 'Яндекс Директ';
-  if (u) return `Метка: ${u.slice(0, 40)}`;
-  if (s.inv) return 'Приглашение друга';
   let h = '';
   try { h = new URL(String(s.ref || '')).hostname.replace(/^www\./, '').toLowerCase(); } catch {}
+  const ai = aiName(u) || aiName(h);
+  if (ai) return `ИИ-ассистент: ${ai}`;
+  if (u) return `Метка: ${u.slice(0, 40)}`;
+  if (s.inv) return 'Приглашение друга';
   if (/^(yandex\.[a-z]{2,3}(\.[a-z]{2})?|ya\.ru)$/.test(h)) return 'Поиск Яндекса';
   if (/^google\.[a-z]{2,3}(\.[a-z]{2})?$/.test(h)) return 'Google';
   if (/(^|\.)(t\.me|telegram\.(org|me))$/.test(h)) return 'Telegram';

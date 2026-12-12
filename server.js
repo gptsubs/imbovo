@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
-import { seoGames, gameBySlug, aliasOf, slugOf, renderLanding, renderHome, sitemapXml, fingerprint } from './seo.mjs';
+import { seoGames, gameBySlug, aliasOf, slugOf, renderLanding, renderHome, sitemapXml, fingerprint, llmsTxt } from './seo.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -528,14 +528,22 @@ const ymClientId = req => { const v = parseCookies(req)._ym_uid; return /^\d{5,3
 const srcHost = s => { try { return new URL(s.ref).hostname.replace(/^www\./, '').toLowerCase(); } catch { return ''; } };
 // Группа для статистики: реклама Директа, другие метки, поиск, соцсети, другие сайты, прямой заход.
 // Поисковики присылают только адрес сайта (yandex.ru/, google.com/) — фразу поиска смотрят в Метрике и Вебмастере.
+// ИИ-ассистенты: ChatGPT добавляет к ссылкам utm_source=chatgpt.com, остальных видно по сайту, с которого перешли.
+const AI_SRC = [[/^(chatgpt\.com|chat\.openai\.com|chatgpt|openai(\.com)?)$/, 'ChatGPT'], [/^(perplexity(\.ai)?)$/, 'Perplexity'],
+  [/^((chat\.)?deepseek(\.com)?)$/, 'DeepSeek'], [/^(alice\.yandex\.ru|alice)$/, 'Алиса'], [/^(giga\.chat|gigachat)$/, 'GigaChat'],
+  [/^(gemini\.google\.com|bard\.google\.com|gemini)$/, 'Gemini'], [/^(claude(\.ai)?)$/, 'Claude'], [/^(copilot\.microsoft\.com|copilot)$/, 'Copilot'],
+  [/^(grok\.com|grok)$/, 'Grok'], [/^(chat\.qwen\.ai|qwen)$/, 'Qwen'], [/^(kimi\.(com|ai)|kimi\.moonshot\.cn|kimi)$/, 'Kimi'],
+  [/^(chat\.mistral\.ai|mistral)$/, 'Mistral'], [/^(poe\.com|poe)$/, 'Poe'], [/^(meta\.ai)$/, 'Meta AI']];
+const aiName = v => { const s = String(v || '').toLowerCase().replace(/^www\./, ''); return s ? AI_SRC.find(([re]) => re.test(s))?.[1] || null : null; };
 function srcGroup(s) {
   if (!s) return 'Прямой заход или нет данных';
   const u = String(s.utm_source || '').toLowerCase();
   const paid = !s.utm_medium || /^(cpc|ppc|cpm|cpa|paid|paidsearch|display|context|direct)$/i.test(String(s.utm_medium));
   if (s.yclid || (paid && /^(yandex|yandex[_-]?direct|direct|ya[_-]?direct)$/.test(u))) return 'Яндекс Директ';
+  const h = srcHost(s), ai = aiName(u) || aiName(h);
+  if (ai) return `ИИ-ассистент: ${ai}`;
   if (u) return `Метка: ${u.slice(0, 40)}`;
   if (s.inv) return 'Приглашение друга';
-  const h = srcHost(s);
   if (/^(yandex\.[a-z]{2,3}(\.[a-z]{2})?|ya\.ru)$/.test(h)) return 'Поиск Яндекса';
   if (/^google\.[a-z]{2,3}(\.[a-z]{2})?$/.test(h)) return 'Google';
   if (/^(bing\.com|duckduckgo\.com|(search\.)?yahoo\.com|go\.mail\.ru|(nova\.)?rambler\.ru|ecosia\.org|search\.brave\.com|startpage\.com|qwant\.com)$/.test(h)) return 'Другие поисковики';
@@ -4472,7 +4480,10 @@ function ymHealth() {
 let seoCache = { at: 0, cat: null };
 const seoCatalog = () => (Date.now() - seoCache.at > 60e3 ? (seoCache = { at: Date.now(), cat: getEffectiveCatalog({ includeHidden: false }) }) : seoCache).cat;
 const INDEXNOW = PUBLIC_URL.startsWith('https://') && process.env.INDEXNOW !== 'off';
-const INDEXNOW_API = process.env.INDEXNOW_URL || 'https://yandex.com/indexnow';
+// Яндекс и Bing (на поиске Bing отвечают ChatGPT и Copilot). Протокол сам делится адресами с другими поисковиками,
+// но шлём в оба напрямую. INDEXNOW_URL — свои адреса через запятую (тестовые копии).
+const INDEXNOW_APIS = process.env.INDEXNOW_URL ? process.env.INDEXNOW_URL.split(',').map(s => s.trim()).filter(Boolean)
+  : ['https://yandex.com/indexnow', 'https://www.bing.com/indexnow'];
 function indexNowKey() {
   let k = getSetting('indexnow_key');
   if (!/^[a-f0-9]{32}$/.test(k || '')) { k = crypto.randomBytes(16).toString('hex'); setSetting('indexnow_key', k); }
@@ -4498,23 +4509,29 @@ async function seoSync() {
   const todo = Object.keys(st).filter(u => st[u].sent !== st[u].fp).slice(0, 1000);
   if (!todo.length) return;
   const key = indexNowKey(), host = new URL(PUBLIC_URL).host;
-  try {
-    const r = await fetch(INDEXNOW_API, { method: 'POST', headers: { 'Content-Type': 'application/json; charset=utf-8' },
-      body: JSON.stringify({ host, key, keyLocation: `${PUBLIC_URL}/${key}.txt`, urlList: todo }), signal: AbortSignal.timeout(30e3) });
-    if (r.status === 200 || r.status === 202) {
-      const fresh = seoState();
-      for (const u of todo) if (fresh[u]) { fresh[u].sent = fresh[u].fp; if (fresh[u].fp === 'gone') delete fresh[u]; }
-      setSetting('seo_pages', JSON.stringify(fresh));
-      logAdmin({ name: 'SEO' }, 'seo.indexnow', null, `${todo.length} адресов`);
-      seoFails = 0;
-    } else {
-      console.error('IndexNow:', r.status, (await r.text().catch(() => '')).slice(0, 200));
-      if (r.status === 429 || r.status >= 500) seoRetryLater();
+  const body = JSON.stringify({ host, key, keyLocation: `${PUBLIC_URL}/${key}.txt`, urlList: todo });
+  const ok = [];
+  let retry = false;
+  for (const api of INDEXNOW_APIS) {
+    const name = new URL(api).hostname.replace(/^(www|api)\./, '');
+    try {
+      const r = await fetch(api, { method: 'POST', headers: { 'Content-Type': 'application/json; charset=utf-8' }, body, signal: AbortSignal.timeout(30e3) });
+      if (r.status === 200 || r.status === 202) { ok.push(name); continue; }
+      console.error('IndexNow:', name, r.status, (await r.text().catch(() => '')).slice(0, 200));
+      if (r.status === 429 || r.status >= 500) retry = true;
+    } catch (e) {
+      console.error('IndexNow:', name, e.message, e.cause?.code || e.cause?.message || '');
+      retry = true;
     }
-  } catch (e) {
-    console.error('IndexNow:', e.message, e.cause?.code || e.cause?.message || '');
-    seoRetryLater();
   }
+  // Принял хотя бы один — адреса отправлены (остальным их передаст сам протокол). Не принял никто — повторим позже.
+  if (ok.length) {
+    const fresh = seoState();
+    for (const u of todo) if (fresh[u]) { fresh[u].sent = fresh[u].fp; if (fresh[u].fp === 'gone') delete fresh[u]; }
+    setSetting('seo_pages', JSON.stringify(fresh));
+    logAdmin({ name: 'SEO' }, 'seo.indexnow', null, `${todo.length} адресов (${ok.join(', ')})`);
+    seoFails = 0;
+  } else if (retry) seoRetryLater();
 }
 function sendHtml(res, html) {
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
@@ -4528,6 +4545,12 @@ function seoRoute(url, res) {
     const st = seoState(), lastmod = Object.fromEntries(Object.entries(st).map(([u, v]) => [u, v.at]));
     res.writeHead(200, { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'no-cache' });
     res.end(sitemapXml({ catalog: seoCatalog(), base: PUBLIC_URL, lastmod }));
+    return true;
+  }
+  // Справка о магазине для ИИ-ассистентов (как у GPTSubs): цены, оплата и правила — из каталога и настроек.
+  if (p === '/llms.txt') {
+    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=600' });
+    res.end(llmsTxt({ catalog: seoCatalog(), base: PUBLIC_URL, payFees: payOptions(), act: actKindOf }));
     return true;
   }
   if (/^\/[a-f0-9]{32}\.txt$/.test(p) && p === `/${getSetting('indexnow_key')}.txt`) { res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end(p.slice(1, -4)); return true; }

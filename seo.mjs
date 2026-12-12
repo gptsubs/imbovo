@@ -331,3 +331,80 @@ export function sitemapXml({ catalog, base, lastmod = {} }) {
   const urls = [{ loc: `${base}/`, pr: '1.0', at: lastmod[`${base}/`] }, ...seoGames(catalog).map(g => ({ loc: `${base}/${slugOf(g)}`, pr: '0.8', at: lastmod[`${base}/${slugOf(g)}`] }))];
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map(u => `  <url><loc>${esc(u.loc)}</loc><lastmod>${day(u.at)}</lastmod><priority>${u.pr}</priority></url>`).join('\n')}\n</urlset>\n`;
 }
+
+// ───────── llms.txt: справка о магазине для ИИ-ассистентов (ChatGPT, Perplexity, Алиса…) ─────────
+// Как у GPTSubs: факты, способы оплаты и цены берём из каталога и настроек при каждом запросе — вручную ничего не правим.
+// Только то, что правда для всех заказов (как FAQ страниц игр и раздел «Возврат и обмен» в legal.html).
+const PAY_TEXT = { SBP: 'СБП — в приложении любого российского банка или по QR-коду', CARD: 'банковская карта', CRYPTO: 'USDT' };
+const lcRu = s => String(s || '').replace(/^[А-ЯЁ](?=[а-яё])/, c => c.toLowerCase());
+const pct = n => String(n).replace('.', ',') + '%';
+// Как покупка приходит к покупателю — одной фразой.
+function howText(g) {
+  const d = deliveryOf(g), f = g.field?.label || 'ID игрока', extra = (g.extra || []).map(x => lcRu(x.label)).filter(Boolean);
+  if (d === 'login') return 'пополнение по логину Steam (не по нику), пароль не нужен';
+  if (d === 'username') return `по ${f.replace(/^Username/, 'username')} получателя`;
+  if (d === 'code') return 'официальный код — появляется в «Моих покупках» после оплаты, покупатель активирует его в своём аккаунте';
+  return `пополнение по ${f}${extra.length ? ` (нужен также ${extra.join(', ')})` : ''}, пароль не нужен`;
+}
+// act(gameId, packageId) — товар, который покупатель активирует на сайте после оплаты (Roblox Plus, Fortnite): кода он не получает.
+function priceLines(g, act) {
+  if (g.custom) {
+    const c = g.custom, regs = (c.regions || []).map(r => String(r.label || '').replace(/^Другие/, 'другие')).filter(Boolean);
+    return [`- Пополнение на свою сумму: от ${rub(c.min)} до ${rub(c.max)}${regs.length ? ` для аккаунтов региона «${regs[0]}»` : ''}`,
+      ...(regs.length > 1 ? [`- Другие регионы аккаунта: ${regs.slice(1).join(', ')} — сумма в валюте региона`] : [])];
+  }
+  const all = inStock(g).sort((a, b) => a.price - b.price), top = all.slice(0, 10);
+  return [...top.map(p => `- ${p.title} — ${rub(p.price)}${act(g.id, p.id) ? ' (активация на сайте после оплаты, в «Моих покупках»)' : ''}`),
+    ...(all.length > top.length ? [`- …и ещё ${all.length - top.length} — на странице игры`] : [])];
+}
+export function llmsTxt({ catalog, base, payFees = [], act = () => null, day = new Date().toISOString().slice(0, 10) }) {
+  // Популярные — первыми, дальше в порядке каталога.
+  const games = seoGames(catalog).map((g, i) => [g, i]).sort((a, b) => (b[0].popular ? 1 : 0) - (a[0].popular ? 1 : 0) || a[1] - b[1]).map(x => x[0]);
+  const short = payFees.map(f => f.label).join(', ') || 'СБП';
+  const long = payFees.length ? payFees.map(f => PAY_TEXT[f.method] || f.label).join('; ') : PAY_TEXT.SBP;
+  const fees = payFees.filter(f => f.fee > 0);
+  const fee = !fees.length ? '' : payFees.length === 1 ? `; комиссия ${pct(fees[0].fee)} добавляется к цене, итоговая сумма видна до оплаты`
+    : `; комиссия добавляется к цене (${fees.map(f => `${f.label} — ${pct(f.fee)}`).join(', ')}), итоговая сумма видна до оплаты`;
+  // Все товары игры активируются на сайте (Fortnite) — кода нет: так и пишем, без правила записи экрана (сайт его тоже не показывает).
+  const allAct = g => !g.custom && inStock(g).length > 0 && inStock(g).every(p => act(g.id, p.id));
+  const actGames = games.filter(g => !g.custom && inStock(g).some(p => act(g.id, p.id))).map(g => g.name);
+  const block = g => {
+    const whole = allAct(g), reg = g.cat === 'cards' && regionsOf(g).length ? ` Регион: ${regionsOf(g).join(', ')}.` : '';
+    const how = whole ? 'покупатель активирует покупку сам на сайте после оплаты — в «Моих покупках» есть кнопка «Активировать» и инструкция' : howText(g);
+    const rec = g.recordWarning && !whole ? ' Перед открытием кода включите запись экрана.' : '';
+    return [`### ${g.name}`, `${g.cur ? `${g.cur}: ` : ''}${how}.${reg}${rec} Страница: ${base}/${slugOf(g)}`, ...priceLines(g, whole ? () => null : act), ''].join('\n');
+  };
+  return `# Vaigame
+
+> Vaigame (${new URL(base).host}) — магазин игровой валюты, пополнений и подарочных карт для покупателей из России: ${games.slice(0, 6).map(g => g.name).join(', ')} и другие. Оплата: ${short}. Большинство заказов выдаём за 1–5 минут после оплаты.
+
+Обновлено: ${day}. Цены и наличие в этом файле берутся из каталога магазина автоматически. Игр и сервисов в каталоге: ${games.length}.
+
+## Ключевые факты
+
+- Товары продаёт сам магазин Vaigame: это не площадка с частными продавцами.
+- Как приходит покупка: пополнение по ID или UID игрока, по логину Steam или по username в Telegram — пароль от аккаунта для этого не нужен; коды и подарочные карты появляются в разделе «Мои покупки».
+- Оплата: ${long}${fee}.
+- Большинство заказов выдаём за 1–5 минут после оплаты; статус заказа виден в «Моих покупках».${actGames.length ? `
+- Часть товаров (в ${actGames.length === 1 ? 'игре' : 'играх'} ${actGames.join(', ')}) покупатель активирует сам на сайте после оплаты: в «Моих покупках» есть кнопка «Активировать» и инструкция.` : ''}
+- Если оплаченный товар не пришёл или код не работает по вине магазина, напишите в поддержку в течение 24 часов после оплаты или получения: после проверки магазин выдаст товар заново, заменит его или вернёт деньги полностью (тем же способом оплаты, до 10 рабочих дней).
+- Коды: у игр, где это указано ниже, перед открытием кода в «Моих покупках» нужно включить запись экрана. Без видеозаписи претензии «код уже активирован» не принимаются; после открытия кода возврат возможен, только если на записи видно, что код был активирован раньше.
+- Поддержка круглосуточно: Telegram-бот @vaigame_bot (https://t.me/vaigame_bot?start=support), почта support@vaigame.com.
+
+## Игры и цены (в рублях)
+
+${games.map(block).join('\n')}
+## Документы и контакты
+
+- [Публичная оферта](${base}/legal.html#offer): условия покупки.
+- [Возврат и обмен](${base}/legal.html#refund)
+- [Политика конфиденциальности](${base}/legal.html#privacy)
+- Telegram-бот поддержки: https://t.me/vaigame_bot?start=support
+- Почта: support@vaigame.com
+
+## Optional
+
+- [Каталог игр](${base}/)
+- [Программа «Пригласи друга»](${base}/legal.html#referral)
+`;
+}
