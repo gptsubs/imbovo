@@ -889,3 +889,34 @@ footer{margin-top:72px;background:var(--panel);color:var(--panel-ink);border-rad
   .inv-stats b{font-size:24px}
   .acc-ref{grid-template-columns:40px 1fr auto;padding:12px 14px;gap:12px}
 }
+
+/* ───────── SEO: блок «как купить, цены, вопросы» на страницах игр и ссылки на все игры в подвале ───────── */
+.seo h2{font-family:var(--display);font-weight:700;font-size:clamp(22px,2.2vw,28px);letter-spacing:-.03em;line-height:1.1;text-wrap:balance}
+.seo-lead{color:var(--ink-2);line-height:1.6;margin-top:12px;max-width:760px}
+.seo-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:22px;align-items:start}
+.seo-card{background:var(--surface);border:1px solid var(--line);box-shadow:var(--card-shadow);border-radius:22px;padding:22px 24px;min-width:0}
+.seo-card h3{font-size:17px;font-weight:700;margin-bottom:12px}
+.seo-prices{width:100%;border-collapse:collapse;font-size:15px}
+.seo-prices td{padding:8px 0;border-bottom:1px solid var(--line);vertical-align:top}
+.seo-prices td+td{text-align:right;white-space:nowrap;padding-left:16px;font-weight:600}
+.seo-prices tr:last-child td{border-bottom:0}
+.seo-more,.seo-note{color:var(--muted);font-size:13px;margin-top:10px}
+.seo-steps{padding-left:20px;display:grid;gap:10px;color:var(--ink-2);line-height:1.55}
+.seo-faq{margin-top:16px}
+.seo-faq details{border-bottom:1px solid var(--line);padding:14px 0}
+.seo-faq details:last-child{border-bottom:0;padding-bottom:4px}
+.seo-faq summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;gap:16px;font-weight:600}
+.seo-faq summary::-webkit-details-marker{display:none}
+.seo-faq summary::after{content:"+";font-weight:500;font-size:22px;line-height:1;transition:transform .2s;flex:none}
+.seo-faq details[open] summary::after{transform:rotate(45deg)}
+.seo-faq details p{color:var(--ink-2);margin-top:10px;line-height:1.6}
+.seo-rel{color:var(--muted);margin-top:18px;line-height:1.7}
+.seo-rel a{color:var(--lime-2);font-weight:600}
+.seo-rel a:hover{text-decoration:underline}
+.f-games{margin-top:34px;padding-top:24px;border-top:1px solid var(--panel-line)}
+.f-games h4{font-size:13px;color:var(--panel-muted);font-weight:600;margin-bottom:12px}
+.f-games div{display:flex;flex-wrap:wrap;gap:6px 18px}
+.f-games a,.f-games span{color:#d6d6db;font-size:14px;padding:2px 0}
+.f-games span{color:var(--panel-muted)}
+.f-games a:hover{color:var(--lime-hi)}
+@media (max-width:720px){.seo-grid{grid-template-columns:1fr}.seo-card{padding:18px}}

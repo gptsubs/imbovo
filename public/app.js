@@ -7,6 +7,10 @@
   // Ключ повтора запроса: двойное нажатие или повтор после сбоя сети не создаст второй заказ или перевод.
   const newReqKey = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
   const icon = g => g.iconUrl || 'assets/games/' + g.icon;
+  // Страница игры с настоящим адресом (/roblox): сервер ставит её id в <body data-landing>. Без «#/…» в адресе это экран этой игры.
+  const LAND = document.body.dataset.landing || '';
+  const BOOT_TITLE = document.title;
+  const curHash = () => location.hash || (LAND ? '#/game/' + LAND : '#/');
   const store = {
     get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
@@ -405,7 +409,7 @@
     e.preventDefault();
     const id = a.dataset.scroll;
     if (id === 'games') PO.showAll(true);
-    if (location.hash !== '#/' && location.hash !== '') { location.hash = '#/'; setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }), 60); }
+    if (curHash() !== '#/') { location.hash = '#/'; setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }), 60); }
     else document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
   });
 
@@ -1079,7 +1083,7 @@
     if (custom && !regions.some(r => r.cur === 'RUB')) regions.unshift({ cur: 'RUB', label: 'Россия', sign: '₽', rate: 1, quick: [500, 1000, 2500, 5000, 10000] });
     let region = custom ? (regions.find(r => r.cur === store.get('vaigame-steam-region', 'RUB')) || regions[0]) : null;
     // Товар из поиска (#/game/<id>?p=<товар>) сразу выбран; из адреса его убираем.
-    const wantPkg = new URLSearchParams(location.hash.split('?')[1] || '').get('p');
+    const wantPkg = new URLSearchParams(curHash().split('?')[1] || '').get('p');
     if (wantPkg) history.replaceState(null, '', location.pathname + location.search + '#/game/' + g.id);
     let pkg = g.packages.find(p => p.id === wantPkg) || g.packages.find(p => !p.soldOut) || g.packages[0];
     // Поля «куда зачислить»: у пакетов — в панели «Ваш заказ», у пополнения на свою сумму — в форме слева, рядом с суммой.
@@ -1792,7 +1796,7 @@
       loadHomeReviews();
       if (!$('#view-reviews').hidden) renderReviews();
       if (!$('#view-game').hidden) {
-        const gm = (location.hash || '').match(/^#\/game\/([\w-]+)/);
+        const gm = curHash().match(/^#\/game\/([\w-]+)/);
         if (gm && byId[gm[1]]) loadGameReviews(byId[gm[1]]);
       }
       if (!$('#view-account').hidden) renderAccount();
@@ -2110,9 +2114,11 @@
   }
 
   // ───────── Роутинг ─────────
+  let routedPath = null; // путь адреса при последней отрисовке (/roblox или /)
   function route() {
+    routedPath = location.pathname;
     takeTopupReturn();
-    const h = location.hash || '#/';
+    const h = curHash();
     if (h.startsWith('#/login-admin')) {
       if (user) { location.replace('admin.html'); return; }
       openAuth('Войдите заново, и сразу откроется админка.', () => location.replace('admin.html'));
@@ -2132,7 +2138,11 @@
     if (view === 'account') renderAccount();
     sug.hidden = true; q.blur();
     if (view !== 'home' || h === '#/') window.scrollTo(0, 0);
-    document.title = view === 'game' ? `${byId[m[1]].name}: ${byId[m[1]].cur} — купить в Vaigame` : view === 'account' ? 'Мои покупки — Vaigame' : view === 'reviews' ? 'Отзывы покупателей — Vaigame' : view === 'invite' ? 'Пригласи друга — Vaigame' : 'Vaigame — донат в игры';
+    // Страница, которую отдал сервер (главная или страница игры), — с её заголовком для поиска и блоком «как купить».
+    const own = (view === 'game' && !location.hash && m[1] === LAND) || (view === 'home' && !LAND);
+    const seo = $('#seo');
+    if (seo) seo.hidden = !(seo.dataset.for === 'game:' + LAND && view === 'game' && m[1] === LAND);
+    document.title = own ? BOOT_TITLE : view === 'game' ? `${byId[m[1]].name}: ${byId[m[1]].cur} — купить в Vaigame` : view === 'account' ? 'Мои покупки — Vaigame' : view === 'reviews' ? 'Отзывы покупателей — Vaigame' : view === 'invite' ? 'Пригласи друга — Vaigame' : 'Vaigame — донат в игры: робуксы, UC, пополнение Steam';
   }
   // Смена имени в профиле — своё окно вместо системного prompt().
   function showNameEdit() {
@@ -2163,8 +2173,16 @@
     };
   }
   // Переход на другую страницу закрывает окно оплаты, баланса или «Оплачено!» (и его опрос заказов).
+  // Со страницы игры (/roblox) ушли по ссылке «#/…» — адрес как у всех страниц магазина: /#/… (назад — снова /roblox).
+  window.addEventListener('hashchange', () => { if (LAND && location.pathname !== '/' && location.hash) history.replaceState(null, '', '/' + location.hash); });
   window.addEventListener('hashchange', () => { $('#payModal').hidden = true; });
-  window.addEventListener('hashchange', route);
+  // «Назад» с /#/… на /roblox меняет и путь, и решётку — hashchange браузер тогда не присылает (Chrome), рисуем сами.
+  let popRouted = null;
+  window.addEventListener('popstate', () => {
+    if (!LAND || location.pathname === routedPath) return;
+    $('#payModal').hidden = true; route(); popRouted = location.href;
+  });
+  window.addEventListener('hashchange', () => { const dup = popRouted === location.href; popRouted = null; if (!dup) route(); });
   // Сеанс завершили (выход на другом устройстве, админ, истёк срок): показываем гостя и останавливаем опросы.
   window.addEventListener('vaigame:signedout', () => {
     if (!user) return;

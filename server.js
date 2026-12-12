@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import { seoGames, gameBySlug, aliasOf, slugOf, renderLanding, renderHome, sitemapXml, fingerprint } from './seo.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -4439,6 +4440,70 @@ function ymHealth() {
   return { name: 'Яндекс Метрика', noToken: !METRIKA_TOKEN, ...c, lastError: ymLastError?.message || null };
 }
 
+// ───────── SEO: страницы игр, sitemap.xml, IndexNow ─────────
+// У каждой игры — свой адрес (vaigame.com/roblox): та же страница магазина, но с заголовком, описанием и блоком «как купить»
+// под поиск (seo.mjs). Каталог для них берём не чаще раза в минуту. Тексты и цены страниц сверяем раз в 6 часов:
+// изменившиеся адреса отправляем в IndexNow (Яндекс узнаёт о них сразу), дата изменения идёт в lastmod в sitemap.xml.
+let seoCache = { at: 0, cat: null };
+const seoCatalog = () => (Date.now() - seoCache.at > 60e3 ? (seoCache = { at: Date.now(), cat: getEffectiveCatalog({ includeHidden: false }) }) : seoCache).cat;
+const INDEXNOW = PUBLIC_URL.startsWith('https://') && process.env.INDEXNOW !== 'off';
+const INDEXNOW_API = process.env.INDEXNOW_URL || 'https://yandex.com/indexnow';
+function indexNowKey() {
+  let k = getSetting('indexnow_key');
+  if (!/^[a-f0-9]{32}$/.test(k || '')) { k = crypto.randomBytes(16).toString('hex'); setSetting('indexnow_key', k); }
+  return k;
+}
+const seoState = () => parseJson(getSetting('seo_pages'), {});
+// Сверка страниц: новые и изменённые (отпечаток — заголовок, описание, цены) получают дату изменения и ждут отправки;
+// пропавшие (игру скрыли) отправляем один раз, чтобы поисковик увидел 404 и убрал страницу.
+async function seoSync() {
+  const cat = getEffectiveCatalog({ includeHidden: false });
+  const st = seoState(), now = new Date().toISOString();
+  const pages = new Map([[`${PUBLIC_URL}/`, 'home-1'], ...seoGames(cat).map(g => [`${PUBLIC_URL}/${slugOf(g)}`, fingerprint(g)])]);
+  for (const [u, fp] of pages) if (st[u]?.fp !== fp) st[u] = { fp, at: now, sent: st[u]?.sent || null };
+  for (const u of Object.keys(st)) if (!pages.has(u) && st[u].fp !== 'gone') st[u] = { fp: 'gone', at: now, sent: st[u].sent };
+  setSetting('seo_pages', JSON.stringify(st));
+  if (!INDEXNOW) return;
+  const todo = Object.keys(st).filter(u => st[u].sent !== st[u].fp).slice(0, 1000);
+  if (!todo.length) return;
+  const key = indexNowKey(), host = new URL(PUBLIC_URL).host;
+  try {
+    const r = await fetch(INDEXNOW_API, { method: 'POST', headers: { 'Content-Type': 'application/json; charset=utf-8' },
+      body: JSON.stringify({ host, key, keyLocation: `${PUBLIC_URL}/${key}.txt`, urlList: todo }), signal: AbortSignal.timeout(30e3) });
+    if (r.status === 200 || r.status === 202) {
+      const fresh = seoState();
+      for (const u of todo) if (fresh[u]) { fresh[u].sent = fresh[u].fp; if (fresh[u].fp === 'gone') delete fresh[u]; }
+      setSetting('seo_pages', JSON.stringify(fresh));
+      logAdmin({ name: 'SEO' }, 'seo.indexnow', null, `${todo.length} адресов`);
+    } else console.error('IndexNow:', r.status, (await r.text().catch(() => '')).slice(0, 200));
+  } catch (e) { console.error('IndexNow:', e.message); }
+}
+function sendHtml(res, html) {
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+  res.end(withMetrika(withAssetVersions(html)));
+}
+// Страницы, которые отдаёт SEO: true — ответ отправлен.
+function seoRoute(url, res) {
+  const p = url.pathname;
+  if (p === '/index.html') { res.writeHead(301, { Location: '/' + url.search }); res.end(); return true; }
+  if (p === '/sitemap.xml') {
+    const st = seoState(), lastmod = Object.fromEntries(Object.entries(st).map(([u, v]) => [u, v.at]));
+    res.writeHead(200, { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'no-cache' });
+    res.end(sitemapXml({ catalog: seoCatalog(), base: PUBLIC_URL, lastmod }));
+    return true;
+  }
+  if (/^\/[a-f0-9]{32}\.txt$/.test(p) && p === `/${getSetting('indexnow_key')}.txt`) { res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end(p.slice(1, -4)); return true; }
+  const index = () => fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8');
+  if (p === '/') { sendHtml(res, renderHome(index(), { catalog: seoCatalog(), base: PUBLIC_URL })); return true; }
+  const m = p.match(/^\/([a-z0-9]+(?:-[a-z0-9]+)*)(\/?)$/);
+  const g = m && gameBySlug(seoCatalog(), m[1]);
+  const alias = m && !g && aliasOf(seoCatalog(), m[1]);
+  if (alias || (g && m[2])) { res.writeHead(301, { Location: `/${alias || m[1]}${url.search}` }); res.end(); return true; }
+  if (!g) return false;
+  sendHtml(res, renderLanding(index(), { catalog: seoCatalog(), game: g, base: PUBLIC_URL }));
+  return true;
+}
+
 // ───────── API ─────────
 const ORDER_STATUSES =['pending', 'paid', 'processing', 'done', 'canceled', 'refunded'];
 const routes = {
@@ -6308,7 +6373,8 @@ const server = http.createServer(async (req, res) => {
     // Ссылка приглашения: короткая /r/КОД ведёт на главную с ?ref=КОД; там код запоминается в cookie на 30 дней.
     const short = url.pathname.match(/^\/r\/([A-Za-z0-9_-]{3,24})\/?$/);
     if (short) { res.writeHead(302, { Location: `/?ref=${encodeURIComponent(short[1].toUpperCase())}`, 'Cache-Control': 'no-store' }); return res.end(); }
-    if (url.searchParams.has('ref') && (url.pathname === '/' || url.pathname === '/index.html')) refVisit(req, res, url.searchParams.get('ref'));
+    // Код приглашения засчитываем и на страницах игр (vaigame.com/roblox?ref=КОД) — блогеры ссылаются на конкретную игру.
+    if (url.searchParams.has('ref') && (url.pathname === '/' || url.pathname === '/index.html' || /^\/[a-z0-9]+(?:-[a-z0-9]+)*$/.test(url.pathname))) refVisit(req, res, url.searchParams.get('ref'));
     const up = url.pathname.startsWith('/avatars/') ? [AVATAR_DIR, AVATAR_FILE, 9] : url.pathname.startsWith('/game-icons/') ? [GAME_ICON_DIR, GAME_ICON_FILE, 12] : null;
     if (up) {
       const name = url.pathname.slice(up[2]);
@@ -6319,6 +6385,7 @@ const server = http.createServer(async (req, res) => {
         res.end(buf);
       });
     }
+    if (seoRoute(url, res)) return;
     return serveStatic(url.pathname, res);
   }
   try {
@@ -6405,6 +6472,9 @@ if (process.argv[2] === 'set-tg-webhook') {
   // Яндекс Метрика: отправка, прерванная падением сервера, — «неизвестно» (Метрика могла её принять, повторно не шлём).
   // Очередь оплат — через минуту после запуска, раз в 10 минут и через 5 секунд после каждой оплаты.
   db.prepare(`UPDATE metrika_conv SET status = 'unknown', error = 'Отправка прервалась (перезапуск сервера) — Метрика могла её принять' WHERE status = 'sending'`).run();
+  // SEO: сверка страниц игр и IndexNow — через 2 минуты после запуска (каталог и наличие уже загружены) и раз в 6 часов.
+  setTimeout(() => seoSync().catch(e => console.error('seo sync:', e.message)), 120e3).unref();
+  setInterval(() => seoSync().catch(e => console.error('seo sync:', e.message)), 6 * 3600e3).unref();
   if (METRIKA_ID && METRIKA_TOKEN) {
     setTimeout(() => ymUpload().catch(() => {}), 60e3).unref();
     setInterval(() => ymUpload().catch(() => {}), 10 * 60e3).unref();

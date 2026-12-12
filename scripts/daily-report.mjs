@@ -86,13 +86,15 @@ function dbFacts(date) {
     const s = (sources[src(o.src)] ||= { regs: 0, paid: 0, revenue: 0 }); s.paid++; s.revenue += o.amount;
   }
   const refunds = one(`SELECT COUNT(*) n, COALESCE(SUM(amount), 0) s FROM orders o WHERE ${NOADM} AND status = 'refunded' AND updated_at >= ? AND updated_at < ?`, dA, dB);
-  const admin = all(`SELECT action, COUNT(*) n FROM admin_log WHERE created_at >= ? AND created_at < ? AND action NOT LIKE 'security.%' GROUP BY action ORDER BY n DESC`, dA, dB);
+  const admin = all(`SELECT action, COUNT(*) n FROM admin_log WHERE created_at >= ? AND created_at < ? AND action NOT LIKE 'security.%' AND action NOT LIKE 'seo.%' GROUP BY action ORDER BY n DESC`, dA, dB);
+  // Сайт сам отправляет новые и изменённые страницы в Яндекс (IndexNow); в журнале: «N адресов».
+  const seo = one(`SELECT COUNT(*) n, COALESCE(SUM(CAST(details AS INTEGER)), 0) urls FROM admin_log WHERE action = 'seo.indexnow' AND created_at >= ? AND created_at < ?`, dA, dB);
   const reviews = one(`SELECT COUNT(*) n, AVG(rating) r FROM reviews WHERE created_at >= ? AND created_at < ?`, dA, dB);
   const topups = one(`SELECT COUNT(*) n, COALESCE(SUM(t.amount), 0) s FROM topups t WHERE t.status = 'paid' AND t.user_id NOT IN (SELECT id FROM users WHERE is_admin = 1) AND COALESCE(t.paid_at, t.updated_at) >= ? AND COALESCE(t.paid_at, t.updated_at) < ?`, dA, dB);
   const health = all(`SELECT kind, sev, COUNT(*) n FROM health_issues WHERE muted_until IS NULL OR muted_until < datetime('now') GROUP BY kind, sev`);
   const metrika = all(`SELECT status, COUNT(*) n FROM metrika_conv WHERE created_at >= ? AND created_at < ? GROUP BY status`, dA, dB);
   const totals = one(`SELECT COUNT(*) users FROM users WHERE is_admin = 0`);
-  return { days: byDay, games, sources, refunds, admin, reviews, topups, health, metrika, totals };
+  return { days: byDay, games, sources, refunds, admin, seo, reviews, topups, health, metrika, totals };
 }
 let sqliteMod = null;
 function awaitSqlite() { if (!sqliteMod) throw new Error('sqlite_not_loaded'); return sqliteMod; }
@@ -250,6 +252,7 @@ function compose(date, F) {
   const done = [];
   if (F.deploys?.list?.length) done.push(`• Выкладка сайта (${F.deploys.list.length}): ${F.deploys.list.slice(0, 4).map(s => '«' + s.slice(0, 90) + '»').join(', ')}${F.deploys.list.length > 4 ? ' и др.' : ''}`);
   if (F.db?.admin?.length) done.push('• Админка: ' + F.db.admin.slice(0, 6).map(a => `${ADMIN_ACT[a.action] || a.action} ${a.n}`).join(', '));
+  if (F.db?.seo?.n) done.push(`• Страниц отправлено в Яндекс на переобход: ${F.db.seo.urls} (новые или изменились цены)`);
   if (F.db?.reviews?.n) done.push(`• Новых отзывов ${F.db.reviews.n}, средняя оценка ${(F.db.reviews.r || 0).toFixed(1).replace('.', ',')}`);
   L.push('', 'Что сделано за сутки', ...(done.length ? done : ['• Выкладок и правок в админке не было']));
 
