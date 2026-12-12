@@ -85,7 +85,7 @@
     </nav>
     <button class="me" id="meBtn" type="button">
       <span class="ava" id="meAva">?</span>
-      <div><b id="meName">Гость</b><small id="meSub">Войти или создать аккаунт</small></div>
+      <div><b id="meName" class="ym-hide-content">Гость</b><small id="meSub" class="ym-hide-content">Войти или создать аккаунт</small></div>
     </button>
   </div>
 </aside>
@@ -306,7 +306,7 @@
 
 <!-- ───────── Cookie ───────── -->
 <div class="cookie" id="cookie" hidden role="dialog" aria-label="Согласие на cookie">
-  <p><b>Мы используем cookie.</b> Обязательные нужны для входа в аккаунт и оформления заказов, аналитические помогают делать сайт лучше. Подробнее в <a href="legal.html#cookies">политике cookie</a>.</p>
+  <p><b>Мы используем cookie.</b> Обязательные нужны для входа в аккаунт и оформления заказов, аналитические (Яндекс Метрика) помогают делать сайт удобнее — их можно отключить. Подробнее в <a href="legal.html#cookies">политике cookie</a>.</p>
   <div class="btns">
     <button class="cta" id="cookieAll" type="button">Принять все</button>
     <button class="cta ghost" id="cookieMin" type="button">Только обязательные</button>
@@ -315,6 +315,7 @@
 
 <div class="toast" id="toast" hidden></div>
 
+<script src="metrika.js?v=1" data-ym=""></script>
 <script src="api.js?v=1797012075"></script>
 <script src="rank.js?v=1"></script>
 <script src="po.js?v=1797012075"></script>

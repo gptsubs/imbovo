@@ -446,6 +446,20 @@
     if (!x.packageId) return `${g?.name || x.gameId}: пополнение`;
     return `${g?.name || x.gameId}: ${(g?.packages || []).find(p => p.id === x.packageId)?.title || String(x.title || '').replace(/^.*?: /, '')}`;
   };
+  // «Откуда приходят покупатели»: последний значимый переход перед регистрацией и заказом (метки рекламы, сайт, поиск).
+  // Ниже — что сервер отправил в Яндекс Метрику: по этим оплатам учится стратегия Директа.
+  function sourcesPanel(s, d, total, cut, more, empty) {
+    const src = d.sources || [], ym = s.metrika;
+    const ymLine = !ym ? 'Яндекс Метрика на сайте не подключена.'
+      : `Яндекс Метрика: <a href="https://metrika.yandex.ru/dashboard?id=${esc(ym.id)}" target="_blank" rel="noopener">счётчик ${esc(ym.id)}</a> — посещения, Вебвизор, поисковые фразы. `
+        + (!ym.token ? '<b class="neg">Оплаты в Директ не отправляются: не задан токен.</b>'
+          : `Оплат отправлено за 30 дней: ${num(ym.sent)}${ym.sent ? ` (первых покупок ${num(ym.firstSent)}), Метрика связала с визитом ${num(ym.linked)}${ym.unlinked ? `, не нашла визит у ${num(ym.unlinked)}` : ''}` : ''}${ym.pending ? ` · ждут отправки ${num(ym.pending)}` : ''}${ym.error + ym.unknown + ym.expired ? ` · <b class="neg">не ушли ${num(ym.error + ym.unknown + ym.expired)}</b> — подробности во «Внимании»` : ''}.`);
+    return `<div class="adm-panel st-src"><div class="sup-head"><h3>Откуда приходят покупатели</h3><small class="mut">последний переход на сайт перед регистрацией и заказом</small></div>
+      ${src.length ? `<div class="adm-table st-table"><table><thead><tr><th>Источник</th><th class="num">Регистрации</th><th class="num">Заказы</th><th class="num">Оплачено</th><th class="num">Выручка</th><th>Доля выручки</th></tr></thead><tbody>${cut('sources', src).map(x => `
+        <tr><td>${esc(x.group)}</td><td class="num">${num(x.regs)}</td><td class="num">${num(x.created)}</td><td class="num">${num(x.paid)}</td><td class="num">${money(x.revenue)}</td>${shareCell(x.revenue, total)}</tr>`).join('')}</tbody></table></div>${more('sources', src.length)}` : empty('За этот период не было ни регистраций, ни заказов.')}
+      <p class="cat-hint">${ymLine}</p>
+    </div>`;
+  }
   function renderStatsTab(s) {
     const box = $('#table'), d = s.detail, c = s.cur;
     const total = c.revenue, LIM = 8;
@@ -484,6 +498,7 @@
               <td class="num">${num(x.n)}</td><td class="num">${money(x.revenue)}</td>${profitCell(x)}</tr>`).join('')}</tbody></table></div>${more('products', d.products.length)}` : empty('Продаж за этот период нет.')}
         </div>
       </div>
+      ${sourcesPanel(s, d, total, cut, more, empty)}
       <div class="st-four">
         <div class="adm-panel"><h3>Способы оплаты</h3>
           ${d.pay.length ? `<div class="adm-table st-table st-mini"><table><tbody>${d.pay.map(x => `<tr><td>${esc(SPAY[x.method] || x.method)}</td><td class="num">${num(x.n)}</td><td class="num">${money(x.revenue)}</td>${shareCell(x.revenue, total)}</tr>`).join('')}</tbody></table></div>` : empty('Оплат не было.')}
@@ -579,6 +594,7 @@
     { k: 'balance', sev: 'warn', t: 'Заканчивается баланс у поставщика', d: 'Считаем по товарам, где этот поставщик дешевле всех: если денег не хватит, купим дороже у другого или выдавать придётся вручную.' },
     { k: 'loss', sev: 'warn', t: 'Продаём в минус', d: 'Закупка дороже, чем мы получаем с покупателя. Поднимите цену в «Товарах и ценах» или наценку в «Поставщиках».' },
     { k: 'single', sev: 'warn', t: 'Популярный товар остался у одного поставщика', d: 'Кончится и у него — товар пропадёт с сайта. Из первой сотни по популярности.' },
+    { k: 'metrika', sev: 'warn', t: 'Оплаты не уходят в Яндекс Метрику', d: 'О продажах Директ узнаёт только от нашего сервера: пока оплаты не уходят, стратегия «оплата за конверсии» их не видит и не учится. «Неизвестно» — Метрика не ответила и могла оплату принять; повторно такие не шлём, иначе Директ засчитал бы её дважды.' },
     { k: 'missing', sev: 'info', t: 'Поставщик убрал товар из своего каталога', d: 'Его продают другие поставщики, но привязку к этому стоит поправить — это делает разработчик.' },
   ];
   const hlDate = s => new Date(/Z|T/.test(s) ? s : s.replace(' ', 'T') + 'Z');
@@ -609,6 +625,12 @@
       case 'single': return `Остался только у ${esc(x.left)}${x.gone.length ? ` · ${x.gone.map(w => `${esc(w.name)} — ${esc(w.why)}`).join(' · ')}` : ''}`;
       case 'missing': return `${esc(x.name)}${x.ref ? ` <small class="mono">${esc(x.ref)}</small>` : ''}`;
       case 'supdown': return `${x.error ? esc(x.error) : 'Нет свежих данных'}${x.okAt ? ` · последний ответ ${when(x.okAt)}` : ''}`;
+      case 'metrika': return [x.noToken && 'Не задан токен Метрики (METRIKA_TOKEN) — оплаты не отправляются',
+        x.late && `${x.late} ${plural(x.late, 'оплата ждёт', 'оплаты ждут', 'оплат ждут')} отправки дольше часа`,
+        x.error && `Метрика отклонила ${x.error} ${plural(x.error, 'оплату', 'оплаты', 'оплат')}`,
+        x.unknown && `${x.unknown} ${plural(x.unknown, 'оплата', 'оплаты', 'оплат')} — неизвестно, приняла ли Метрика`,
+        x.expired && `${x.expired} ${plural(x.expired, 'оплата не успела', 'оплаты не успели', 'оплат не успели')} уйти за 10 дней`].filter(Boolean).map(esc).join(' · ')
+        + (x.lastError ? `<small class="hl-hint">Последняя ошибка: ${esc(x.lastError)}</small>` : '');
       case 'balance': return `На балансе ${hlBal(x.balances)}${x.orders != null ? ` — примерно на ${x.orders} ${plural(x.orders, 'заказ', 'заказа', 'заказов')} по ${rub(x.typical)}` : ''}`
         + (x.short ? `<small class="hl-hint">Не хватает на ${x.short} ${plural(x.short, 'товар', 'товара', 'товаров')}, где он дешевле всех${x.shortTop.length ? `: ${esc(x.shortTop.join('; '))}${x.short > x.shortTop.length ? ' и другие' : ''}` : ''}.</small>` : '');
     }
@@ -620,7 +642,7 @@
     const tr = (i, n) => {
       const order = !i.kind;
       const name = order ? hlOrder(i) : i.kind === 'nopay' ? `<div class="gm"><span><b>${i.info.n} ${plural(i.info.n, 'товар', 'товара', 'товаров')}</b><small>не купить автоматически</small></span></div>`
-        : ['supdown', 'balance'].includes(i.kind) ? `<div class="gm"><span><b>${esc(i.info.name)}</b></span></div>` : hlLot(i);
+        : ['supdown', 'balance', 'metrika'].includes(i.kind) ? `<div class="gm"><span><b>${esc(i.info.name)}</b></span></div>` : hlLot(i);
       const what = order ? `${i.error ? esc(i.error) : i.supplier ? esc(i.supplier) : ''}` : hlWhat(i);
       const since = order ? i.createdAt : i.since;
       const acts = order ? '' : muted
@@ -631,7 +653,7 @@
     return `<section class="hl-g ${G.sev}${muted ? ' muted' : ''}">
       <div class="hl-gh"><span class="hl-sev">${HL_SEV[G.sev]}</span><h3>${esc(G.t)} <b>${items.length}</b></h3>${isOrder && !muted ? `<button type="button" class="adm-btn adm-btn-sm" data-hl-go="${G.go}">Открыть заказы</button>` : ''}</div>
       ${muted ? '' : `<p class="hl-d">${esc(G.d)}</p>`}
-      <div class="adm-table hl-table"><table><thead><tr><th>${isOrder ? 'Заказ' : ['supdown', 'balance'].includes(G.k) ? 'Поставщик' : G.k === 'nopay' ? 'Товары' : 'Товар'}</th><th>Что не так</th><th>${isOrder ? 'Когда' : 'Сколько уже'}</th><th></th></tr></thead>
+      <div class="adm-table hl-table"><table><thead><tr><th>${isOrder ? 'Заказ' : ['supdown', 'balance'].includes(G.k) ? 'Поставщик' : G.k === 'metrika' ? 'Сервис' : G.k === 'nopay' ? 'Товары' : 'Товар'}</th><th>Что не так</th><th>${isOrder ? 'Когда' : 'Сколько уже'}</th><th></th></tr></thead>
       <tbody>${items.map(tr).join('')}</tbody></table></div>
       ${items.length > LIM ? `<button type="button" class="hl-more" data-hl-more>Показать ещё ${items.length - LIM}</button>` : ''}
     </section>`;
@@ -697,7 +719,7 @@
     if (tab === 'orders') {
       const { orders } = await API.admin.orders($('#statusFilter').value, q);
       box.innerHTML = `<div class="adm-table ord-table">${orders.length ? `<table><thead><tr><th>Заказ</th><th>Товар</th><th>Куда</th><th>Покупатель</th><th>Сумма</th><th>Создан</th><th>Код</th><th>Поставщик</th><th>Статус</th></tr></thead><tbody>${orders.map(o => `
-        <tr><td class="mono">${esc(o.id)}${o.promoCode ? `<small>🏷 ${esc(o.promoCode)} (−${rub(o.discount)})</small>` : ''}${o.refUser ? `<small title="Покупатель пришёл по приглашению: пригласившему начислится процент">🎁 пригласил #${o.refUser}${o.refDisc ? ` · скидка друга −${rub(o.refDisc)}` : ''}</small>` : ''}</td>
+        <tr><td class="mono">${esc(o.id)}${o.promoCode ? `<small>🏷 ${esc(o.promoCode)} (−${rub(o.discount)})</small>` : ''}${o.refUser ? `<small title="Покупатель пришёл по приглашению: пригласившему начислится процент">🎁 пригласил #${o.refUser}${o.refDisc ? ` · скидка друга −${rub(o.refDisc)}` : ''}</small>` : ''}${o.src ? `<small class="src-cell" title="${esc(['Откуда пришёл покупатель перед заказом', o.src.detail, o.src.at ? 'переход ' + when(o.src.at) : ''].filter(Boolean).join('\n'))}">↗ ${esc(o.src.group)}</small>` : ''}</td>
           <td><div class="gm">${gamesMap[o.gameId] ? `<img src="${esc(gIcon(gamesMap[o.gameId]))}" alt="">` : ''}<span>${esc(o.title)}</span></div></td>
           <td class="acc"><span class="mono">${esc(o.account)}</span></td>
           <td class="who"><button type="button" class="user-link" data-uid="${o.userId}">${esc(o.userName || '—')}</button><small>${esc(o.userEmail || 'id ' + o.userId)}</small></td>

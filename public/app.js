@@ -122,7 +122,19 @@
   function setConsent(level) {
     store.set('vaigame-cookies', { level, at: new Date().toISOString() });
     $('#cookie').hidden = true;
-    // Аналитику (Яндекс Метрику) подключайте только при level === 'all'.
+    // Яндекс Метрика (metrika.js) работает, пока посетитель не выбрал «Только обязательные»: выключаем или включаем её сразу.
+    window.VGTrack?.consent(level);
+  }
+  // Метрика: цели и «электронная коммерция». Оплату как цель шлёт сервер; здесь — покупка для отчётов о товарах,
+  // один раз на заказ (вернулся с оплаты, увидел оплату в «Моих покупках» или оплатил с баланса).
+  const ymGoal = (name, params) => window.VGTrack?.goal(name, params);
+  const ymProduct = o => ({ id: `${o.gameId}/${o.packageId || ''}`, name: o.title, brand: byId[o.gameId]?.name || o.gameId, price: o.amount - (o.fee || 0), quantity: 1 });
+  function ymPurchase(o) {
+    if (!o || !['paid', 'processing', 'done'].includes(o.status)) return;
+    const seen = store.get('vaigame-ym-paid', []);
+    if (!Array.isArray(seen) || seen.includes(o.id)) return;
+    store.set('vaigame-ym-paid', [...seen, o.id].slice(-50));
+    window.VGTrack?.ecom({ purchase: { actionField: { id: o.id }, products: [ymProduct(o)] } });
   }
   $('#cookieAll').onclick = () => setConsent('all');
   $('#cookieMin').onclick = () => setConsent('necessary');
@@ -449,7 +461,8 @@
   }).catch(() => {});
   function signedIn(u, how) {
     user = u;
-    if (!store.get('vaigame-cookies', null)) setConsent('necessary');
+    if (!store.get('vaigame-cookies', null)) setConsent('all'); // согласие на cookie дано при регистрации; баннер больше не нужен
+    if (u.isNew) ymGoal('signup');
     $('#authModal').hidden = true;
     renderUser();
     refreshOrdersDot();
@@ -495,7 +508,11 @@
       const back = store.get('vaigame-after-auth', null); store.set('vaigame-after-auth', null);
       history.replaceState(null, '', location.pathname + location.search + (/^#\/[\w/?=&%.-]*$/.test(back || '') ? back : '#/'));
       try { user = (await API.me()).user; } catch (e) {}
-      if (user) { if (!store.get('vaigame-cookies', null)) setConsent('necessary'); renderUser(); refreshOrdersDot(); toast(`Вы вошли. Привет, ${user.name}!`); }
+      if (user) {
+        if (!store.get('vaigame-cookies', null)) setConsent('all');
+        if (/[?&]new=1/.test(h)) ymGoal('signup'); // аккаунт создан этим входом через соцсеть
+        renderUser(); refreshOrdersDot(); toast(`Вы вошли. Привет, ${user.name}!`);
+      }
       route();
       flushPendingGameRequest();
       return true;
@@ -524,7 +541,8 @@
       const r = await (authMode === 'register' ? API.register(data) : API.login(data));
       user = r.user;
       // Регистрация включает согласие на cookie, поэтому баннер больше не показываем.
-      if (authMode === 'register' && !store.get('vaigame-cookies', null)) setConsent('necessary');
+      if (authMode === 'register' && !store.get('vaigame-cookies', null)) setConsent('all');
+      if (authMode === 'register') ymGoal('signup');
       $('#authModal').hidden = true;
       $('#authPass').value = '';
       renderUser();
@@ -657,6 +675,9 @@
     if (typeof payload === 'function') { payload = payload(); if (!payload) return; }
     try {
       const { order, balance } = await API.createOrder(payload);
+      ymGoal('order_create', { order_price: order.amount - (order.fee || 0), currency: 'RUB' });
+      window.VGTrack?.ecom({ add: { products: [ymProduct(order)] } });
+      ymPurchase(order); // с баланса — уже оплачен
       onCreated?.(order);
       setBalance(balance);
       refreshOrdersDot();
@@ -684,7 +705,7 @@
     $('#payBody').innerHTML = `
       <button type="button" class="icon-btn x" data-close aria-label="Закрыть"><svg class="i"><use href="#i-x"/></svg></button>
       <h2>Оплата заказа</h2>
-      <p class="sub-t">${esc(order.title)}<br>Получатель: <b>${esc(order.account)}</b></p>
+      <p class="sub-t">${esc(order.title)}<br>Получатель: <b class="ym-hide-content">${esc(order.account)}</b></p>
       <div class="pay-sum">${rub(order.amount)}</div>
       ${order.fee ? `<p class="pay-fee">${rub(order.amount - order.fee)} + комиссия ${esc(FEE_NAME[order.payMethod] || 'платёжной системы')} ${rub(order.fee)}</p>` : ''}
       ${order.refDisc ? `<p class="pay-fee">Скидка друга ${rub(order.refDisc)} уже учтена.</p>` : ''}
@@ -767,7 +788,7 @@
       <button type="button" class="icon-btn x" data-close aria-label="Закрыть"><svg class="i"><use href="#i-x"/></svg></button>
       <div class="big-ok"><svg class="i"><use href="#i-check"/></svg></div>
       <h2>Оплачено!</h2>
-      <p class="sub-t">${esc(order.title)} для <b>${esc(order.account)}</b>.</p>
+      <p class="sub-t">${esc(order.title)} для <b class="ym-hide-content">${esc(order.account)}</b>.</p>
       ${order.payMethod === 'BALANCE' ? `<p class="pay-fee">Списано с баланса ${rub(order.amount)}, осталось ${rub(user?.balance || 0)}</p>` : ''}
       <div class="pay-box" id="payStatus"><span class="spinner"></span>Заказ <b>${esc(order.id)}</b> принят в выдачу, обычно это занимает пару минут.</div>
       <a class="cta" href="#/account" data-close>Мои покупки</a>
@@ -1047,6 +1068,8 @@
   function renderGame(g) {
     const recent = [g.id, ...store.get('vaigame-recent', []).filter(x => x !== g.id)].slice(0, 8);
     store.set('vaigame-recent', recent); renderRecent();
+    window.VGTrack?.ecom({ detail: { products: (g.packages.length ? g.packages.slice(0, 30) : [{ id: 'topup', title: 'пополнение' }])
+      .map(p => ({ id: `${g.id}/${p.id}`, name: `${g.name}: ${p.title}`, brand: g.name, ...(p.price ? { price: p.price } : {}) })) } });
     const cat = catalog.categories.find(c => c.id === g.cat);
     const custom = !!g.custom;
     const isEmailField = /email|почт/i.test(g.field?.label || '');
@@ -1487,7 +1510,7 @@
       : minutesSince(o.statusAt) > 15
         ? 'Выдача занимает больше обычного — мы уже разбираемся. Если есть вопросы, напишите в поддержку.'
         : code ? 'Оплата получена. Готовим код — он появится здесь, обычно в течение пары минут.'
-        : `Оплата получена. Пополняем <b>${esc(o.account)}</b> — обычно это пара минут.`;
+        : `Оплата получена. Пополняем <b class="ym-hide-content">${esc(o.account)}</b> — обычно это пара минут.`;
     return `<div class="track"><ol>${steps.map((t, i) => `<li class="${i < step ? 'ok' : i === step ? 'now' : ''}">${
       i < step ? '<svg class="i"><use href="#i-check"/></svg>' : i === step ? '<span class="spinner"></span>' : `<i>${i + 1}</i>`}<span>${t}</span></li>`).join('')}</ol>
       <p class="tr-note">${note}</p></div>`;
@@ -1496,12 +1519,12 @@
     const g = byId[o.gameId];
     return `<div class="order">
             <img src="${g ? icon(g) : 'assets/icon.svg'}" alt="" width="52" height="52">
-            <div><b>${esc(o.title)}</b><small>${esc(o.id)} · ${esc(o.account)} · ${fmtDate(o.createdAt)}</small></div>
+            <div><b>${esc(o.title)}</b><small>${esc(o.id)} · <span class="ym-hide-content">${esc(o.account)}</span> · ${fmtDate(o.createdAt)}</small></div>
             <span class="sumo">${rub(o.amount)}</span>
             ${stHtml(o)}
             ${trackHtml(o)}
             ${o.hasCode && !['canceled', 'refunded'].includes(o.status) ? (o.code
-              ? `<div class="code-box"><span>Ваш код</span><code>${esc(o.code)}</code><button class="btn-line" data-copy="${esc(o.id)}" type="button">Копировать</button><small>Открыт ${fmtDate(o.codeRevealedAt)}</small></div>`
+              ? `<div class="code-box"><span>Ваш код</span><code class="ym-hide-content">${esc(o.code)}</code><button class="btn-line" data-copy="${esc(o.id)}" type="button">Копировать</button><small>Открыт ${fmtDate(o.codeRevealedAt)}</small></div>`
               : `<div class="code-box locked"><span>Код готов</span><button class="cta" data-reveal="${esc(o.id)}" type="button">Получить код</button><small>Пока код не открыт, деньги можно вернуть через поддержку.</small></div>`) : ''}
             ${o.review ? `<div class="my-rv">${starsHtml(o.review.rating)}<span>${o.review.hidden ? 'Ваш отзыв скрыт модератором' : o.review.text ? esc(o.review.text.length > 90 ? o.review.text.slice(0, 90) + '…' : o.review.text) : 'Ваша оценка'}</span><button type="button" data-review="${esc(o.id)}">Изменить</button></div>${o.review.reply && !o.review.hidden ? rvReplyHtml(o.review.reply, 'my-rv-reply') : ''}` : ''}
             <div class="act">
@@ -1540,6 +1563,7 @@
         try {
           const r = await API.syncOrder(paidId);
           if (r.order && r.order.status !== 'pending') markPaying(paidId, false);
+          ymPurchase(r.order);
           if (actOpen(r.order)) { openAct = r.order; autoAct = null; }
           const st = r.order?.status;
           if (!openAct) toast(st === 'pending' ? `Платёж по заказу ${paidId} обрабатывается — статус обновится сам`
@@ -1570,7 +1594,7 @@
       <div class="acc-head">
         <div class="acc-who">
           <label class="ava ava-edit" title="Сменить фото">${avaHtml(user)}<input type="file" id="avaFile" accept="image/png,image/jpeg,image/webp" hidden><span class="ava-cam"><svg class="i"><use href="#i-camera"/></svg></span></label>
-          <div><h1 id="accName">${esc(user.name)}</h1><p>${esc(user.email || 'Аккаунт Vaigame')}</p>
+          <div class="ym-hide-content"><h1 id="accName">${esc(user.name)}</h1><p>${esc(user.email || 'Аккаунт Vaigame')}</p>
             <div class="acc-links"><button type="button" id="avaPick">${user.avatar ? 'Сменить фото' : 'Загрузить фото'}</button>${user.avatar ? '<button type="button" id="avaDel">Удалить фото</button>' : ''}<button type="button" id="nameEdit">Изменить имя</button></div>
           </div>
         </div>
@@ -1606,7 +1630,7 @@
           }).join('')}
           <div class="login-row${profile.hasPassword ? ' on' : ''}">
             <span class="lg-ic lg-mail"><svg class="i"><use href="#i-mail"/></svg></span>
-            <div><b>Почта и пароль</b><small>${profile.hasPassword ? esc(user.email) : user.email ? `${esc(user.email)} · пароль не задан` : 'Не задано'}</small></div>
+            <div><b>Почта и пароль</b><small class="ym-hide-content">${profile.hasPassword ? esc(user.email) : user.email ? `${esc(user.email)} · пароль не задан` : 'Не задано'}</small></div>
           </div>
         </div>
       </section>` : ''}
@@ -1691,6 +1715,7 @@
           for (const o of fresh) {
             const before = was.get(o.id);
             if (o.status !== 'pending') markPaying(o.id, false);
+            if (before === 'pending') ymPurchase(o);
             // Активация на сайте: покупателю, вернувшемуся с оплаты, как только платёж прошёл, открываем окно активации
             // (там «обработка платежа», пока покупаем код, потом — вход в аккаунт). Остальным — подсказка, что можно активировать.
             if (actOpen(o) && autoAct === o.id) { autoAct = null; showAct(o); continue; }

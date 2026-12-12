@@ -535,3 +535,6 @@ body.adm{min-height:100vh}
 .hl-all div small{display:inline;margin-left:4px}
 .hl-muted .hl-g{margin-top:14px}
 .hl-muted .hl-table{opacity:.8}
+/* «Откуда приходят покупатели» (Статистика) */
+.st-src .cat-hint .neg{color:var(--danger)}
+.st-src .cat-hint a{color:inherit;text-decoration:underline;text-underline-offset:2px}
