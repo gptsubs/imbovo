@@ -6256,7 +6256,8 @@ const withAssetVersions = html => html.replace(/(\b(?:src|href)=")([\w./-]+\.(?:
 // Защита страниц (CSP): встроенных скриптов нет, код Метрики — тоже отдельным файлом (metrika.js).
 const CSP = "default-src 'self'; img-src 'self' data: https://*.rbxcdn.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 // С Метрикой — адреса из её справки «Использование CSP» (yandex.ru/support/metrica/ru/code/install-counter-csp, 12.12.2026).
-// Общий список — для скрипта, отправки данных, пикселей и Вебвизора (он пишет через WebSocket и воркеры из blob:).
+// Общий список — в default-src: оттуда его берут script-src, connect-src (в т. ч. WebSocket Вебвизора) и frame-src, у которых
+// нет своей строки; повторять его в каждой нельзя — заголовок вырастает больше 4 КБ, и nginx отвечает 502 (так и было 12.12.2026).
 // frame-ancestors — интерфейс Метрики: записи Вебвизора и карты кликов он показывает, открывая сайт у себя во фрейме.
 const YM_HOSTS = ['ru', 'az', 'by', 'co.il', 'com', 'com.am', 'com.ge', 'com.tr', 'ee', 'fr', 'kg', 'kz', 'lt', 'lv', 'md', 'tj', 'tm', 'uz']
   .map(z => 'mc.yandex.' + z).concat('mc.webvisor.com', 'mc.webvisor.org');
@@ -6266,9 +6267,8 @@ const YM_UI = ['metrika.yandex.ru', 'analytics.yandex.by', 'analytics.yandex.com
   'metr.yandex.by', 'metr.yandex.com', 'metr.yandex.com.tr', 'metr.yandex.kz', 'metr.yandex.ru', 'metrica.ya.ru', 'metrica.yandex', 'metrica.yandex.by',
   'metrica.yandex.com', 'metrica.yandex.com.tr', 'metrica.yandex.kz', 'metrica.yandex.ru', 'metrika.ya.ru', 'metrika.yandex', 'metrika.yandex.by',
   'metrika.yandex.com', 'metrika.yandex.com.tr', 'metrika.yandex.kz', 'metrika.yandex.uz'].map(h => 'https://' + h).join(' ');
-const CSP_YM = `default-src 'self'; img-src 'self' data: https://*.rbxcdn.com ${YM_SRC}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; `
-  + `script-src 'self' ${YM_SRC}; connect-src 'self' ${YM_SRC} ${YM_WSS}; frame-src blob: ${YM_SRC}; child-src blob: ${YM_SRC}; worker-src 'self' blob:; `
-  + `object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self' ${YM_UI}`;
+const CSP_YM = `default-src 'self' ${YM_SRC} ${YM_WSS}; img-src 'self' data: https://*.rbxcdn.com ${YM_SRC}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; `
+  + `font-src https://fonts.gstatic.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self' ${YM_UI}`;
 // Номер счётчика — в <script src="metrika.js" data-ym="">: подставляем при отдаче страницы (в репозитории его нет).
 const withMetrika = html => METRIKA_ID ? html.replace(/\bdata-ym=""/g, `data-ym="${METRIKA_ID}"`) : html;
 
