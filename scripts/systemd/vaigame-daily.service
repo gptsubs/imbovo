@@ -16,7 +16,10 @@ LoadCredential=metrika-token:/root/.metrika_token
 LoadCredential=webmaster-token:/etc/gptsubs-seo/yandex-seo-token
 LoadCredential=telegram-token:/etc/gptsubs-seo/telegram-token
 LoadCredential=google-key:/etc/gptsubs-seo/google-search-console.json
-ExecStart=/usr/bin/flock -n /run/vaigame-daily.lock /usr/local/bin/node --disable-warning=ExperimentalWarning /opt/vaigame/app/scripts/daily-report.mjs
+# Замок от двух запусков сразу (таймер и ручной --force) — в папке состояния: StateDirectory всегда доступна на запись.
+# /run при ProtectSystem=strict по документации только для чтения (писался лишь как побочный эффект ProtectKernelTunables).
+# Ручной запуск — с тем же замком: flock -n /var/lib/vaigame-daily/run.lock node … daily-report.mjs
+ExecStart=/usr/bin/flock -n /var/lib/vaigame-daily/run.lock /usr/local/bin/node --disable-warning=ExperimentalWarning /opt/vaigame/app/scripts/daily-report.mjs
 StateDirectory=vaigame-daily
 StateDirectoryMode=0700
 UMask=0077
