@@ -450,6 +450,7 @@ window.API = (function () {
       supplierMarkup: b => call('POST', 'admin/suppliers/markup', b),
       supplierPick: b => call('POST', 'admin/suppliers/pick', b),
       orderSupplier: (id, action, supplier) => call('POST', `admin/orders/${encodeURIComponent(id)}/supplier`, { action, supplier: supplier || null }),
+      supplierHistory: id => call('GET', `admin/orders/${encodeURIComponent(id)}/supplier-history`),
       orderAct: (id, action, force) => call('POST', `admin/orders/${encodeURIComponent(id)}/act`, force ? { action, force: true } : { action }),
     },
   };

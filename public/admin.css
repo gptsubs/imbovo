@@ -199,6 +199,31 @@ body.adm{min-height:100vh}
 .sup-cell .sup-err.open{display:block;overflow:visible}
 .sup-cell .adm-btn{margin-top:3px}
 .sup-cell .adm-pill{white-space:normal;border-radius:10px}
+.sup-history{font-size:12px;margin:3px 0;color:var(--lime-2)}
+.buy-history{position:fixed;inset:0;margin:auto;width:min(860px,calc(100% - 24px));color:var(--ink);font-size:14px;line-height:1.45;overscroll-behavior:contain}
+.buy-history::backdrop{background:rgba(0,0,0,.5);backdrop-filter:blur(4px)}
+#buyHistoryBody{margin:18px 0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.bh-event{display:grid;grid-template-columns:115px minmax(0,1fr);gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.bh-event time,.bh-event small{font-size:12.5px;color:var(--muted)}
+.bh-event small{display:block;margin-top:3px}
+.bh-offers{grid-column:1/-1;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.bh-offer{display:grid;grid-template-columns:1.2fr 1fr 1.15fr 1fr;gap:8px;align-items:start;padding:11px 14px}
+.bh-offer+.bh-offer{border-top:1px solid var(--line)}
+.bh-offer.first{background:color-mix(in srgb,var(--lime) 8%,transparent)}
+.bh-offer small{margin:0 0 2px}
+.bh-offer b{display:block;font-weight:650}
+.bh-offer .bh-bad{color:color-mix(in srgb,var(--danger) 80%,var(--ink))}
+.bh-offer .bh-good{color:color-mix(in srgb,var(--ok) 75%,var(--ink))}
+.bh-offer .bh-pick{color:var(--lime-2);font-weight:600}
+.bh-note{grid-column:2/-1;align-self:center;color:var(--muted)}
+@media(max-width:670px){
+  .buy-history{padding:18px;border-radius:20px}
+  .buy-history h2{font-size:18px}
+  .bh-event{grid-template-columns:1fr;gap:3px}
+  .bh-offers{margin-top:7px}
+  .bh-offer{grid-template-columns:1fr 1fr;padding:10px;gap:10px}
+  .bh-note{grid-column:1/-1}
+}
 .ord-table td.mono small{white-space:normal;max-width:210px}
 @media (max-width:960px){
   .sup-top{grid-template-columns:1fr}

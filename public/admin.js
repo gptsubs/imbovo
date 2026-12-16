@@ -184,7 +184,15 @@
     const call = API.admin[k];
     API.admin[k] = async (...a) => {
       try { return await call(...a); }
-      catch (e) { if (e.code !== 'ADMIN_2FA' || !(await regate())) throw e; return call(...a); }
+      catch (e) {
+        if (e.code !== 'ADMIN_2FA') throw e;
+        const history = $('#buyHistory');
+        const reopen = history.open;
+        if (reopen) history.close();
+        if (!(await regate())) throw e;
+        if (reopen) history.showModal();
+        return call(...a);
+      }
     };
   }
   $('#admLock').hidden = false;
@@ -544,7 +552,9 @@
   // Закупка у поставщика по заказу: статус, номер у поставщика, ошибка и кнопки «Закупить» / «Проверить».
   function supCell(o) {
     const s = o.sup;
-    if (!s) return '<small>вручную</small>';
+    const history = (s?.status || ['paid', 'processing', 'done', 'refunded'].includes(o.status)) && $('#demoNote').hidden
+      ? `<button type="button" class="user-link sup-history" data-buy-history="${esc(o.id)}">История закупки</button>` : '';
+    if (!s) return '<small>вручную</small>' + history;
     const active = ['creating', 'pending', 'processing'].includes(s.status);
     const canBuy = s.mapped && s.ready && ['paid', 'processing'].includes(o.status) && !active && s.status !== 'completed';
     const noCode = s.status === 'completed' && !o.code && isCodeGame(o.gameId) && ['paid', 'processing'].includes(o.status);
@@ -552,6 +562,7 @@
       <span class="adm-pill ${SUP_CLS[s.status] || (s.status ? 'adm-p' : '')}">${esc(s.supplierName)}${s.status ? ': ' + esc(SUP_ST[s.status] || s.status) : ''}</span>
       ${s.orderId ? `<button type="button" class="sup-id" data-copy-id="${esc(s.orderId)}" title="Скопировать номер у поставщика">№ <span class="mono">${esc(s.orderId)}</span></button>` : ''}
       ${s.costText ? `<small>закупка ${esc(s.costText)}</small>` : ''}
+      ${history}
       ${s.error && s.status !== 'completed' ? `<small class="sup-err" title="${esc(s.error)}" data-sup-err>${esc(s.error).replace(/; (?=[A-Z][\w ]{1,20}: )/g, '<br>')}</small>` : ''}
       ${noCode ? '<small class="sup-err">код не пришёл — нажмите «Проверить» или возьмите его в кабинете поставщика и выдайте вручную</small>' : ''}
       ${s.mapped && !s.ready ? '<small>нет API-ключа</small>' : ''}
@@ -561,6 +572,88 @@
       ${canBuy ? `<button type="button" class="adm-btn adm-btn-sm${s.status && s.orderId ? '' : ' adm-btn-accent'}" data-sup-buy="${esc(o.id)}">${s.status && s.orderId ? 'Повторить закупку' : 'Закупить'}</button>` : ''}
       ${s.ready && (active || (noCode && s.orderId)) ? `<button type="button" class="adm-btn adm-btn-sm" data-sup-refresh="${esc(o.id)}">Проверить</button>` : ''}
     </div>`;
+  }
+
+  const buyReasons = {
+    first: 'Первый в очереди', reserve: 'Резерв', funds: 'Мало средств', loss: 'Превышен лимит убытка',
+    excluded: 'Выбран другой поставщик', disabled: 'Нет API-ключа', off: 'Автозакупка выключена',
+    manual: 'Товар выдаётся вручную', unmapped: 'Нет привязки товара', timeout: 'Истекло время ожидания',
+    stock: 'Нет в наличии', price: 'Изменилась цена', details: 'Нужно проверить параметры заказа',
+    limit: 'Лимит запросов', unavailable: 'Временный сбой', access: 'Отказано в доступе',
+    no_price: 'Нет цены', error: 'Ошибка поставщика',
+  };
+  const bhNum = (n, min = 2, max = 4) => Number(n).toLocaleString('ru-RU', { minimumFractionDigits: min, maximumFractionDigits: max });
+  const bhUsd = n => '$' + bhNum(n, 2, 6);
+  const bhRub = (n, digits = 4) => bhNum(n, 2, digits) + ' руб.';
+  const bhTime = s => new Date(s.includes('T') ? s : s.replace(' ', 'T') + 'Z').toLocaleString('ru-RU',
+    { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+  function buyOffers(event, name) {
+    return `<div class="bh-offers">${event.offers.map(x => {
+      const first = x.reason === 'first';
+      const why = first ? (event.pick ? 'Назначен для закупки' : 'Лучшая доступная цена в $') : buyReasons[x.reason];
+      const title = `<div><b>${name(x.sid)}</b><small class="${first ? 'bh-pick' : ''}">${esc(why)}${x.http ? ' · HTTP ' + esc(x.http) : ''}</small></div>`;
+      if (x.cmpUsd == null) return `<div class="bh-offer">${title}<span class="bh-note">${['excluded','disabled'].includes(x.reason) ? 'Цена не запрашивалась' : 'Нет предложения'}</span></div>`;
+      const balance = [x.balanceUsd != null && bhUsd(x.balanceUsd), x.balanceRub != null && bhRub(x.balanceRub)].filter(Boolean);
+      const profit = Math.round(x.profit * 100) / 100;
+      return `<div class="bh-offer${first ? ' first' : ''}">${title}
+        <div><small>Сравнение в $</small><b>${bhUsd(x.cmpUsd)}</b>
+          <small>${x.cur === 'usd' ? '≈ ' + bhRub(x.costRub, 2) : 'Оплата в рублях'}</small></div>
+        <div><small>Доступно${x.cachedBalance ? ' (кэш)' : ''}</small><b>${balance.join('<br>') || 'Нет данных'}</b>
+          ${!x.payable && x.reason !== 'funds' ? '<small class="bh-bad">Недостаточно средств</small>' : ''}</div>
+        <div><small>К списанию</small><b>${x.cur === 'usd' ? bhUsd(x.cmpUsd) : bhRub(x.costRub)}</b>
+          <small class="${profit < 0 ? 'bh-bad' : 'bh-good'}">${profit < 0 ? 'Убыток' : 'Прибыль'} ${bhRub(Math.abs(profit))}</small></div>
+      </div>`;
+    }).join('')}</div>`;
+  }
+
+  function buyTimeline({ events, names, last }) {
+    const name = sid => esc(names[sid] || sid);
+    if (!events.length) return `${last ? `<b>${name(last.sid)} · ${esc(SUP_ST[last.status] || last.status)}</b>
+      ${last.costUsd != null ? bhUsd(last.costUsd) : last.costRub != null ? bhRub(last.costRub) : ''}
+      ${last.startedAt ? `<p>Начало закупки ${bhTime(last.startedAt)}</p>` : ''}` : ''}
+      <p class="mut">Для этого заказа сравнение предложений не записано.</p>`;
+    const actions = {
+      paid: 'Магазин подтвердил оплату', start: 'Начали закупку', accepted: 'Заказ принят', declined: 'Попытка не прошла', retry: 'Повторим запрос по тому же заказу',
+      found: 'Нашли ранее созданный заказ', stopped: 'Закупка остановлена', exhausted: 'Нет подходящего предложения. Нужна ручная выдача',
+      manual_review: 'Ручная проверка поставщиком', action_required: 'Нужно подтверждение у поставщика',
+      check_failed: 'Не удалось проверить статус', skipped: 'Закупку не запускали',
+    };
+    const delivery = { sent: 'Уведомление отправлено в Telegram', queued: 'Telegram · ожидает отправки',
+      failed: 'Не удалось отправить уведомление в Telegram', obsolete: 'Уведомление уже не требуется' };
+    return events.map(e => {
+      let text, detail = '', offers = '';
+      if (e.kind === 'quotes') {
+        text = (e.force ? 'Ручная закупка' : 'Автозакупка') + (e.pick ? ' · только ' + name(e.pick) : ' · по цене в долларах');
+        detail = `Оплачено ${bhRub(e.amount)} · комиссия ${bhNum(e.feePct, 0, 2)}% · осталось ${bhRub(e.net)}<br>
+          Курс ${bhNum(e.rate, 2, 6)} руб./$ · ${e.force ? 'без проверки убытка' : 'лимит убытка ' + bhNum(e.maxLossPct, 0, 2) + '%'}`;
+        offers = buyOffers(e, name);
+      } else {
+        const label = e.kind === 'status' ? (e.missingCode ? 'Выполнен без кода' : SUP_ST[e.status] || 'Статус изменился')
+          : e.kind === 'manual_status' ? 'Администратор · ' + STATUS[e.status] : actions[e.kind] || e.kind;
+        text = (e.sid ? name(e.sid) + ' · ' : '') + esc(label);
+        const price = e.costUsd != null ? bhUsd(e.costUsd) : e.costRub != null ? bhRub(e.costRub) : '';
+        detail = [e.attempt && 'Попытка №' + e.attempt, price && (e.kind === 'status' ? 'Сумма у поставщика ' : '') + price,
+          e.supplierOrderId && '№ ' + e.supplierOrderId, buyReasons[e.reason], delivery[e.delivery]].filter(Boolean).map(esc).join(' · ');
+      }
+      return `<div class="bh-event"><time>${bhTime(e.at)}</time><div><b>${text}</b>${detail ? '<small>' + detail + '</small>' : ''}</div>${offers}</div>`;
+    }).join('');
+  }
+
+  async function openBuyHistory(order) {
+    const dialog = $('#buyHistory'), body = $('#buyHistoryBody'), reload = $('#buyHistoryReload');
+    const id = order.id;
+    dialog.dataset.id = id;
+    $('#buyHistoryOrder').textContent = id + ' · ' + order.title;
+    body.textContent = 'Загружаем историю…';
+    reload.disabled = true;
+    reload.onclick = () => openBuyHistory(order);
+    if (!dialog.open) dialog.showModal();
+    try {
+      const data = await API.admin.supplierHistory(id);
+      if (dialog.dataset.id === id) body.innerHTML = buyTimeline(data);
+    } catch (e) { if (dialog.dataset.id === id) body.textContent = e.message; }
+    finally { if (dialog.dataset.id === id) reload.disabled = false; }
   }
 
   // Активация на сайте (ByPrice): код у нас, покупатель входит в свой аккаунт; здесь — шаг, код, аккаунт и кнопки.
@@ -905,6 +998,7 @@
       box.querySelectorAll('[data-uid]').forEach(b => (b.onclick = () => openUserModal(b.dataset.uid)));
       // Причина «не закуплен» длинная (по каждому поставщику) — свёрнута до 6 строк, нажатие раскрывает (на телефоне нет подсказки при наведении).
       box.querySelectorAll('[data-sup-err]').forEach(e => (e.onclick = () => e.classList.toggle('open')));
+      box.querySelectorAll('[data-buy-history]').forEach(b => (b.onclick = () => openBuyHistory(orders.find(o => o.id === b.dataset.buyHistory))));
       box.querySelectorAll('[data-copy-id]').forEach(b => (b.onclick = () => navigator.clipboard?.writeText(b.dataset.copyId).then(() => toast('Номер у поставщика скопирован'), () => toast('Не удалось скопировать'))));
       box.querySelectorAll('[data-copy-code]').forEach(b => (b.onclick = () => navigator.clipboard?.writeText(b.dataset.copyCode).then(() => toast('Код скопирован'), () => toast('Не удалось скопировать'))));
       // Активация: проверить у ByPrice, повторить начисление Fortnite, дать покупателю начать заново.
@@ -2246,10 +2340,12 @@
 
   if (location.hash === '#support') switchTab('support');
   if (location.hash === '#health') switchTab('health'); // ссылка из сводки в Telegram
+  const linkedOrder = location.hash.match(/^#order=(VG-[A-F0-9]{8})$/i);
+  if (linkedOrder) $('#search').value = linkedOrder[1];
   await Promise.all([stats(), renderTab()]);
   setInterval(() => {
     if (!document.hidden && tab === 'support') renderSupport($('#table'), true);
-    if (!document.hidden && (tab === 'orders' || tab === 'users') && $('#userModal').hidden && $('#addOrderModal').hidden && $('#reviewReplyModal').hidden && !document.activeElement?.classList.contains('stsel')) {
+    if (!document.hidden && (tab === 'orders' || tab === 'users') && !$('#buyHistory').open && $('#userModal').hidden && $('#addOrderModal').hidden && $('#reviewReplyModal').hidden && !document.activeElement?.classList.contains('stsel')) {
       stats(); renderTab();
     }
   }, 15000);
