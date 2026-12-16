@@ -1,0 +1,300 @@
+/* Сезонное оформление Vaigame. Подключается одним link, без изменений
+   в обычной теме, верстке каталога и обработчиках заказа. */
+:root {
+  --bg:#f1f5ff; --side:#e9efff; --side-hover:#dae4fc;
+  --field:#f2f5ff; --ink:#171931; --ink-2:#383d5a; --muted:#596385;
+  --chip:#e0e8fb; --chip-hover:#d5ddf9; --line:#d5def2;
+  --top:rgba(241,245,255,.89); --card-shadow:0 6px 24px -10px #30418529;
+  --icy:#6850ce; --ice-tint:#c3d6ff69; --veil:#9c85f829; --teal:#5cc7dd24;
+  --twilight:linear-gradient(112deg,#5832d8 0%,#7838f8 50%,#8740ef 100%);
+  --mist:url('assets/holiday/flurry.svg');
+}
+:root,:root[data-theme="dark"] {
+  --panel:#151934; --panel-2:#212746; --panel-line:#323959;
+  --panel-muted:#b4bcdd; --panel-ink-2:#e3e7ff; --panel-ph:#99a3c6; --panel-hi:#a7b3df;
+  --panel-accent:#bea8ff; --lime-hi:#bda4ff;
+}
+:root[data-theme="dark"] {
+  --bg:#0b0e1e; --surface:#171c32; --field:#202741;
+  --side:#0e1226; --side-hover:#202641; --line:#2c3453;
+  --ink:#f3f5ff; --ink-2:#d9def3; --muted:#a6afcf;
+  --chip:#202742; --chip-hover:#2a3454; --top:rgba(11,14,30,.88);
+  --btn:#202844; --btn-ink:#f6f7ff; --btn-line:#354164;
+  --lime-2:#b59aff; --icy:#a0defe; --ice-tint:#76cfff1c; --veil:#6b51e727; --teal:#2fbde217;
+  --card-shadow:0 10px 24px -17px #030417bf;
+}
+
+/* Снег остаётся за контентом. Движение только на открытых участках фона. */
+body {isolation:isolate; min-height:100vh}
+body::before,body:not(.adm)::after {
+  content:""; position:fixed; z-index:-1; inset:0; pointer-events:none;
+}
+body::before {
+  background:radial-gradient(ellipse at 86% -10%,var(--veil),transparent 54%),
+             radial-gradient(ellipse at 15% 23%,var(--teal),transparent 55%);
+}
+body:not(.adm)::after {
+  top:-375px; background:var(--mist) repeat; opacity:.34;
+  mask-image:linear-gradient(90deg,black,rgba(0,0,0,.32) 49%,black);
+}
+:root:not([data-theme="dark"]) body:not(.adm)::after {opacity:.68}
+@media (prefers-reduced-motion:no-preference) and (update:fast) {
+  body:not(.adm)::after {animation:vg-flurry 40s linear infinite}
+}
+@keyframes vg-flurry {to {transform:translateY(375px)}}
+
+/* Шапка и навигация */
+.side {
+  background:radial-gradient(ellipse 280px 230px at 10% 0,var(--veil),transparent),
+             radial-gradient(ellipse 250px 170px at 80% 101%,var(--teal),transparent),var(--side);
+}
+.side-head {overflow:visible}
+.recent::after {
+  content:""; flex:0 1 124px; min-height:0; margin-top:auto;
+  background:url('assets/holiday/woods.svg') center bottom/contain no-repeat; pointer-events:none;
+}
+.brand {position:relative}
+.brand::after,.mobile-menu::after {
+  content:""; position:absolute; width:31px; height:23px; left:0; top:-11px;
+  pointer-events:none; background:url('assets/holiday/hat.svg') center/contain no-repeat;
+  filter:drop-shadow(0 1px 2px #14255b47);
+}
+.mobile-menu {position:relative}
+.mobile-menu::after {left:-4px; top:-9px; transform:rotate(-12deg)}
+.side-sep {
+  height:31px; margin:-11px -12px 6px; border-radius:0;
+  background:url('assets/holiday/lights.svg') center top/100% 100% no-repeat;
+}
+.nav a[data-nav="winter"] {
+  background:linear-gradient(110deg,var(--ice-tint),var(--veil));
+  color:var(--ink); font-weight:650;
+}
+.nav a[data-nav="winter"] svg.i {color:var(--icy)}
+.nav a[data-nav="winter"]:is(.active,:hover) {
+  background:var(--twilight); color:#fff; box-shadow:0 6px 15px -10px #7243fd;
+}
+.nav a[data-nav="winter"]:is(.active,:hover) svg.i {color:#b4efff}
+.nav a[data-nav="winter"]::after {
+  content:""; margin-left:auto; width:24px; height:19px;
+  background:linear-gradient(145deg,#fff1ad,#f7ab39);
+  clip-path:polygon(35% 12%,43% 42%,68% 53%,43% 62%,35% 97%,27% 62%,1% 53%,27% 42%,35% 12%,77% 1%,83% 18%,98% 24%,83% 29%,77% 50%,72% 29%,56% 24%,72% 18%,77% 1%);
+}
+@media(min-width:901px){
+  body.collapsed .side-sep {height:20px; margin:-9px -12px 4px; background-size:150px auto}
+  body.collapsed .nav a[data-nav="winter"]::after {display:none}
+}
+.side-foot::before {background:linear-gradient(90deg,#6e46ff,#978af7,#58d3e1,transparent)}
+.top {
+  background:linear-gradient(90deg,transparent 0,var(--top) 12%,var(--top) 90%,transparent);
+  border-radius:24px;
+}
+.search {border-color:var(--line); box-shadow:var(--card-shadow)}
+.search:focus-within {border-color:var(--lime-2)}
+.catalog-btn,.chip.on,.cta:not(.ghost),.bal-plus,.ny-wrap .ny-cta,.po-seg button.on {
+  color:white; background-image:var(--twilight);
+}
+.catalog-btn,.po-g .po-gi {position:relative}
+.catalog-btn::before,.po-g .po-gi::before,.g-head::before {
+  content:""; position:absolute; pointer-events:none; z-index:1;
+  background:url('assets/holiday/snowcap.svg') center/100% 100% no-repeat;
+  filter:drop-shadow(0 1px 1.5px #578ada45);
+}
+.catalog-btn::before {top:-8px; left:0; width:64px; height:15px}
+:root[data-theme] .chip.on span {color:#eee6ff}
+:root[data-theme="dark"] .top-actions :is(.sq,.bal) {background:linear-gradient(145deg,#262d4a,#1c233a)}
+:root[data-theme="dark"] .top-actions :is(.sq,.bal):hover {box-shadow:inset 0 0 0 1px #9181df}
+
+/* Витрина и календарь. Под исходной иллюстрацией остаётся обычный баннер. */
+#nyPromo,#view-winter {container-type:inline-size}
+.ny-wrap :is(.ny-hero,.evh) {
+  --sky:#101342;
+  background:radial-gradient(ellipse 56% 125% at 1% 120%,#462676,transparent),var(--sky);
+  border-color:#766fc17d; box-shadow:0 12px 40px -22px #301b85a8;
+}
+.ny-wrap .ny-hero {min-height:clamp(280px,29cqw,350px)}
+.ny-wrap .ny-hero::before,.ny-wrap .evh::before {
+  content:""; position:absolute; bottom:0; right:0; pointer-events:none;
+  height:100%; max-height:36cqw; aspect-ratio:1881 / 836;
+  --fade-x:38%; --fade-y:5%;
+  background:url('assets/holiday/tree.webp') center/100% 100% no-repeat;
+  --veil-x:linear-gradient(90deg,transparent,#000 var(--fade-x));
+  --veil-y:linear-gradient(180deg,transparent,#000 var(--fade-y));
+  -webkit-mask-image:var(--veil-x),var(--veil-y);
+  -webkit-mask-composite:source-in;
+  mask-image:var(--veil-x),var(--veil-y);
+  mask-composite:intersect;
+}
+.ny-wrap .evh::before {
+  aspect-ratio:1962 / 801; max-height:35cqw;
+  --fade-x:51%; --fade-y:16%;
+  background-image:url('assets/holiday/village.webp');
+}
+.ny-wrap .ny-hero::after,.ny-wrap .evh::after {background:var(--mist); opacity:.24; z-index:0}
+.ny-wrap .ny-art,.ny-wrap .evh-art {display:none}
+.ny-wrap .garland {width:54%; mask-image:linear-gradient(90deg,#000 67%,transparent)}
+.ny-wrap .ny-slide {grid-template-columns:minmax(0,51%) 1fr; padding:44px 4% 40px}
+.ny-wrap .ny-slide :is(h1,h2),.ny-wrap .evh h1 {font-size:clamp(25px,3.55cqw,43px); line-height:1.08}
+.ny-wrap .ny-slide em,.ny-wrap .evh em {
+  color:#b9daff;
+  background:linear-gradient(100deg,#adf4ff,#b9ccff 42%,#c49dff);
+  background-clip:text; -webkit-text-fill-color:transparent;
+}
+.ny-wrap .ny-slide p,.ny-wrap .evh-how li {color:#e1e5ff}
+.ny-wrap .ny-slide p {font-size:clamp(14px,1.39cqw,17px); line-height:1.5; max-width:475px}
+.ny-wrap .hero-date {
+  top:20px; bottom:auto; right:22px; background:#0f143d9c;
+  border-color:#d6e5ff4d; backdrop-filter:blur(8px);
+}
+.ny-wrap .ny-slide .ny-cta {margin-top:22px; box-shadow:inset 0 1px #debeff66,0 6px 18px -8px #854bff}
+.ny-wrap .evh {grid-template-columns:minmax(0,55%) 1fr; padding:44px 3.8% 30px}
+.ny-wrap .evh .eyebrow {color:#d8eaff; border-color:#b8d7ff63; background:#789cff24}
+.ny-wrap .evh .stat {background:#121641a8; border-color:#bec8ff4d}
+.ny-wrap .ny-tabs,.ny-wrap .ny-card,.ny-wrap .chb {box-shadow:var(--card-shadow)}
+@container (max-width:820px) {
+  .ny-wrap .ny-slide {padding-block:39px 28px}
+  .ny-wrap .ny-slide :is(h1,h2) {font-size:clamp(23px,3.65cqw,29px)}
+  .ny-wrap .evh {grid-template-columns:minmax(0,60%) 1fr; padding:36px 22px 22px}
+  .ny-wrap .evh-how li {font-size:14px}
+  .ny-wrap .hero-date {font-size:12px; height:29px; right:15px; top:14px}
+}
+@container (620px < width <= 900px) {
+  .ny-wrap .evh::before {
+    --veil-x:linear-gradient(90deg,transparent 8%,#0004 46%,#000 62%);
+  }
+}
+@container (max-width:620px) {
+  .ny-wrap .garland {width:100%; mask-image:none}
+  .ny-wrap .ny-slide {grid-template-columns:minmax(0,1fr); align-content:start; padding:39px 20px clamp(90px,27cqw,142px)}
+  .ny-wrap .ny-slide :is(h1,h2),.ny-wrap .evh h1 {font-size:clamp(21px,6.8cqw,31px)}
+  .ny-wrap .ny-slide p {max-width:none; font-size:14.5px; line-height:1.45; margin-top:11px}
+  .ny-wrap .ny-slide .ny-cta {margin-top:18px; padding:12px 17px; font-size:14px}
+  .ny-wrap .ny-hero::before {height:41cqw; max-height:221px; --fade-y:12%}
+  .ny-wrap .hero-date {inset:auto auto 17px 18px; font-size:12px; height:30px}
+  .ny-wrap .evh {display:block; padding:38px 18px 18px}
+  .ny-wrap .evh-tx {max-width:100%}
+  .ny-wrap .evh-how {max-width:100%}
+  .ny-wrap .evh-stats {display:grid; grid-template-columns:max-content; gap:5px}
+  .ny-wrap .evh .stat {height:32px; font-size:12.5px}
+  .ny-wrap .evh::before {height:40cqw; max-height:155px; --fade-y:21%}
+}
+@container (max-width:342px) {
+  .ny-wrap .evh::before {right:-7%; height:38cqw}
+  .ny-wrap .evh .stat {width:max-content; max-width:100%; font-size:12px; padding-inline:7px}
+  .ny-wrap .hero-date {left:15px; padding-inline:9px}
+}
+
+/* Каталог: шапки снега на части иконок, без наложения на цены и метки. */
+.po-g .po-gi::before {left:0; top:-6px; width:45px; height:12px}
+.po-g:nth-child(3n+2) .po-gi::before {display:none}
+.po-g:nth-child(3n) .po-gi::before {transform:scaleX(-1); right:0; left:auto; width:35px}
+.po-g .po-gi:has(.po-new)::before {transform:none; width:28px; left:3px}
+.po-new {z-index:2}
+.po-gi img,.po-plus {box-shadow:0 0 0 1px var(--line),0 6px 12px -8px #2c488c70}
+.po-g:hover .po-gi {transform:translateY(-2px)}
+.po-c:hover .po-art,.po-card:not(.on):hover .po-art {box-shadow:0 8px 26px -14px #537ace9c}
+.po-quick,.card.dark.summary,.help-card,.acc-bal,.game-req {
+  background-image:radial-gradient(ellipse 290px 145px at 100% 0,var(--veil),transparent);
+  box-shadow:inset 0 0 0 1px var(--panel-line);
+}
+.po-qf {background-image:linear-gradient(115deg,transparent 60%,var(--teal))}
+.po-qt {background:linear-gradient(to bottom,var(--panel-2),var(--ice-tint))}
+.po-quick .po-qf h3,.summary>h3 {color:var(--panel-ink)}
+:is(.po-fh,.sec-head)>.h2::after,.rv-page .page-h1::after,.summary>h3::after {
+  content:""; display:inline-block; width:.9em; height:.9em; vertical-align:baseline;
+  margin-left:.4em; background:var(--mist) 85.6% 12.9%/2200% auto no-repeat;
+}
+.g-head {
+  position:relative; padding:24px clamp(120px,20%,240px) 24px 24px; border-radius:var(--radius);
+  border:1px solid var(--line);
+  background:url('assets/holiday/baubles.webp') top right /min(25%,280px) auto no-repeat,
+             radial-gradient(ellipse 65% 240% at 92% 10%,var(--veil),transparent),var(--surface);
+  box-shadow:var(--card-shadow); overflow:hidden;
+}
+.g-head>div {min-width:0; overflow-wrap:anywhere}
+.g-head::before {top:calc(50% - 65px); left:28px; width:76px; height:18px}
+.g-head h1 {font-size:clamp(26px,3.2vw,42px)}
+.po-tu-ban {
+  background:linear-gradient(108deg,#100d31,#121c52 52%,#234985);
+}
+.po-tu-ban::after,.inv-hero::before,.promo-gpt::after {
+  content:""; pointer-events:none; position:absolute; inset:0; opacity:.5;
+  background:var(--mist); mask-image:linear-gradient(90deg,transparent 40%,black);
+}
+.po-tu-logo {z-index:1}
+.po-tu-txt::before {
+  content:""; position:absolute; pointer-events:none; height:27px;
+  top:-34px; left:-44px; width:100%;
+  background:url('assets/holiday/lights.svg') top left/210px 27px repeat-x;
+  mask-image:linear-gradient(90deg,black 60%,transparent);
+}
+.po-tu-art,.pg-cards {z-index:1}
+.inv-hero {
+  background:url('assets/holiday/baubles.webp') top right / min(36%,360px) auto no-repeat,
+             radial-gradient(ellipse 65% 110% at 100% 0,#452679,transparent),var(--panel);
+}
+.inv-hero>h1,.inv-hero>p {max-width:70%}
+.inv-hero>* {position:relative}
+.blank {background:linear-gradient(130deg,var(--surface),var(--ice-tint))}
+.rv,.order,.step,.acc-ref,.po-reg,.ny-wrap .ny-card {border-color:var(--line)}
+footer {
+  position:relative; container-type:inline-size;
+  background:radial-gradient(ellipse 65% 110% at 100% 100%,#1e3665,transparent),
+             radial-gradient(ellipse 80% 130% at 10% 110%,#39215f,transparent),#10152c;
+}
+footer::before {
+  content:""; position:absolute; top:-1px; left:22px; right:22px; height:31px;
+  pointer-events:none; background:url('assets/holiday/lights.svg') repeat-x center/240px 31px;
+}
+.f-big {
+  font-size:min(17.7cqw,220px); line-height:1.04;
+  background:var(--mist),linear-gradient(176deg,#c7e5ff66,#8f79ff29);
+  color:transparent; background-clip:text;
+}
+.f-big em {color:#bca2ff}
+.doc {position:relative; overflow-wrap:anywhere}
+.doc::before {
+  content:""; position:absolute; right:0; top:0; width:24%; aspect-ratio:2/1;
+  background:url('assets/holiday/baubles.webp') top right/contain no-repeat; pointer-events:none;
+}
+.doc h1 {padding-right:12%}
+.adm-top {box-shadow:0 1px var(--line)}
+.adm-top .brand::after {width:27px; height:20px; left:3px; top:-9px}
+.adm-top .adm-badge {background:var(--twilight)}
+#waStyle {background:linear-gradient(100deg,var(--surface) 30%,var(--veil)),var(--surface)}
+
+@media(max-width:900px) {
+  .catalog-btn::before {top:-7px; width:36px; height:12px}
+  .po-tu-txt::before {top:-24px; left:-20px; background-size:160px auto}
+  .po-tu-art {z-index:-1}
+  .g-head {padding:20px 19% 20px 18px; gap:16px}
+  .g-head::before {top:calc(50% - 47px); left:22px; width:53px; height:14px}
+}
+@media(min-width:901px) and (max-width:1100px) {
+  .f-top {grid-template-columns:1fr 1fr}
+  .faq {grid-template-columns:1fr}
+}
+@media(max-width:379px) {
+  .top {gap:8px}
+  .search {gap:6px; padding-right:7px}
+  .search>svg.i {display:none}
+  .bal {padding-inline:9px}
+}
+@media(max-width:360px) {
+  .doc h2 {font-size:19px}
+}
+@media(max-width:650px) {
+  .g-head {padding:18px 14px; gap:14px; background-size:80px auto,auto,auto}
+  .g-head h1 {font-size:clamp(20px,5.6vw,27px); padding-right:34px}
+  .g-head p {font-size:13px; line-height:1.35}
+  .g-head img {width:64px; height:64px; border-radius:17px}
+  .g-head::before {top:calc(50% - 38px); left:15px; width:46px; height:13px}
+  .inv-hero {background-size:120px auto,auto,auto}
+  .inv-hero>h1 {max-width:100%; padding-right:55px; font-size:clamp(20px,5.5vw,27px)}
+  .inv-hero>p {max-width:100%}
+  footer {padding-top:47px}
+  .doc::before {width:36%}
+  .doc h1 {padding-right:0}
+}
+@media (forced-colors:active) {
+  .ny-wrap .ny-slide em,.ny-wrap .evh em {-webkit-text-fill-color:currentColor}
+}

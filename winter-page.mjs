@@ -11,14 +11,23 @@ const short = ru({ day:'2-digit', month:'2-digit' });
 const nav = `<a href="/new-year" data-nav="winter"><svg class="i"><use href="#i-flake"/></svg><span class="lbl">Новый год</span></a>`;
 const counter = `<a class="ny-points ym-hide-content" id="nyPoints" href="/new-year" hidden><svg viewBox="0 0 64 64" aria-hidden="true"><use href="#ic-pt"/></svg><b></b></a>`;
 const pause = 'Акция приостановлена. Новые оплаты не участвуют. Ранее открытые подарки и полученные призы сохранены.';
+// Решение принимает сервер до первого кадра. При отключении браузер полностью
+// исключает дополнительную таблицу стилей из каскада.
+export function holidayPage(html, s) {
+  if (!s.enabled) return html;
+  const left = s.style==='auto' && s.festive ? s.end-s.now : 0;
+  const link = `<link id="holidayStyle" rel="stylesheet" href="holiday.css?v=1" media="${s.festive?'screen':'not all'}" data-left="${left}">`;
+  return html.replace('</head>', link+'\n</head>');
+}
 export function winterPage(html, s, direct = false) {
   if (!s.enabled) return html;
   const show = s.now >= s.start && s.now < s.end;
-  if (!direct && !s.keepWallet && !s.paused && s.now >= Math.max(s.bonusEnd, s.claimEnd) + 10 * DAY) return html;
+  if (!direct && !s.keepWallet && !s.paused && s.now >= Math.max(s.bonusEnd, s.claimEnd) + 10 * DAY) return s.festive ? holidayPage(html,s) : html;
   html = html.replace('<body>', '<body>'+symbols)
     .replace('</head>', '<link rel="stylesheet" href="winter.css?v=1">\n</head>')
     .replace('<script src="app.js', '<script src="winter.js?v=1"></script>\n<script src="app.js')
     .replace('<button class="bal" id="balBtn"', counter+'\n      <button class="bal" id="balBtn"');
+  html = holidayPage(html,s);
   const menu = s.now<s.start ? nav.replace('data-nav="winter"', 'data-nav="winter" hidden') : nav;
   html = html.replace('<a href="#/" data-scroll="games">', menu+'\n    <a href="#/" data-scroll="games">');
   if (s.now<s.end) {

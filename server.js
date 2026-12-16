@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { createSupport } from './support.mjs';
-import { winterPage } from './winter-page.mjs';
+import { winterPage, holidayPage } from './winter-page.mjs';
 import { createWinter } from './winter.mjs';
 import { createSupplierHistory, planPurchase, supplierReason } from './supplier-history.mjs';
 import { buyerFee as payFeeRub, cheapestCost, covers, createPriceBook, minimumPrice, proceeds } from './price-protection.mjs';
@@ -6973,8 +6973,8 @@ function serveStatic(pathname, res) {
     if (err || !st.isFile()) return send(res, 404, 'Не найдено');
     const ext = path.extname(file);
     if (ext === '.html') {
-      res.writeHead(200, { 'Content-Type': TYPES[ext], 'Cache-Control': 'no-cache' });
-      return res.end(withMetrika(withAssetVersions(fs.readFileSync(file, 'utf8'))));
+      const html = fs.readFileSync(file, 'utf8');
+      return sendHtml(res, html.includes('src="theme.js?') ? holidayPage(html,winter.summary(null)) : html);
     }
     res.writeHead(200, {
       'Content-Type': TYPES[ext] || 'application/octet-stream',

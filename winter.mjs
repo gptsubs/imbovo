@@ -20,6 +20,10 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
   const fail = (message, code = 'WINTER') => { throw httpError(409, message, code); };
   const bonus = createBonusWallet(db, clock, fail);
   const config = () => db.prepare('SELECT * FROM ny_config WHERE id=1').get();
+  // Отдельная настройка оформления. Её изменение не затрагивает ревизию фонда
+  // и не сбрасывает уже открытое у покупателя подтверждение подарка.
+  const lastStyle = db.prepare("SELECT details FROM ny_changes WHERE action='style' ORDER BY id DESC LIMIT 1");
+  const styleMode = () => parse(lastStyle.get()?.details || '{}').mode || 'auto';
   const member = uid => db.prepare('SELECT * FROM ny_members WHERE user_id=?').get(uid);
   const telegram = uid => db.prepare("SELECT subject FROM identities WHERE provider='telegram' AND user_id=?").get(uid)?.subject;
   const hasIssue = uid => db.prepare('SELECT reason FROM ny_incidents WHERE user_id=? AND resolved IS NULL LIMIT 1').get(uid)?.reason;
@@ -35,7 +39,9 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
   function schedule(c, m, now) {
     const until = allowUntil(c, m);
     const count = day(END - 1,c.starts);
+    const style = styleMode();
     return { enabled: true, start: c.starts, end: END, claimEnd: until, bonusEnd: BONUS_END, now, days: count,
+      style, festive: style==='holiday' || (style==='auto' && now>=c.starts && now<END),
       day: Math.min(count, Math.max(1,day(now,c.starts))), active: !!active(c,now), paused: !!c.paused,
       pauseReason: c.paused ? c.reason : '', canClaim: !c.paused && now >= c.starts && now < until,
       revision: c.revision, rules: RULES };
@@ -420,7 +426,12 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
       if (!c) fail('Акция не включена.');
       const note = typeof b.note==='string' ? b.note.trim().slice(0,350) : '';
       let details;
-      if (['pause','resume','fund'].includes(b.action)) {
+      if (b.action==='style') {
+        const before = styleMode();
+        if (b.before!==before) fail('Оформление уже изменили. Обновите страницу.');
+        if (!['classic','auto','holiday'].includes(b.mode) || b.mode===before) fail('Выберите другой вариант оформления.');
+        details = { before, mode:b.mode };
+      } else if (['pause','resume','fund'].includes(b.action)) {
         if (b.action==='pause' && now>=c.claim_end) fail('Общий срок акции уже истёк.');
         if (c.revision!==b.revision) fail('Настройки изменились. Обновите страницу.');
         if (b.action==='fund') {

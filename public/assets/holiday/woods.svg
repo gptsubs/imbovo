@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 360 152">
+  <defs>
+    <linearGradient id="wood" x2="0.35" y2="1">
+      <stop stop-color="#6c80cb"/><stop offset="1" stop-color="#233372"/>
+    </linearGradient>
+    <linearGradient id="drift" x2=".1" y2="1">
+      <stop stop-color="#b0d7ff"/><stop offset=".48" stop-color="#7479d4"/><stop offset="1" stop-color="#465b9a" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="haze"><stop stop-color="#10183b" stop-opacity="0"/><stop offset=".19" stop-color="white"/><stop offset=".82" stop-color="white"/><stop offset="1" stop-color="#10183b" stop-opacity="0"/></linearGradient>
+    <mask id="edge"><path fill="url(#haze)" d="M0 0H360V152H0z"/></mask>
+    <radialGradient id="gold">
+      <stop stop-color="#ffdc8d" stop-opacity=".85"/><stop offset="1" stop-color="#ff9a4c" stop-opacity="0"/>
+    </radialGradient>
+    <g id="fir">
+      <path fill="url(#wood)" d="M0 0L-14 28L-7 26L-21 49L-12 46L-25 68H25L12 46L21 49L7 26L14 28Z"/>
+      <path fill="#9ebfed" d="M0 0L-12 24L-1 16L8 20ZM-9 30L-19 47L-5 38L11 44L1 33ZM-14 49L-23 65L-6 55L15 63L8 51L-3 53Z"/>
+      <path fill="#e1edff" d="M0 0L-8 17L-1 11L4 13ZM-9 30L-14 38L-5 35ZM-14 49L-19 57L-9 53Z"/>
+    </g>
+    <path id="glint" fill="#ffdf91" d="M0-6Q.7-1 5 0Q.75.6 0 6Q-.7 1-5 0Q-.75-.7 0-6"/>
+  </defs>
+  <g mask="url(#edge)">
+    <path fill="#6c8bc8" opacity=".34" d="M0 111L89 59L104 65L143 36L201 83L247 50L301 83L341 61L360 67V122H0Z"/>
+    <path fill="#bdccff" opacity=".45" d="M110 60L143 36L175 62L147 51L153 60L139 48L125 62L129 53ZM225 66L247 50L278 70L250 60L254 65L245 59Z"/>
+    <g opacity=".8">
+      <use xlink:href="#fir" transform="translate(36 57) scale(.8)"/>
+      <use xlink:href="#fir" transform="translate(96 67) scale(.52)"/>
+      <use xlink:href="#fir" transform="translate(118 74) scale(.48)"/>
+      <use xlink:href="#fir" transform="translate(131 70) scale(.5)"/>
+      <use xlink:href="#fir" transform="translate(147 83) scale(.3)"/>
+      <use xlink:href="#fir" transform="translate(205 73) scale(.57)"/>
+      <use xlink:href="#fir" transform="translate(222 60) scale(.73)"/>
+      <use xlink:href="#fir" transform="translate(247 70) scale(.55)"/>
+      <use xlink:href="#fir" transform="translate(318 59) scale(.75)"/>
+    </g>
+    <path fill="url(#drift)" d="M0 104C106 76 129 108 195 103S302 82 360 101V136H0Z"/>
+    <g transform="translate(145 68)">
+      <path d="M0 20L20 0L42 20V42H0" fill="#434989"/>
+      <path d="M42 20H66V42H42Z" fill="#282d65"/>
+      <path d="M47 6V-3H53V9" fill="#6668a1"/>
+      <path d="M21 0H49L70 20H42" fill="#738ed5"/>
+      <path d="M-5 21L19-2Q22-5 26-2L48 0Q51 0 53 3L60 10L32 8L44 20H38L20 4L0 23Z" fill="#ebf6ff"/>
+      <path d="M21 22H32V42H21Z" fill="#2f3162"/>
+      <g fill="#ffd677"><path d="M6 22H15V31H6ZM48 24H54V30H48ZM58 24H63V30H58Z"/><circle cx="20" cy="12" r="3.3"/></g>
+      <circle cx="10" cy="26" r="16" fill="url(#gold)"/><circle cx="55" cy="27" r="12" fill="url(#gold)"/>
+      <path d="M10 22V31M6 26H15" stroke="#ad6045"/>
+    </g>
+    <use xlink:href="#fir" transform="translate(63 26) scale(1.33)"/>
+    <use xlink:href="#fir" transform="translate(88 64) scale(.86)"/>
+    <use xlink:href="#fir" transform="translate(268 43) scale(1.06)"/>
+    <use xlink:href="#fir" transform="translate(302 17) scale(1.52)"/>
+    <path fill="url(#drift)" d="M0 98Q52 97 120 109T277 111L360 98V148H0Z"/>
+    <path fill="#e4f3ff" opacity=".92" d="M0 98Q52 97 120 109T277 111L360 98Q300 112 240 118Q190 121 97 108T0 98"/>
+    <use xlink:href="#glint" x="195" y="24"/><use xlink:href="#glint" x="93" y="36"/><use xlink:href="#glint" x="266" y="15"/>
+    <g fill="#aacfff">
+      <circle cx="111" cy="18" r="2"/><circle cx="176" cy="35" r="1.8"/><circle cx="233" cy="38" r="2.2"/>
+      <circle cx="279" cy="30" r="1.5"/><circle cx="55" cy="13" r="2"/><circle cx="152" cy="14" r="1.4"/>
+    </g>
+  </g>
+</svg>

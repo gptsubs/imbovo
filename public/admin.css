@@ -645,6 +645,7 @@ body.adm{min-height:100vh}
 .wa-card input:invalid:not(:placeholder-shown){border-color:var(--danger)}
 .wa-card .wa-actions input{max-width:230px}
 .wa-card .adm-btn:disabled{opacity:.5}
+#waStyle .adm-btn[aria-pressed="true"]{opacity:1;cursor:default}
 .wa-card td a{color:var(--lime-2);text-decoration:underline;text-underline-offset:2px}
 @media(max-width:650px){.wa-card{padding:14px}.wa-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.wa-card h2{font-size:17px}.wa-metrics b{font-size:16px}.wa-card .adm-table td{overflow-wrap:normal}.wa-card td small{min-width:130px}}
 .wa-supply{border:1px solid #edac505e;border-radius:14px;padding:12px 14px;background:#edac5012;margin:14px 0}

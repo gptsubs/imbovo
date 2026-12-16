@@ -331,6 +331,7 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
 
   function summary(data) {
     if (!data?.enabled) return;
+    window.__setHoliday?.(data);
     clearTimeout(boundaryTimer);
     const next = [data.start,data.end,data.claimEnd,data.wallet?.expires,86400000 * (1+Math.floor((data.now+10800000)/86400000))-10800000]
       .filter(x=>x>data.now).sort((a,b)=>a-b)[0];

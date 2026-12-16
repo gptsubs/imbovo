@@ -11,6 +11,7 @@ window.renderWinterAdmin = async function({box,esc,rub,toast,STATUS,current,stat
   const sum = list => list.reduce((v,n)=>v+n,0);
   const number = n => Number(n).toLocaleString('ru-RU',{maximumFractionDigits:2});
   const time = ms => new Date(ms).toLocaleString('ru-RU',{timeZone:'Europe/Moscow',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
+  const styles = { classic:'Обычное', auto:'По датам ивента', holiday:'Новогоднее' };
   const label = {pause:'Пауза',resume:'Возобновление',fund:'Остатки',approve:'Выдача',hold:'Уточнение',return:'Повторный выбор',freeze:'Проверка участия',unfreeze:'Снятие проверки',extend:'Продление',restore:'Восстановление дня',partial:'Коррекция возврата',resolve:'Проверка пополнения завершена'};
   const stateName = {review:'На проверке',hold:'Нужны уточнения',returned:'Возвращено',issued:'Оформлено'};
   const origin = {gift:'Подарок',shop:'За баллы',super:'Суперприз'};
@@ -40,6 +41,7 @@ window.renderWinterAdmin = async function({box,esc,rub,toast,STATUS,current,stat
   function draw(d) {
     if (!valid()) return;
     if (!d.enabled) { panel.innerHTML='<p class="empty">Новогодняя акция пока не подключена.</p>';return; }
+    window.__setHoliday?.(d);
     const expanded = [...panel.querySelectorAll('details[open]')].map(e=>e.id);
     data=d; people=new Map(d.people.map(p=>[p.id,p]));
     const users = d.people, pool = d.pool, queue=d.prizes.filter(pending), issued=d.prizes.filter(a=>a.state==='issued');
@@ -47,6 +49,7 @@ window.renderWinterAdmin = async function({box,esc,rub,toast,STATUS,current,stat
     const state = d.paused ? 'На паузе' : before ? 'До старта' : ended ? 'Приём оплат завершён' : 'Акция идёт';
     const log = d.history.map(h=>{
       const x=h.details;
+      if (h.action==='style') return tr([time(h.at),'#'+h.admin_id,'Оформление сайта',styles[x.before]+' → '+styles[x.mode]]);
       const item = h.action==='fund' ? x.before.join(' / ')+' → '+x.left.join(' / ')
         : h.action==='partial' ? x.order+' · '+rub(x.was)+' → '+rub(x.value)
         : [x.uid && 'Участник #'+x.uid,x.id && 'Заявка №'+x.id,x.day && 'День '+x.day,x.ref,x.reason||x.note].filter(Boolean).join(' · ');
@@ -68,6 +71,14 @@ window.renderWinterAdmin = async function({box,esc,rub,toast,STATUS,current,stat
       ${metric('Потрачено бонусов',rub(d.spent))}${metric('Бонусы на счетах',rub(sum(users.map(p=>p.wallet))))}
       </div>
       <p>Номинал включает бонусы и товары по оценке из правил. Закупки показывают расходы по исполненным поставщиками призовым заказам. Потраченные бонусы уже входят в номинал.</p>
+    </section>
+    <section class="wa-card" id="waStyle">
+      <div class="wa-line"><h3>Оформление сайта</h3>
+        <div class="wa-actions" role="group" aria-label="Оформление сайта">
+          ${Object.entries(styles).map(([k,name])=>`<button type="button" class="adm-btn ${d.style===k?'adm-btn-accent':''}" data-ny-act="style" data-id="${k}" aria-pressed="${d.style===k}" ${d.style===k?'disabled':''}>${name}</button>`).join('')}
+        </div>
+      </div>
+      <p>${d.style==='auto' ? `Автоматически с ${time(d.start)} до ${time(d.end)} МСК. Сейчас оформление ${d.festive?'новогоднее':'обычное'}.` : 'Выбранный вид сохранится до ручного переключения.'} Участие в ивенте и выдача призов от оформления не зависят.</p>
     </section>
     <section class="wa-card">
       <div class="wa-line"><h3>Фонд подарков</h3><span>Стартовый запас — ${sum(d.initial)} шт.</span></div>
@@ -126,6 +137,13 @@ window.renderWinterAdmin = async function({box,esc,rub,toast,STATUS,current,stat
     if (!b || !data || busy) return;
     const {nyAct:action,id}=b.dataset, params={action};
     if (action==='reload') return send();
+    if (action==='style') {
+      if (stockInputs().some((el,i)=>el.valueAsNumber!==data.pool.left[i])) return toast('Сначала сохраните или сбросьте изменения фонда.');
+      if (confirm('Применить оформление «'+styles[id]+'» для всех посетителей? Ивент продолжит работать по своему расписанию.')) {
+        return send({action,mode:id,before:data.style});
+      }
+      return;
+    }
     if (action==='pause' || action==='resume' || action==='fund') {
       params.revision=data.revision;
       if (action==='fund') {
