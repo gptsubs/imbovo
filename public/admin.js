@@ -664,12 +664,15 @@
         const src = { quote: 'Проверка заказа', archive: 'Архив прайса', catalog: 'Прайс' }[e.source];
         const status = e.available === false ? 'Нет в наличии' : e.payable === false ? 'Не хватает средств' :
           e.available == null ? 'Наличие неизвестно' : e.payable ? 'Хватает средств' : 'Баланс неизвестен';
+        const fromUsd = e.usd > 0 && e.rate > 0 && Math.abs(e.usd * e.rate - e.cost) < 0.00001;
+        const label = e.currency && e.payable ? 'Себестоимость · ' + e.currency.toUpperCase()
+          : fromUsd ? 'Оценка из $ по курсу' : 'Оценка по прайсу';
         return { sid: e.sid, html: `<div class="bh-offer"><div><b>${name(e.sid)}</b><small>${src}</small>${time(e.since)}
           ${e.seen > e.since ? '<small>по ' + time(e.seen) + '</small>' : ''}</div>
           <div><small>Прайс в $</small><b>${e.usd ? bhUsd(e.usd) : '—'}</b>${change(e.usd, prev.usd)}
             ${e.rate ? '<small>Курс ' + bhRub(e.rate) + '</small>' : ''}</div>
           <div><small>Прайс в ₽</small><b>${e.rub ? bhRub(e.rub) : '—'}</b>${change(e.rub, prev.rub)}</div>
-          <div><small>Себестоимость${e.currency && e.payable ? ' · ' + e.currency.toUpperCase() : ''}</small>
+          <div><small>${esc(label)}</small>
             <b>${e.cost ? bhRub(e.cost, 2) : '—'}</b><small>${status}</small></div></div>` };
       }).reverse();
       body.innerHTML = `<p>На витрине <b>${rub(row.price)}</b>${row.price > row.listPrice ? ' · установленная цена ' + rub(row.listPrice) : ''}</p>
