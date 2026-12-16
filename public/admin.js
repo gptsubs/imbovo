@@ -33,7 +33,8 @@
     'ref.settings': 'рефералы: условия', 'ref.payout': 'рефералы: выплата', 'ref.reject': 'рефералы: отказ в выводе', 'user.ref': 'рефералы: пользователь',
   };
   // Операции по балансу покупателя
-  const TXL = { topup: 'Пополнение', order: 'Оплата заказа', refund: 'Возврат за заказ', admin: 'Изменение админом', referral: 'С реферального баланса' };
+  const TXL = { topup: 'Пополнение', order: 'Оплата заказа', refund: 'Возврат за заказ', admin: 'Изменение админом', referral: 'С реферального баланса',
+    supplement: 'Доплата за заказ', supplement_return: 'Возврат доплаты' };
   // «Пригласи друга»: операции по реферальному балансу, статусы заявок на вывод, отметки «похоже на самого себя».
   const RTXL = { reward: 'Начисление', reversal: 'Отмена начисления', transfer: 'На баланс сайта', withdraw: 'Заявка на вывод', withdraw_back: 'Возврат по заявке', admin: 'Изменение админом' };
   const WDL = { pending: 'Новая', processing: 'В работе', paid: 'Выплачено', rejected: 'Отклонено', canceled: 'Отменил пользователь' };
@@ -186,7 +187,7 @@
       try { return await call(...a); }
       catch (e) {
         if (e.code !== 'ADMIN_2FA') throw e;
-        const history = $('#buyHistory');
+        const history = $('#priceHistory').open ? $('#priceHistory') : $('#buyHistory');
         const reopen = history.open;
         if (reopen) history.close();
         if (!(await regate())) throw e;
@@ -549,6 +550,36 @@
   const ICON_CHEV = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
   const supNameOf = (s, id) => s.options.find(x => x.id === id)?.name || id;
+  function adjustmentControls(o) {
+    const a = o.adjustment;
+    if (!a) return '';
+    const btn = (action, text) => `<button type="button" class="adm-btn adm-btn-sm" data-adjust="${action}" data-oid="${esc(o.id)}">${text}</button>`;
+    if (a.state === 'draft') return btn('offer', `Предложить доплату ${rub(a.amount)} или возврат`);
+    if (a.state === 'offered') return `<small>Ждём решения · доплата ${rub(a.amount)} или возврат</small>` + btn('withdraw', 'Снять предложение');
+    if (a.state === 'refund') return '<small class="neg">Запрошен полный возврат</small>' + btn('refund', 'Вернуть ' + rub(o.amount));
+    if (a.state === 'refunding') return '<small>Сверьте возврат в cisPay. Повторно деньги не отправляем.</small>' + btn('refund', 'Проверить возврат');
+    return `<small>${a.state === 'returned' ? 'Доплата возвращена' : 'Доплачено с баланса'} · ${rub(a.amount)}</small>`;
+  }
+  async function adjustOrder(o, button) {
+    const a = o.adjustment, action = button.dataset.adjust;
+    const data = { action, version: a.version };
+    if (action === 'offer' && !confirm(`Показать покупателю в «Моих покупках» доплату ${rub(a.amount)} или возврат ${rub(o.amount)}? Выдача приостановится до решения.`)) return;
+    if (action === 'withdraw' && !confirm('Снять предложение и вернуться к ручной выдаче? Деньги не спишутся.')) return;
+    if (action === 'refund' && a.state === 'refund') {
+      const dest = o.payMethod === 'BALANCE' ? 'на баланс покупателя' : 'по исходному платежу в cisPay';
+      const value = prompt(`Заказ ${o.id}. Вернуть ${rub(o.amount)} ${dest}? Действие необратимо. Введите сумму в рублях для подтверждения.`);
+      if (value == null) return;
+      if (value.trim() !== String(o.amount)) return toast('Сумма не совпадает. Запрос не отправлен.');
+      data.confirmAmount = o.amount;
+    }
+    button.disabled = true;
+    try {
+      const r = await API.admin.adjustment(o.id, data);
+      toast(r.pending ? 'Проверьте возврат в cisPay. Повторный запрос отключён.' : r.refunded ? 'Возврат подтверждён' :
+        action === 'offer' ? 'Предложение доступно покупателю' : 'Предложение снято');
+    } catch (e) { toast(e.message); }
+    await renderTab();
+  }
   // Закупка у поставщика по заказу: статус, номер у поставщика, ошибка и кнопки «Закупить» / «Проверить».
   function supCell(o) {
     const s = o.sup;
@@ -556,13 +587,15 @@
       ? `<button type="button" class="user-link sup-history" data-buy-history="${esc(o.id)}">История закупки</button>` : '';
     if (!s) return '<small>вручную</small>' + history;
     const active = ['creating', 'pending', 'processing'].includes(s.status);
-    const canBuy = s.mapped && s.ready && ['paid', 'processing'].includes(o.status) && !active && s.status !== 'completed';
+    const canBuy = s.mapped && s.ready && ['paid', 'processing'].includes(o.status) && !active && s.status !== 'completed'
+      && !['offered', 'refund', 'refunding'].includes(o.adjustment?.state);
     const noCode = s.status === 'completed' && !o.code && isCodeGame(o.gameId) && ['paid', 'processing'].includes(o.status);
     return `<div class="sup-cell">
       <span class="adm-pill ${SUP_CLS[s.status] || (s.status ? 'adm-p' : '')}">${esc(s.supplierName)}${s.status ? ': ' + esc(SUP_ST[s.status] || s.status) : ''}</span>
       ${s.orderId ? `<button type="button" class="sup-id" data-copy-id="${esc(s.orderId)}" title="Скопировать номер у поставщика">№ <span class="mono">${esc(s.orderId)}</span></button>` : ''}
       ${s.costText ? `<small>закупка ${esc(s.costText)}</small>` : ''}
       ${history}
+      ${adjustmentControls(o)}
       ${s.error && s.status !== 'completed' ? `<small class="sup-err" title="${esc(s.error)}" data-sup-err>${esc(s.error).replace(/; (?=[A-Z][\w ]{1,20}: )/g, '<br>')}</small>` : ''}
       ${noCode ? '<small class="sup-err">код не пришёл — нажмите «Проверить» или возьмите его в кабинете поставщика и выдайте вручную</small>' : ''}
       ${s.mapped && !s.ready ? '<small>нет API-ключа</small>' : ''}
@@ -584,6 +617,70 @@
   };
   const bhNum = (n, min = 2, max = 4) => Number(n).toLocaleString('ru-RU', { minimumFractionDigits: min, maximumFractionDigits: max });
   const bhUsd = n => '$' + bhNum(n, 2, 6);
+  const priceLot = r => [r.gameId, r.packageId, r.region || ''].join('|');
+  function brawlInventory(data, rows) {
+    if (!data) return '';
+    const stocked = data.items.filter(x => x.gift && x.stock > 0 && !x.login);
+    const count = data.items.filter(x => x.gift && !x.unknown).length;
+    const title = data.error || count < 2 ? 'Не удалось сверить все подарки'
+      : stocked.length ? 'Появились подарки, проверьте условия выдачи' : 'Нет доступных подарков';
+    const label = `Brawl Stars · GordStore · ${title}`;
+    if (!rows) return stocked.length || data.error || count < 2 ? `<p class="sup-note">${label}. Подробнее во вкладке «Поставщики».</p>` : '';
+    const byId = new Map(rows.filter(r => r.gameId === 'brawl-stars').map(r => [r.packageId, r]));
+    if (!byId.size) return '';
+    return `<details class="adm-panel brawl-stock">
+      <summary>${label} · ${when(data.checkedAt)}</summary>
+      <p class="sup-note">Сверка по каталогу поставщика. Она не включает продажи, выдачу или передачу данных покупателя. Остатки могут измениться.</p>
+      ${data.items.map(x => {
+        const text = x.unknown ? 'Требуется сверка товара' : x.login ? 'Нужен вход в аккаунт' :
+          x.mismatch ? 'В описании указан Plus. Требуется сверка' : x.gift ? 'Подарок через друзей' : 'Проверьте условия';
+        return `<div><b>№ ${x.id} · ${esc(byId.get(x.pkg)?.title || x.pkg)}</b><span>${x.unknown ? 'Нет данных' : bhRub(x.cost, 2) + ' · ' + x.stock + ' шт.'}</span><small>${text}</small></div>`;
+      }).join('')}
+      ${data.items.some(x => x.warning) ? '<p class="sup-note">В описании подарочных пропусков GordStore оценивает риск отзыва в 5–8%. Статистику выдач поставщик не приводит.</p>' : ''}
+    </details>`;
+  }
+  async function showPriceHistory(row) {
+    const dialog = $('#priceHistory'), body = $('#priceHistoryBody');
+    const key = priceLot(row);
+    dialog.dataset.lot = key;
+    $('#priceHistoryLot').textContent = row.gameName + ' · ' + row.title;
+    body.textContent = 'Загружаем цены…';
+    dialog.showModal();
+    try {
+      const { entries, more } = await API.admin.prices(key);
+      if (dialog.dataset.lot !== key || !dialog.open) return;
+      if (!entries.length) { body.textContent = 'Подтверждённых цен пока нет.'; return; }
+      const name = sid => esc(row.offers.find(x => x.sid === sid)?.name || sid);
+      const time = ms => bhTime(new Date(ms).toISOString());
+      const change = (a, b) => {
+        if (!(a > 0 && b > 0) || a === b) return '';
+        const pct = 100 * (a / b - 1);
+        return ` <small class="${pct > 0 ? 'neg' : 'pos'}">${pct > 0 ? '+' : ''}${bhNum(pct)}%</small>`;
+      };
+      const prices = new Map();
+      const rows = [...entries].reverse().map(e => {
+        const prev = prices.get(e.sid) || {};
+        prices.set(e.sid, e);
+        const src = { quote: 'Проверка заказа', archive: 'Архив прайса', catalog: 'Прайс' }[e.source];
+        const status = e.available === false ? 'Нет в наличии' : e.payable === false ? 'Не хватает средств' :
+          e.available == null ? 'Наличие неизвестно' : e.payable ? 'Хватает средств' : 'Баланс неизвестен';
+        return { sid: e.sid, html: `<div class="bh-offer"><div><b>${name(e.sid)}</b><small>${src}</small>${time(e.since)}
+          ${e.seen > e.since ? '<small>по ' + time(e.seen) + '</small>' : ''}</div>
+          <div><small>Прайс в $</small><b>${e.usd ? bhUsd(e.usd) : '—'}</b>${change(e.usd, prev.usd)}
+            ${e.rate ? '<small>Курс ' + bhRub(e.rate) + '</small>' : ''}</div>
+          <div><small>Прайс в ₽</small><b>${e.rub ? bhRub(e.rub) : '—'}</b>${change(e.rub, prev.rub)}</div>
+          <div><small>Себестоимость${e.currency && e.payable ? ' · ' + e.currency.toUpperCase() : ''}</small>
+            <b>${e.cost ? bhRub(e.cost, 2) : '—'}</b><small>${status}</small></div></div>` };
+      }).reverse();
+      body.innerHTML = `<p>На витрине <b>${rub(row.price)}</b>${row.price > row.listPrice ? ' · установленная цена ' + rub(row.listPrice) : ''}</p>
+        <p class="mut">Изменения за 90 дней, время вашего устройства. Проценты считаются от предыдущего прайса того же поставщика в той же валюте. Одинаковые проверки объединены.${more ? ' Показаны последние 500 записей.' : ''}</p>
+        <select aria-label="Поставщик"><option value="">Все поставщики</option>${[...prices.keys()].map(s => `<option value="${esc(s)}">${name(s)}</option>`).join('')}</select>
+        <div class="bh-offers"></div>`;
+      const select = body.querySelector('select');
+      select.onchange = () => { body.querySelector('.bh-offers').innerHTML = rows.filter(r => !select.value || select.value === r.sid).map(r => r.html).join(''); };
+      select.onchange();
+    } catch (e) { if (dialog.dataset.lot === key) body.textContent = e.message; }
+  }
   const bhRub = (n, digits = 4) => bhNum(n, 2, digits) + ' руб.';
   const bhTime = s => new Date(s.includes('T') ? s : s.replace(' ', 'T') + 'Z').toLocaleString('ru-RU',
     { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -618,6 +715,10 @@
       found: 'Нашли ранее созданный заказ', stopped: 'Закупка остановлена', exhausted: 'Нет подходящего предложения. Нужна ручная выдача',
       manual_review: 'Ручная проверка поставщиком', action_required: 'Нужно подтверждение у поставщика',
       check_failed: 'Не удалось проверить статус', skipped: 'Закупку не запускали',
+      offered: 'Предложены доплата или полный возврат', withdrawn: 'Предложение снято',
+      offer_reduced: 'Сумма доплаты уменьшилась', price_recovered: 'Доплата не понадобилась',
+      refund_requested: 'Покупатель запросил возврат', refund_started: 'Запрошен возврат в cisPay',
+      supplement_paid: 'Покупатель доплатил с баланса', supplement_returned: 'Доплата возвращена на баланс',
     };
     const delivery = { sent: 'Уведомление отправлено в Telegram', queued: 'Telegram · ожидает отправки',
       failed: 'Не удалось отправить уведомление в Telegram', obsolete: 'Уведомление уже не требуется' };
@@ -625,14 +726,14 @@
       let text, detail = '', offers = '';
       if (e.kind === 'quotes') {
         text = (e.force ? 'Ручная закупка' : 'Автозакупка') + (e.pick ? ' · только ' + name(e.pick) : ' · по цене в долларах');
-        detail = `Оплачено ${bhRub(e.amount)} · комиссия ${bhNum(e.feePct, 0, 2)}% · осталось ${bhRub(e.net)}<br>
+        detail = `Оплачено ${bhRub(e.amount)} · комиссия ${bhNum(e.feePct, 0, 2)}%${e.supplement ? ' · доплата ' + bhRub(e.supplement) : ''} · осталось ${bhRub(e.net)}<br>
           Курс ${bhNum(e.rate, 2, 6)} руб./$ · ${e.force ? 'без проверки убытка' : 'лимит убытка ' + bhNum(e.maxLossPct, 0, 2) + '%'}`;
         offers = buyOffers(e, name);
       } else {
         const label = e.kind === 'status' ? (e.missingCode ? 'Выполнен без кода' : SUP_ST[e.status] || 'Статус изменился')
           : e.kind === 'manual_status' ? 'Администратор · ' + STATUS[e.status] : actions[e.kind] || e.kind;
         text = (e.sid ? name(e.sid) + ' · ' : '') + esc(label);
-        const price = e.costUsd != null ? bhUsd(e.costUsd) : e.costRub != null ? bhRub(e.costRub) : '';
+        const price = e.costUsd != null ? bhUsd(e.costUsd) : e.costRub != null ? bhRub(e.costRub) : e.amount ? bhRub(e.amount) : '';
         detail = [e.attempt && 'Попытка №' + e.attempt, price && (e.kind === 'status' ? 'Сумма у поставщика ' : '') + price,
           e.supplierOrderId && '№ ' + e.supplierOrderId, buyReasons[e.reason], delivery[e.delivery]].filter(Boolean).map(esc).join(' · ');
       }
@@ -776,6 +877,7 @@
         <button type="button" class="adm-btn adm-btn-sm" id="hlRefresh">Спросить поставщиков сейчас</button>
       </div>
       ${sups ? `<div class="hl-sups">${sups}</div>` : ''}
+      ${brawlInventory(d.brawl)}
       ${n || active.length ? groups : `<div class="hl-ok"><svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><b>Всё в порядке</b><small>Товары у поставщиков есть, балансов хватает, заказы не висят.</small></div>`}
       ${muted.length ? `<details class="hl-muted"><summary>Скрыто: ${muted.length}</summary>${mutedHtml}</details>` : ''}
     </div>`;
@@ -999,6 +1101,7 @@
       // Причина «не закуплен» длинная (по каждому поставщику) — свёрнута до 6 строк, нажатие раскрывает (на телефоне нет подсказки при наведении).
       box.querySelectorAll('[data-sup-err]').forEach(e => (e.onclick = () => e.classList.toggle('open')));
       box.querySelectorAll('[data-buy-history]').forEach(b => (b.onclick = () => openBuyHistory(orders.find(o => o.id === b.dataset.buyHistory))));
+      box.querySelectorAll('[data-adjust]').forEach(b => (b.onclick = () => adjustOrder(orders.find(o => o.id === b.dataset.oid), b)));
       box.querySelectorAll('[data-copy-id]').forEach(b => (b.onclick = () => navigator.clipboard?.writeText(b.dataset.copyId).then(() => toast('Номер у поставщика скопирован'), () => toast('Не удалось скопировать'))));
       box.querySelectorAll('[data-copy-code]').forEach(b => (b.onclick = () => navigator.clipboard?.writeText(b.dataset.copyCode).then(() => toast('Код скопирован'), () => toast('Не удалось скопировать'))));
       // Активация: проверить у ByPrice, повторить начисление Fortnite, дать покупателю начать заново.
@@ -1068,6 +1171,7 @@
       supLoaded = true;
       const f = $('#supFilter').value, ql = q.toLowerCase();
       const loss = r => r.profitRub != null && r.profitRub < 0;
+      const raised = r => r.price > r.listPrice;
       const noStock = r => !!r.noStock;
       const off = r => !!r.supplier && !r.auto;
       const all = d.rows;
@@ -1076,6 +1180,7 @@
         if (f === 'sup' && !r.supplier) return false;
         if (f === 'manual' && r.supplier) return false;
         if (f === 'loss' && !loss(r)) return false;
+        if (f === 'raised' && !raised(r)) return false;
         if (f === 'stock' && !noStock(r)) return false;
         if (f === 'off' && !off(r)) return false;
         return !ql || [r.gameName, r.title, ...(r.offers || [{ name: 'вручную' }]).flatMap(x => [x.name, x.ref || '', x.offerName || ''])].join(' ').toLowerCase().includes(ql);
@@ -1122,6 +1227,7 @@
             <option value=""${r.pick ? '' : ' selected'}>Дешевле</option>${r.offers.map(x => `<option value="${esc(x.sid)}"${r.pick === x.sid ? ' selected' : ''}>Только ${esc(x.name)}</option>`).join('')}</select>
           ${r.shared ? '<small>на все регионы</small>' : ''}<small>сейчас: ${esc(r.supplierName)}</small>`;
       const priceNote = r => r.custom ? `<small>${r.serviceFee ? `наценка ${pct(r.serviceFee)}` : 'без наценки'}</small>`
+        : raised(r) ? `<small title="При снижении закупки вернётся установленная цена">временно ↑ с ${rub(r.listPrice)}</small>`
         : r.pinned ? '<small title="Закреплена во вкладке «Товары и цены»">закреплена</small>'
         : d.pricing.auto && r.autoPrice ? '<small>по наценке</small>'
         : !d.pricing.auto && r.markupPrice && r.markupPrice !== r.price ? `<small title="Такой будет цена, если включить цены по наценке">с наценкой ${rub(r.markupPrice)}</small>` : '';
@@ -1144,7 +1250,7 @@
             ${!g.custom && g.rows.some(r => r.supplier) ? `<label class="mk-in" title="Своя наценка для этой игры. Пусто — общая ${d.pricing.markup}%">наценка <input type="number" min="0" max="300" step="1" data-mk="${esc(g.id)}" value="${g.markup ?? ''}" placeholder="${d.pricing.markup}">%</label>` : ''}</div></td></tr>`;
       const rowTr = (r, g) => `<tr class="${r.hidden ? 'row-muted' : ''}"${g ? ` data-g="${esc(g.id)}"${isOpen(g.id) ? '' : ' hidden'}` : ''}>
             <td>${byPop ? `<div class="gm sup-gm"><img src="${esc(gIcon(r))}" alt=""><span><b>${esc(r.title)}</b>${hidPill(r)}<small>${esc(r.gameName)}</small></span></div>` : `<b>${esc(r.title)}</b>${hidPill(r)}`}</td>
-            <td class="num">${rub(r.price)}${priceNote(r)}</td>
+            <td class="num">${rub(r.price)}${priceNote(r)}${r.offers ? `<button type="button" class="sup-history" data-price-history="${esc(priceLot(r))}">История цен</button>` : ''}</td>
             <td class="sup-who">${whoCell(r)}</td>
             <td class="sup-ref">${r.offers ? per(r, x => refOf(r, x)) : '<small>выдаёт оператор</small>'}</td>
             <td class="num">${r.offers ? per(r, costOf) : '—'}</td>
@@ -1176,13 +1282,14 @@
             <div class="sup-save"><small class="mut">Если закупка выйдет в минус больше допустимого, автозакуп не сработает и заказ придёт вам.${d.suppliers.length > 1 ? ' Товар, который есть у нескольких поставщиков, покупается у того, у кого дешевле в долларах, — или только у выбранного в таблице.' : ''}</small><button type="button" class="adm-btn adm-btn-accent adm-btn-sm" id="supSave">Сохранить</button></div>
           </div>
         </div>
+        ${brawlInventory(d.brawl, all)}
         <div class="adm-panel price-panel">
           <div class="sup-head"><h3>Цены и комиссия</h3><span class="adm-sp"></span><button type="button" class="adm-btn adm-btn-accent adm-btn-sm" id="prSave">Сохранить</button></div>
           <div class="price-grid">
             <div>
               <button type="button" class="sup-sw" id="prAuto" aria-pressed="${d.pricing.auto}"><span class="tgl${d.pricing.auto ? ' on' : ''}"></span><span>${d.pricing.auto ? 'Цены по наценке: включены' : 'Цены по наценке: выключены'}</span></button>
               <label class="pr-field"><span>Наценка к себестоимости, %</span><input type="number" step="1" min="0" max="300" id="prMarkup" value="${d.pricing.markup}"></label>
-              <p class="sup-note">Цена = себестоимость у поставщика × курс × (1 + наценка), округление вверх до …9 ₽. ${d.pricing.auto ? 'Цены пересчитываются сами при обновлении цен поставщика.' : 'Сейчас на сайте базовые цены — в таблице ниже видно, какой станет цена с наценкой.'} Свою наценку для игры можно задать в строке игры. Цена, закреплённая вручную во вкладке «Товары и цены», не меняется.</p>
+              <p class="sup-note">Цена по наценке = себестоимость × курс × (1 + наценка), округление вверх до …9 ₽. Свою наценку для игры можно задать в строке игры. Вручную закреплённая цена имеет приоритет над наценкой. Защита от убытка работает отдельно.</p>
             </div>
             <div>
               <table class="fee-table"><thead><tr><th>Способ оплаты</th><th>cisPay берёт</th><th>Комиссия для покупателя</th></tr></thead><tbody>${d.pay.methods.map(m => `
@@ -1193,9 +1300,12 @@
             </div>
           </div>
         </div>
-        <div class="sup-chips">${chip('', 'Все', cnt.all)}${chip('sup', 'Через поставщика', cnt.sup)}${chip('manual', 'Вручную', cnt.manual)}${chip('loss', 'В минус', cnt.loss, 'bad')}${chip('stock', 'Нет в наличии', cnt.stock, 'bad')}${chip('off', 'Автозакуп выкл.', cnt.off)}
+        <p class="sup-note">Когда закупка с учётом комиссии не покрывается, цена на витрине временно повышается до безубыточной. Учитываем резервных поставщиков. Установленная цена сохраняется. Правило действует для фиксированных лотов с автозакупкой.</p>
+        <div class="sup-chips">${chip('', 'Все', cnt.all)}${chip('sup', 'Через поставщика', cnt.sup)}${chip('manual', 'Вручную', cnt.manual)}${chip('raised', 'Цена повышена', all.filter(raised).length)}${chip('loss', 'В минус', cnt.loss, 'bad')}${chip('stock', 'Нет в наличии', cnt.stock, 'bad')}${chip('off', 'Автозакуп выкл.', cnt.off)}
           <div class="st-seg sup-order" role="group" aria-label="Порядок товаров">${[['pop', 'Популярные сверху', 'Все товары подряд — от самых покупаемых к редким, в том же порядке, что «Популярное» на сайте (рейтинг витрин конкурентов, не наши продажи). Скрытые на сайте — в конце'], ['games', 'По играм', 'По играм, как на сайте: популярные игры выше, внутри игры — популярные товары выше. Игры свёрнуты — нажмите на игру, чтобы увидеть товары. Здесь же — своя наценка для игры']].map(([k, label, tip]) => `<button type="button" data-so="${k}" class="${supOrder === k ? 'on' : ''}" aria-pressed="${supOrder === k}" title="${tip}">${label}</button>`).join('')}</div></div>
         <div class="adm-table sup-table">${rows.length ? `<table><thead><tr><th>Товар</th><th class="num">Цена</th><th>Поставщик</th><th>Позиция у поставщика</th><th class="num">Себестоимость</th><th class="num">Прибыль</th><th>Наличие</th><th>Автозакуп</th></tr></thead><tbody>${byPop ? rows.map(r => rowTr(r)).join('') : groups.map(g => groupTr(g) + g.rows.map(r => rowTr(r, g)).join('')).join('')}</tbody></table>` : '<p class="empty">Товаров не найдено.</p>'}</div>`;
+      const priceRows = new Map(rows.map(r => [priceLot(r), r]));
+      box.querySelectorAll('[data-price-history]').forEach(b => (b.onclick = () => showPriceHistory(priceRows.get(b.dataset.priceHistory))));
       box.querySelectorAll('[data-pick-g]').forEach(sel => (sel.onchange = async () => {
         sel.disabled = true;
         try {
@@ -1880,6 +1990,7 @@
     return `<div class="pkg-row${manual ? ' manual' : ''}${p ? '' : ' is-new'}${p?.hidden ? ' is-hidden' : ''}"${!p ? '' : manual ? ` data-mid="${esc(p.id)}"` : ` data-pid="${esc(p.id)}"`} data-h0="${p?.hidden ? 1 : 0}">
       <div class="pkg-line">
         <div class="pkg-name">
+          ${p?.sale > p?.price ? `<span class="pkg-tag" title="Временная цена с учётом закупки">на сайте ${rub(p.sale)}</span>` : ''}
           <input class="pkg-title" maxlength="80" value="${p ? esc(p.title) : ''}" placeholder="${manual ? 'Название, например «500 кристаллов»' : esc(p.baseTitle)}" aria-label="Название товара"${renamed ? ` title="В каталоге: «${esc(p.baseTitle)}»"` : ''}>
           ${manual ? `<span class="pkg-tag" title="Выдаёте вы: после оплаты заказ ждёт выдачи во вкладке «Заказы»">${p ? 'ручной' : 'новый'}</span>` : renamed ? `<span class="pkg-tag" title="В каталоге: «${esc(p.baseTitle)}»">своё название</span>` : ''}
         </div>

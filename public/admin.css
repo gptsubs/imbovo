@@ -202,7 +202,18 @@ body.adm{min-height:100vh}
 .sup-history{font-size:12px;margin:3px 0;color:var(--lime-2)}
 .buy-history{position:fixed;inset:0;margin:auto;width:min(860px,calc(100% - 24px));color:var(--ink);font-size:14px;line-height:1.45;overscroll-behavior:contain}
 .buy-history::backdrop{background:rgba(0,0,0,.5);backdrop-filter:blur(4px)}
-#buyHistoryBody{margin:18px 0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#buyHistoryBody,#priceHistoryBody{margin:18px 0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#priceHistoryBody .bh-offers{margin-top:14px}
+#priceHistoryBody select{padding:7px 10px;background:var(--surface);color:var(--ink);border-radius:10px;border:1px solid var(--line);margin:10px 0 0}
+#priceHistoryBody .bh-offer small{display:block;color:var(--muted)}
+#priceHistoryBody .bh-offer small.neg{color:var(--danger)}
+#priceHistoryBody .bh-offer small.pos{color:var(--ok)}
+.brawl-stock{margin-block:14px}
+.brawl-stock summary{cursor:pointer;font-weight:650;font-size:14px}
+.brawl-stock>div{display:grid;grid-template-columns:1fr 1fr 2fr;gap:8px;align-items:center;font-size:14px;padding-block:9px;border-bottom:1px solid var(--line)}
+.brawl-stock small{color:var(--muted)}
+@media(max-width:670px){.brawl-stock>div{grid-template-columns:1fr 1fr}.brawl-stock small{grid-column:1/-1}}
+.sup-table .sup-history{display:block;margin-left:auto;white-space:nowrap;cursor:pointer}
 .bh-event{display:grid;grid-template-columns:115px minmax(0,1fr);gap:10px;padding:10px 0;border-top:1px solid var(--line)}
 .bh-event time,.bh-event small{font-size:12.5px;color:var(--muted)}
 .bh-event small{display:block;margin-top:3px}

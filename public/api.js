@@ -375,6 +375,7 @@ window.API = (function () {
     endSession: id => call('POST', `me/sessions/${encodeURIComponent(id)}/end`, {}),
     endOtherSessions: () => call('POST', 'me/sessions/end-others', {}),
     pay: id => call('POST', `orders/${encodeURIComponent(id)}/pay`, {}),
+    adjustment: (id, body) => call('POST', `orders/${encodeURIComponent(id)}/adjustment`, body),
     syncOrder: id => call('POST', `orders/${encodeURIComponent(id)}/sync`, {}),
     revealCode: id => call('POST', `orders/${encodeURIComponent(id)}/reveal`, { confirm: true }),
     // Активация на сайте (Roblox Plus, Fortnite): шаг активации заказа и действия покупателя (вход, код, подтверждение).
@@ -443,6 +444,7 @@ window.API = (function () {
       deleteGameRequest: b => call('POST', 'admin/game-requests/delete', b),
       logs: () => call('GET', 'admin/log'),
       suppliers: refresh => call('GET', `admin/suppliers${refresh ? '?refresh=1' : ''}`),
+      prices: lot => call('GET', 'admin/suppliers/prices?lot=' + encodeURIComponent(lot)),
       health: refresh => call('GET', `admin/health${refresh ? '?refresh=1' : ''}`),
       healthMute: (key, days) => call('POST', 'admin/health/mute', { key, days }),
       supplierSettings: b => call('POST', 'admin/suppliers/settings', b),
@@ -451,6 +453,7 @@ window.API = (function () {
       supplierPick: b => call('POST', 'admin/suppliers/pick', b),
       orderSupplier: (id, action, supplier) => call('POST', `admin/orders/${encodeURIComponent(id)}/supplier`, { action, supplier: supplier || null }),
       supplierHistory: id => call('GET', `admin/orders/${encodeURIComponent(id)}/supplier-history`),
+      adjustment: (id, body) => call('POST', `admin/orders/${encodeURIComponent(id)}/adjustment`, body),
       orderAct: (id, action, force) => call('POST', `admin/orders/${encodeURIComponent(id)}/act`, force ? { action, force: true } : { action }),
     },
   };

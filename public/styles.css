@@ -461,6 +461,10 @@ body.collapsed .side-head{flex-direction:column;gap:8px;padding:4px 0 12px}
 .st .spinner{width:12px;height:12px;border-width:2px;margin:0;border-color:currentColor;border-top-color:transparent}
 .st.paying{background:color-mix(in srgb,var(--lime-2) 14%,transparent);color:var(--lime-2)}
 .order .track{grid-column:2/-1;padding:12px 14px;border-radius:14px;background:var(--chip)}
+.order-choice{min-width:0;line-height:1.45}
+.choice-buttons{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.choice-buttons button{white-space:normal;font-size:14px}
+@media(max-width:600px){.order .order-choice{grid-column:1/-1}.choice-buttons button{width:100%}}
 .track ol{list-style:none;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
 .track li{display:flex;align-items:center;gap:7px;font-size:13.5px;font-weight:600;color:var(--muted)}
 .track li+li::before{content:"";width:18px;height:2px;border-radius:2px;background:var(--line)}

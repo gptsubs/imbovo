@@ -16,8 +16,8 @@ export function supplierReason(error) {
 
 // Список для покупки и его объяснение строятся в одном месте, из одних и тех же
 // ответов. В расчёте нет округления до рублей и повторного чтения прайсов.
-export function planPurchase({ quotes, suppliers, pick, force, amount, feePct, rate, maxLossPct }) {
-  const net = amount * (100 - feePct) / 100;
+export function planPurchase({ quotes, suppliers, pick, force, amount, feePct, rate, maxLossPct, supplement = 0 }) {
+  const net = amount * (100 - feePct) / 100 + supplement;
   const go = [], offers = [];
   for (const q of quotes.filter(x => !x.error).sort((a, b) => a.cmpUsd - b.cmpUsd)) {
     const profit = net - q.costRub;
@@ -36,13 +36,14 @@ export function planPurchase({ quotes, suppliers, pick, force, amount, feePct, r
   for (const sid of suppliers) {
     if (!quotes.some(q => q.sid === sid)) offers.push({ sid, reason: pick && pick !== sid ? 'excluded' : 'disabled' });
   }
-  return { go, snapshot: { pick, force, amount, feePct, net, rate, maxLossPct, offers } };
+  return { go, snapshot: { pick, force, amount, feePct, net, rate, maxLossPct, offers, ...(supplement ? { supplement } : {}) } };
 }
 
 // Для чата ручной выдачи — только номер заказа, общая причина и ссылка под 2FA.
 // Не пересылаем карточку клиента, идентификатор поставщика, ответы API или кнопки.
 const noticeText = {
-  loss: 'Автозакупка остановлена из-за риска убытка. Проверьте цены и выдайте товар вручную или повторите закупку.',
+  refund: 'Покупатель запросил возврат. Проверьте сумму в админке. Выдача приостановлена.',
+  loss: 'Автозакупка остановлена из-за риска убытка. Проверьте резерв и предложение доплаты или возврата в админке.',
   funds: 'Недостаточно средств у поставщиков. Пополните баланс и повторите закупку или выдайте вручную.',
   manual: 'Автозакупка отключена или недоступна для товара. Нужна ручная выдача.',
   exhausted: 'Нет доступного предложения. Нужна ручная выдача или повтор закупки.',

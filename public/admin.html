@@ -86,6 +86,7 @@
         <option value="sup">Через поставщика</option>
         <option value="manual">Вручную</option>
         <option value="loss">В минус</option>
+        <option value="raised">Цена повышена</option>
         <option value="stock">Нет в наличии</option>
         <option value="off">Автозакуп выключен</option>
       </select>
@@ -105,6 +106,12 @@
   <a class="cta" href="./">На главную</a>
 </div>
 
+<dialog class="dialog buy-history" id="priceHistory" aria-labelledby="priceHistoryTitle">
+  <form method="dialog"><button class="icon-btn x" aria-label="Закрыть" autofocus><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button></form>
+  <h2 id="priceHistoryTitle">История цен</h2>
+  <p class="sub-t" id="priceHistoryLot"></p>
+  <div id="priceHistoryBody" aria-live="polite"></div>
+</dialog>
 <dialog class="dialog buy-history" id="buyHistory" aria-labelledby="buyHistoryTitle">
   <form method="dialog"><button class="icon-btn x" aria-label="Закрыть" autofocus><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button></form>
   <h2 id="buyHistoryTitle">История закупки</h2>

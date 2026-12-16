@@ -573,11 +573,12 @@
     user.balance = n;
     renderUser();
   }
-  const TX_NAME = { topup: 'Пополнение', order: 'Оплата заказа', refund: 'Возврат за заказ', referral: 'С реферального баланса' };
+  const TX_NAME = { topup: 'Пополнение', order: 'Оплата заказа', refund: 'Возврат за заказ', referral: 'С реферального баланса',
+    supplement: 'Доплата за заказ', supplement_return: 'Возврат доплаты' };
   const txHtml = t => {
     const name = t.kind === 'admin' ? (t.amount > 0 ? 'Начисление' : 'Списание') : TX_NAME[t.kind] || 'Операция';
     const sub = [t.kind === 'admin' ? t.note : t.title, fmtDate(t.at)].filter(Boolean).join(' · ');
-    return `<li><div><b>${esc(name)}${t.ref && (t.kind === 'order' || t.kind === 'refund') ? ` <span>${esc(t.ref)}</span>` : ''}</b><small>${esc(sub)}</small></div>
+    return `<li><div><b>${esc(name)}${t.ref && ['order','refund','supplement','supplement_return'].includes(t.kind) ? ` <span>${esc(t.ref)}</span>` : ''}</b><small>${esc(sub)}</small></div>
       <em class="${t.amount > 0 ? 'in' : 'out'}">${t.amount > 0 ? '+' : '−'}${rub(Math.abs(t.amount))}</em></li>`;
   };
   const histHtml = list => list.length ? `<ul class="bal-hist">${list.map(txHtml).join('')}</ul>` : '<p class="note">Операций пока не было.</p>';
@@ -737,7 +738,16 @@
         markPaying(order.id, false);
         if (['canceled', 'refunded'].includes(r.order?.status)) throw new Error(`Заказ ${order.id} ${r.order.status === 'refunded' ? 'возвращён' : 'отменён'} — оплатить его нельзя.`);
         paid(r.order, g);
-      } catch (ex) { $('#payErr').textContent = ex.message; $('#payErr').hidden = false; btn.disabled = false; }
+      } catch (ex) {
+        $('#payErr').textContent = ex.message; $('#payErr').hidden = false; btn.disabled = false;
+        if (ex.code === 'PRICE_CHANGED' && g && order.packageId) {
+          btn.textContent = 'Проверить новую цену';
+          btn.onclick = () => {
+            location.hash = '#/game/' + g.id + '?p=' + encodeURIComponent(order.packageId);
+            location.reload();
+          };
+        }
+      }
     };
   }
 
@@ -1134,6 +1144,7 @@
           <div class="sum"><span>К оплате</span><b id="sTotal">—</b></div>
           <p class="note bal-note" id="gBalNote" hidden></p>
           <p class="err" id="gErr" hidden></p>
+          <button type="button" class="btn-line" id="gNoDiscount" hidden>Посмотреть сумму без скидки</button>
           <button class="cta" id="gBuy" type="button" style="width:100%;margin-top:18px">Перейти к оплате <svg class="i"><use href="#i-arrow"/></svg></button>
           ${g.recordWarning ? `<p class="rec-note" id="gRecNote"><svg class="i"><use href="#i-rec"/></svg><span>Код выдаётся в «Моих покупках». Перед открытием кода обязательно включите запись экрана — без видеозаписи претензии «код уже активирован» не принимаются. После открытия кода возврат невозможен.</span></p>` : ''}
           <p class="note"><span id="gPayNote">Оплата: ${payMethods ? esc(payMethods.map(m => ({ SBP: 'СБП', CARD: 'карты РФ', CRYPTO: 'криптовалюта' })[m]).filter(Boolean).join(', ')) : 'СБП, карты РФ, криптовалюта'}.</span> Нажимая кнопку, вы принимаете <a class="legal-link" href="legal.html#offer" target="_blank">оферту</a>.</p>
@@ -1146,7 +1157,7 @@
 
     let appliedPromo = null;
     // Скидка друга, которую покупатель видит в «Ваш заказ»: сервер сверит её и не спишет молча другую сумму.
-    let shownRefDisc = 0;
+    let shownRefDisc = 0, shownTotal = 0, withoutDiscount = false;
     // Способ оплаты: 'BALANCE' — с баланса, '' — онлайн без выбора способа. Пока покупатель сам не выбрал (payChosen),
     // подставляем баланс, если его хватает, иначе первый онлайн-способ.
     let payPick = null, payChosen = false, pickHtml = '', lastShort = 0, busy = false;
@@ -1225,7 +1236,7 @@
       }
       let finalTotal = rawTotal;
       // Скидка друга: по ссылке приглашения — сама, по коду в поле промокода — как промокод. С промокодом магазина не складывается.
-      const refHere = refOffer && !refOffer.gamesOff.includes(g.id) ? refOffer : null;
+      const refHere = !withoutDiscount && refOffer && !refOffer.gamesOff.includes(g.id) ? refOffer : null;
       const isRef = appliedPromo?.kind === 'ref';
       // Упёрлись в потолок скидки друга — пишем «максимум», иначе «−200 ₽ (5%)» на чеке в 6 000 ₽ выглядит как ошибка.
       const refPctLbl = (pct, max) => Math.round(rawTotal * pct / 100) > max ? 'максимум' : fmtPct(pct);
@@ -1250,7 +1261,8 @@
         shownRefDisc = 0;
       }
       const refNote = $('#gRefNote');
-      refNote.textContent = refOffer && !refHere && !isRef ? `Скидка друга на ${g.name} не действует — она останется на следующую покупку.`
+      refNote.textContent = withoutDiscount ? 'Этот заказ без скидки. Деньги ещё не списаны.'
+        : refOffer && !refHere && !isRef ? `Скидка друга на ${g.name} не действует — она останется на следующую покупку.`
         : refHere && appliedPromo && !isRef ? 'Промокод и скидка друга не складываются. Скидка друга останется на следующую покупку.' : '';
       refNote.hidden = !refNote.textContent;
       // Комиссия платёжной системы — сверху, после скидки (так же считает сервер). С баланса — без комиссии.
@@ -1259,7 +1271,8 @@
       const fee = pm && pm.fee > 0 ? Math.ceil(finalTotal * pm.fee / 100) : 0;
       $('#sFeeLbl').textContent = pm ? `Комиссия ${FEE_NAME[pm.method] || pm.label}${pm.fee ? ` ${String(pm.fee).replace('.', ',')}%` : ''}` : 'Комиссия';
       $('#sFee').textContent = rub(fee);
-      $('#sTotal').textContent = rub(finalTotal + fee);
+      shownTotal = finalTotal + fee;
+      $('#sTotal').textContent = rub(shownTotal);
       // С баланса: сколько останется или сколько не хватает (тогда кнопка ведёт к пополнению на недостающую сумму).
       const fromBal = payPick === 'BALANCE', note = $('#gBalNote');
       lastShort = fromBal ? Math.max(0, finalTotal - balNow()) : 0;
@@ -1301,7 +1314,16 @@
       }
       if (document.body.contains(msg)) update();
     };
-    $('#gPromoBtn').onclick = () => applyPromo($('#gPromo').value.trim());
+    $('#gPromoBtn').onclick = () => {
+      withoutDiscount = false; $('#gNoDiscount').hidden = true;
+      applyPromo($('#gPromo').value.trim());
+    };
+    $('#gNoDiscount').onclick = () => {
+      withoutDiscount = true; appliedPromo = null;
+      $('#gNoDiscount').hidden = $('#gPromoMsg').hidden = $('#gErr').hidden = true;
+      $('#gPromo').value = '';
+      update();
+    };
     const accErr = $('#gAccErr'), accInput = $('#gAccount');
     const extraEls = $$('#view-game [data-extra]');
     const accFail = (text, el = accInput) => {
@@ -1340,6 +1362,9 @@
       return {
         gameId: g.id,
         packageId: pkg && pkg.id,
+        expectedPrice: custom ? undefined : pkg.price,
+        expectedTotal: custom ? undefined : shownTotal,
+        withoutDiscount,
         amount: custom ? amountVal() : undefined,
         region: custom ? region.cur : undefined,
         payMethod: payPick || undefined,
@@ -1355,6 +1380,27 @@
       // дальше «Ваш заказ» показывает её сам, по приглашению. Иначе старая скидка висела бы в форме.
       if (appliedPromo?.kind === 'ref') { appliedPromo = null; $('#gPromo').value = ''; $('#gPromoMsg').hidden = true; }
     }, ex => {
+      if (ex.code === 'DISCOUNT_UNAVAILABLE') { $('#gNoDiscount').hidden = false; return; }
+      if (ex.code === 'PRICE_CHANGED' && pkg) {
+        // Сохраняем заполненные поля. Повторно заказ не отправляем:
+        // покупатель должен увидеть новый итог и сам нажать кнопку.
+        const selected = pkg;
+        Promise.all([API.catalog(), API.config()]).then(([catalog, cfg]) => {
+          if (!document.body.contains(accInput)) return;
+          const current = catalog.games.find(x => x.id === g.id)?.packages.find(x => x.id === selected.id);
+          if (!current) { selected.soldOut = true; update(); return; }
+          Object.assign(selected, { price: current.price, soldOut: !!current.soldOut });
+          PO.prepare(games);
+          const card = $$('#view-game .packs [data-id]').find(el => el.dataset.id === selected.id);
+          if (card) {
+            card.querySelector('.po-pr').textContent = selected.soldOut ? 'Нет в наличии' : rub(selected.price);
+            card.classList.toggle('out', selected.soldOut);
+          }
+          if (Array.isArray(cfg.payFees)) payFees = cfg.payFees.filter(p => PAY_TEXT[p.method]);
+          update();
+        }).catch(() => toast('Обновите страницу для проверки цены.'));
+        return;
+      }
       // Сервер не принял код приглашения (скидку уже учли в другом заказе и т. п.) — проверяем код заново:
       // под полем появится причина, а сумма в «Ваш заказ» станет верной. Обрыв связи код не сбрасывает.
       if (appliedPromo?.kind === 'ref' && ex.status >= 400 && ex.status < 500) applyPromo(appliedPromo.code).then(() => {
@@ -1412,6 +1458,7 @@
       $('#view-game .packs').addEventListener('click', e => {
         const b = e.target.closest('[data-id]'); if (!b) return;
         pkg = g.packages.find(p => p.id === b.dataset.id);
+        withoutDiscount = false; $('#gNoDiscount').hidden = $('#gErr').hidden = true;
         $$('#view-game .packs [data-id]').forEach(x => x.classList.toggle('on', x === b));
         update();
       });
@@ -1484,6 +1531,8 @@
   // Активация на сайте: ход покупателя — «Ждёт активации» (без крутилки), пока покупаем код — всё ещё «Обработка платежа».
   const actTurn = o => actOpen(o) && ACT_TURN.includes(o.act.state) && !actLive(o.act);
   function stHtml(o) {
+    if (o.adjustment?.state === 'offered') return '<span class="st act">Нужен ваш ответ</span>';
+    if (['refund','refunding'].includes(o.adjustment?.state)) return '<span class="st act">Запрошен возврат</span>';
     const paying = !!payingSince(o) || (actOpen(o) && o.act.state === 'prep');
     if (actTurn(o)) return `<span class="st act">Ждёт активации</span>`;
     const label = paying ? 'Обработка платежа' : actOpen(o) ? (o.act.state === 'failed' ? 'Разбираемся' : 'Активация') : ST[o.status] || o.status;
@@ -1528,14 +1577,60 @@
       i < step ? '<svg class="i"><use href="#i-check"/></svg>' : i === step ? '<span class="spinner"></span>' : `<i>${i + 1}</i>`}<span>${t}</span></li>`).join('')}</ol>
       <p class="tr-note">${note}</p></div>`;
   }
+  function adjustmentDetails(o) {
+    const short = Math.max(0, o.adjustment.amount - (user?.balance || 0));
+    const sbp = payFees.find(m => m.method === 'SBP');
+    const fee = Math.ceil(short * (sbp?.fee || 0) / 100);
+    return { short, fee, sbp: !!sbp || !payMethods, total: short + fee };
+  }
+  function adjustmentHtml(o) {
+    const a = o.adjustment;
+    if (a?.state === 'paid' || a?.state === 'returned') return `<div class="track"><p>${a.state === 'paid' ? 'Доплата с баланса' : 'Доплата возвращена на баланс'} · ${rub(a.amount)}</p></div>` + trackHtml(o);
+    if (a?.state === 'refund' || a?.state === 'refunding') return `<div class="track"><b>Запрос на возврат ${rub(o.amount)} получен</b>
+      <p class="tr-note">Выдачу остановили. Когда возврат подтвердится, здесь изменится статус заказа.</p></div>`;
+    if (a?.state !== 'offered') return trackHtml(o);
+    const { short, fee, total, sbp } = adjustmentDetails(o);
+    const button = (action, text) => `<button type="button" class="btn-line" data-choice="${action}" data-order="${esc(o.id)}" data-version="${esc(a.version)}">${text}</button>`;
+    return `<div class="track order-choice">
+      <b>Товар подорожал после оплаты</b>
+      <p class="tr-note">Вы уже заплатили ${rub(o.amount)}. Товар ещё не выдан. Можно доплатить ${rub(a.amount)} с баланса или запросить полный возврат. Без вашего согласия ничего не спишем.</p>
+      ${short && sbp ? `<p class="tr-note">На балансе не хватает ${rub(short)}. Пополнение по СБП с комиссией ${rub(fee)} обойдётся в ${rub(total)}. После пополнения подтвердите доплату отдельно. Неиспользованные средства останутся на балансе.</p>`
+        : short ? '<p class="tr-note">Для доплаты пополните баланс магазина.</p>' : ''}
+      <div class="choice-buttons">
+        ${short ? sbp ? button('topup', 'Пополнить через СБП · ' + rub(total)) : '' : button('accept', 'Доплатить с баланса ' + rub(a.amount))}
+        ${button('refund', 'Запросить возврат ' + rub(o.amount))}
+      </div></div>`;
+  }
+  async function answerAdjustment(o, btn) {
+    const a = o?.adjustment;
+    if (!a || btn.dataset.version !== a.version || a.state !== 'offered') return renderAccount();
+    const action = btn.dataset.choice;
+    const { short, total } = adjustmentDetails(o);
+    if (action === 'accept' && !confirm(`Списать ${rub(a.amount)} с баланса за заказ ${o.id}? Всего за заказ с учётом доплаты — ${rub(o.amount + a.amount)}.`)) return;
+    if (action === 'refund' && !confirm(`Остановить выдачу и запросить возврат ${rub(o.amount)} за заказ ${o.id}?`)) return;
+    for (const b of btn.parentElement.querySelectorAll('button')) b.disabled = true;
+    clearTimeout(accPoll);
+    try {
+      if (action === 'topup') {
+        const r = await API.topup({ amount: short, expectedTotal: total, payMethod: 'SBP', returnTo: '#/account', adjustmentId: o.id, version: a.version });
+        if (r.confirmationUrl) { location.href = r.confirmationUrl; return; }
+        setBalance(r.balance); toast('Баланс пополнен. Подтвердите доплату в заказе.');
+      } else {
+        const r = await API.adjustment(o.id, { action, amount: a.amount, version: a.version });
+        if (r.balance != null) setBalance(r.balance);
+        toast(r.requested ? 'Запрос на возврат принят' : r.changed ? 'Доплата уменьшилась. Проверьте сумму.' : r.paid ? 'Доплата принята' : 'Цена вернулась. Доплата не понадобилась.');
+      }
+    } catch (e) { toast(e.message); }
+    if (!$('#view-account').hidden) renderAccount();
+  }
   function orderHtml(o) {
     const g = byId[o.gameId];
     return `<div class="order">
             <img src="${g ? icon(g) : 'assets/icon.svg'}" alt="" width="52" height="52">
             <div><b>${esc(o.title)}</b><small>${esc(o.id)} · <span class="ym-hide-content">${esc(o.account)}</span> · ${fmtDate(o.createdAt)}</small></div>
-            <span class="sumo">${rub(o.amount)}</span>
+            <span class="sumo">${rub(o.amount + (o.adjustment?.state === 'paid' ? o.adjustment.amount : 0))}</span>
             ${stHtml(o)}
-            ${trackHtml(o)}
+            ${adjustmentHtml(o)}
             ${o.hasCode && !['canceled', 'refunded'].includes(o.status) ? (o.code
               ? `<div class="code-box"><span>Ваш код</span><code class="ym-hide-content">${esc(o.code)}</code><button class="btn-line" data-copy="${esc(o.id)}" type="button">Копировать</button><small>Открыт ${fmtDate(o.codeRevealedAt)}</small></div>`
               : `<div class="code-box locked"><span>Код готов</span><button class="cta" data-reveal="${esc(o.id)}" type="button">Получить код</button><small>Пока код не открыт, деньги можно вернуть через поддержку.</small></div>`) : ''}
@@ -1695,6 +1790,8 @@
     // Вернулись с оплаты заказа с активацией: сразу окно активации.
     if (openAct) { const oa = orders.find(x => x.id === openAct.id) || openAct; openAct = null; if (actOpen(oa)) showAct(oa); }
     list.addEventListener('click', e => {
+      const choice = e.target.closest('[data-choice]');
+      if (choice) return answerAdjustment(orders.find(o => o.id === choice.dataset.order), choice);
       const b = e.target.closest('[data-pay],[data-reveal],[data-review],[data-copy],[data-act]');
       if (!b) return;
       const find = id => orders.find(o => o.id === id);
