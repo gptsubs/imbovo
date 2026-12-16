@@ -311,20 +311,26 @@ export function renderHome(html, { catalog, base }) {
     { '@context': 'https://schema.org', '@type': 'Organization', name: 'Vaigame', url: `${base}/`, logo: `${base}/icon-512.png`, email: 'support@vaigame.com' },
     { '@context': 'https://schema.org', '@type': 'WebSite', name: 'Vaigame', url: `${base}/`, inLanguage: 'ru' },
   ];
-  return head(html, { title: HOME_TITLE, desc: HOME_DESC, url: `${base}/`, image: `${base}/icon-512.png`, extra: schema.map(ld).join('\n') + '\n' })
+  return head(html, { title: HOME_TITLE, desc: homeDesc(catalog), url: `${base}/`, image: `${base}/icon-512.png`, extra: schema.map(ld).join('\n') + '\n' })
     .replace('<!--seo-->', '').replace('<!--seo-games-->', gamesNav(catalog, null));
 }
 export const HOME_TITLE = 'Vaigame — донат в игры: робуксы, UC, пополнение Steam';
-const HOME_DESC = 'Пополнение Steam, робуксы Roblox, UC PUBG Mobile, кристаллы Genshin Impact и ещё 50 игр и сервисов. Оплата по СБП, выдача за 1–5 минут.';
+// Описание главной. Сколько ещё игр — считаем по каталогу: админы скрывают и открывают игры, и «ещё 50» к 15.12.2026
+// стало неправдой (в каталоге осталось 38). Округляем вниз до десятков, чтобы описание не менялось от каждой скрытой игры.
+const HOME_NAMED = new Set(['steam', 'roblox', 'pubg', 'genshin']);
+export function homeDesc(catalog) {
+  const others = seoGames(catalog).filter(g => !HOME_NAMED.has(g.id)).length, tens = Math.floor((others - 1) / 10) * 10;
+  return `Пополнение Steam, робуксы Roblox, UC PUBG Mobile, кристаллы Genshin Impact и ${tens >= 10 ? `более ${tens} других игр и сервисов` : 'другие игры и сервисы'}. Оплата по СБП, выдача за 1–5 минут.`;
+}
 
 // Отпечаток страницы для IndexNow и lastmod в sitemap: меняется, когда меняются заголовок, описание или цены.
+const fnv = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(16); };
 export function fingerprint(g) {
   const c = copyOf(g);
-  const s = JSON.stringify([c.title, c.desc, c.intro, g.name, (g.packages || []).map(p => [p.title, p.price, !!p.soldOut]), g.custom ? [g.custom.min, g.custom.max] : null]);
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
-  return (h >>> 0).toString(16);
+  return fnv(JSON.stringify([c.title, c.desc, c.intro, g.name, (g.packages || []).map(p => [p.title, p.price, !!p.soldOut]), g.custom ? [g.custom.min, g.custom.max] : null]));
 }
+// Главная: меняется вместе с заголовком и описанием (число игр в описании).
+export const homeFingerprint = catalog => 'home-' + fnv(JSON.stringify([HOME_TITLE, homeDesc(catalog)]));
 
 export function sitemapXml({ catalog, base, lastmod = {} }) {
   const day = d => (d || new Date().toISOString()).slice(0, 10);

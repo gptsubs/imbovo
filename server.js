@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
-import { seoGames, gameBySlug, aliasOf, slugOf, renderLanding, renderHome, sitemapXml, fingerprint, llmsTxt } from './seo.mjs';
+import { seoGames, gameBySlug, aliasOf, slugOf, renderLanding, renderHome, sitemapXml, fingerprint, homeFingerprint, llmsTxt } from './seo.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -4506,7 +4506,7 @@ function seoRetryLater() {
 async function seoSync() {
   const cat = getEffectiveCatalog({ includeHidden: false });
   const st = seoState(), now = new Date().toISOString();
-  const pages = new Map([[`${PUBLIC_URL}/`, 'home-1'], ...seoGames(cat).map(g => [`${PUBLIC_URL}/${slugOf(g)}`, fingerprint(g)])]);
+  const pages = new Map([[`${PUBLIC_URL}/`, homeFingerprint(cat)], ...seoGames(cat).map(g => [`${PUBLIC_URL}/${slugOf(g)}`, fingerprint(g)])]);
   for (const [u, fp] of pages) if (st[u]?.fp !== fp) st[u] = { fp, at: now, sent: st[u]?.sent || null };
   for (const u of Object.keys(st)) if (!pages.has(u) && st[u].fp !== 'gone') st[u] = { fp: 'gone', at: now, sent: st[u].sent };
   setSetting('seo_pages', JSON.stringify(st));
