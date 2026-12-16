@@ -404,6 +404,9 @@ window.API = (function () {
     unlink: provider => call('POST', `me/identities/${encodeURIComponent(provider)}/unlink`, {}),
     admin: {
       stats: q => call('GET', `admin/stats${q ? '?' + new URLSearchParams(q) : ''}`),
+      support: q => call('GET', `admin/support?${new URLSearchParams(q)}`),
+      supportHistory: (id, before) => call('GET', `admin/support/${id}${before ? '?before=' + before : ''}`),
+      supportAction: (id, data) => call('POST', `admin/support/${id}`, data),
       orders: (status, q) => call('GET', `admin/orders?${new URLSearchParams({ status: status || '', q: q || '' })}`),
       createOrder: b => call('POST', 'admin/orders', b),
       setStatus: (id, status, force) => call('POST', `admin/orders/${encodeURIComponent(id)}/status`, force ? { status, force: true } : { status }),

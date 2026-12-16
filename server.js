@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import { createSupport } from './support.mjs';
 import { fileURLToPath } from 'node:url';
 import { seoGames, gameBySlug, aliasOf, slugOf, renderLanding, renderHome, sitemapXml, fingerprint, homeFingerprint, llmsTxt } from './seo.mjs';
 
@@ -3401,6 +3402,12 @@ const OAUTH = {
 const TG_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
 const TG_BOT_USERNAME = (process.env.TELEGRAM_BOT_USERNAME || 'vaigame_bot').replace(/^@/, '');
 const TG_SUPPORT_CHAT = (process.env.TELEGRAM_SUPPORT_CHAT_ID || '').trim();
+// Только переписка. Платежи, сигналы безопасности и кнопки заказов остаются в TG_SUPPORT_CHAT.
+const TG_HELPDESK = (process.env.TELEGRAM_HELPDESK_CHAT_ID || '').trim() || TG_SUPPORT_CHAT;
+const support = createSupport({ db, inTx, tgCall, operator: TG_HELPDESK, adminChat: TG_SUPPORT_CHAT, httpError });
+function runSupportQueue() {
+  if (TG_TOKEN) support.flush().catch(e => console.error('support queue:', e.code || 'error'));
+}
 const TG_WEBHOOK_SECRET = TG_TOKEN ? crypto.createHmac('sha256', TG_TOKEN).update('vaigame-tg-webhook').digest('hex').slice(0, 48) : '';
 const STEAM_KEY = process.env.STEAM_API_KEY || '';
 const STEAM_ON = process.env.STEAM_LOGIN !== 'off';
@@ -3450,6 +3457,7 @@ async function tgCall(method, payload) {
   if (!TG_TOKEN) return null;
   const send = async body => {
     const r = await fetch(`https://api.telegram.org/bot${TG_TOKEN}/${method}`, {
+      signal: AbortSignal.timeout(15000),
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -3462,7 +3470,9 @@ async function tgCall(method, payload) {
   if (!res.ok && payload?.reply_markup?.inline_keyboard && /emoji|icon|button/i.test(res.j.description || '')) {
     res = await send({ ...payload, reply_markup: stripCustomIconsFromMarkup(payload.reply_markup) });
   }
-  if (!res.ok) throw new Error(`TG ${method}: ${res.j.description || res.status}`);
+  if (!res.ok) throw Object.assign(new Error(`TG ${method}: ${res.j.description || res.status}`), {
+    tgStatus: res.status, retryAfter: Number(res.j.parameters?.retry_after) || 0,
+  });
   return res.j.result;
 }
 
@@ -3591,6 +3601,7 @@ async function handleTelegramUpdate(u) {
     }
 
     await tgCall('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+    if (cq.message?.chat?.type !== 'private' || chatId === TG_HELPDESK || chatId === TG_SUPPORT_CHAT) return;
     const FAQ_ANSWERS = {
       delivery: `${tgEmoji('delivery')} <b>Сроки выдачи</b>\n<blockquote>Обычно 1–5 минут после оплаты (максимум до 24 часов). Статус заказа всегда виден в разделе «Мои покупки» на сайте.</blockquote>`,
       pay: `${tgEmoji('pay')} <b>Способы оплаты</b>\n<blockquote>СБП, банковские карты РФ и криптовалюта (USDT) через защищённую платёжную страницу.</blockquote>`,
@@ -3598,11 +3609,11 @@ async function handleTelegramUpdate(u) {
       refund: `${tgEmoji('refund')} <b>Возврат средств</b>\n<blockquote>Если товар не был зачислен — вернём полную сумму. Напишите номер заказа (например, <code>VG-...</code>) оператору.</blockquote>`,
     };
     if (data === 'faq:operator') {
-      db.prepare(`INSERT INTO tg_users (chat_id, awaiting_support, updated_at) VALUES (?, 1, datetime('now'))
-        ON CONFLICT(chat_id) DO UPDATE SET awaiting_support = 1, updated_at = datetime('now')`).run(chatId);
+      const active = db.prepare('SELECT active_order_id FROM tg_users WHERE chat_id=?').get(chatId);
+      support.visit(chatId, active?.active_order_id || '', cq.from);
       await tgCall('sendMessage', {
         chat_id: chatId, parse_mode: 'HTML',
-        text: `${tgEmoji('operator')} <b>Чат с оператором</b>\n<blockquote>Напишите ваш вопрос одним или несколькими сообщениями (можно с номером заказа <code>VG-...</code> и скриншотом) — ответим прямо здесь.</blockquote>`,
+        text: `${tgEmoji('operator')} <b>Чат с оператором</b>\n<blockquote>Напишите ваш вопрос одним или несколькими сообщениями (можно с номером заказа <code>VG-...</code> и скриншотом). Не присылайте пароли и коды входа.</blockquote>`,
       });
     } else if (data === 'faq:orders') {
       const list = getCustomerOrdersByTg(cq.from.id);
@@ -3631,80 +3642,34 @@ async function handleTelegramUpdate(u) {
     return;
   }
 
-  // Ответ оператора из админского чата (Reply на пересланное сообщение клиента)
-  if (TG_SUPPORT_CHAT && chatId === TG_SUPPORT_CHAT) {
-    const replyTo = msg.reply_to_message?.message_id;
-    if (!replyTo) return;
-    const link = db.prepare('SELECT chat_id, order_id FROM tg_messages WHERE admin_msg_id = ?').get(replyTo);
-    if (!link) return;
-    if (msg.text) {
-      await tgCall('sendMessage', {
-        chat_id: link.chat_id, parse_mode: 'HTML',
-        text: `${tgEmoji('vaigame')} <b>Поддержка Vaigame</b>${link.order_id ? ` · <code>${escHtml(link.order_id)}</code>` : ''}\n${escHtml(msg.text)}`,
-      });
-    } else {
-      await tgCall('copyMessage', { chat_id: link.chat_id, from_chat_id: chatId, message_id: msg.message_id });
+  // Принимаем ответ только на конкретное сообщение бота в настроенном чате.
+  if (chatId === TG_HELPDESK) {
+    const result = support.receive(msg);
+    if (result === 'operator') runSupportQueue();
+    if (result === 'unlinked' && (msg.chat.type === 'private' || msg.reply_to_message?.from?.is_bot)) {
+      await tgCall('sendMessage', { chat_id: chatId, text: 'Чтобы ответить клиенту Vaigame, нажмите «Ответить» на его обращении в этом чате. Клиенту ничего не отправлено.' }).catch(() => {});
     }
     return;
   }
-
-  // В приватном чате: /start, /start support, /start order_VG-...
-  if (msg.chat.type !== 'private') return;
-  if (/^\/start\b/i.test(text)) {
+  if (msg.chat.type !== 'private' || chatId === TG_SUPPORT_CHAT) return;
+  if (msg.text && /^\/start\b/i.test(text)) {
     const arg = text.split(/\s+/)[1] || '';
-    if (arg.startsWith('order_')) {
-      const orderId = arg.slice(6).replace(/[^A-Za-z0-9-]/g, '').slice(0, 24);
-      db.prepare(`INSERT INTO tg_users (chat_id, active_order_id, awaiting_support, updated_at) VALUES (?, ?, 1, datetime('now'))
-        ON CONFLICT(chat_id) DO UPDATE SET active_order_id = excluded.active_order_id, awaiting_support = 1, updated_at = datetime('now')`).run(chatId, orderId || null);
-      await tgCall('sendMessage', {
-        chat_id: chatId, parse_mode: 'HTML',
-        text: `${tgEmoji('vaigame')} <b>Обращение по заказу</b> <code>${escHtml(orderId)}</code>\n<blockquote>Напишите ваш вопрос или отправьте код подтверждения / скриншот прямо сюда — оператор ответит в ближайшее время.</blockquote>`,
-        reply_markup: tgMainKeyboard(),
-      });
-      return;
-    }
-    if (arg === 'support') {
-      db.prepare(`INSERT INTO tg_users (chat_id, awaiting_support, updated_at) VALUES (?, 1, datetime('now'))
-        ON CONFLICT(chat_id) DO UPDATE SET awaiting_support = 1, updated_at = datetime('now')`).run(chatId);
-    }
+    const orderId = arg.match(/^order_(VG-[A-F0-9]{6,10})$/i)?.[1]?.toUpperCase();
+    if (orderId || arg === 'support') support.visit(chatId, orderId || '', msg.from);
     await tgCall('sendMessage', {
       chat_id: chatId, parse_mode: 'HTML',
-      text: `${tgEmoji('vaigame')} <b>Vaigame · Поддержка 24/7</b>\n<blockquote>Выберите тему кнопкой ниже или просто напишите ваш вопрос (если по заказу — укажите номер <code>VG-...</code>).</blockquote>`,
+      text: orderId
+        ? `${tgEmoji('vaigame')} <b>Обращение по заказу</b> <code>${escHtml(orderId)}</code>\n<blockquote>Напишите вопрос или отправьте скриншот. Не присылайте пароли и коды входа. Оператор ответит здесь.</blockquote>`
+        : `${tgEmoji('vaigame')} <b>Vaigame · Поддержка 24/7</b>\n<blockquote>Выберите тему или напишите вопрос. Если он касается заказа, укажите номер <code>VG-...</code>. Не присылайте пароли и коды входа.</blockquote>`,
       reply_markup: tgMainKeyboard(),
     });
     return;
   }
-
-  // Любое другое сообщение клиента пересылаем в чат поддержки
-  const orderMatch = text.match(/\bVG-[A-F0-9]{6,10}\b/i);
-  const state = db.prepare('SELECT active_order_id FROM tg_users WHERE chat_id = ?').get(chatId);
-  const orderId = orderMatch ? orderMatch[0].toUpperCase() : (state?.active_order_id || null);
-  if (orderMatch) {
-    db.prepare(`INSERT INTO tg_users (chat_id, active_order_id, awaiting_support, updated_at) VALUES (?, ?, 1, datetime('now'))
-      ON CONFLICT(chat_id) DO UPDATE SET active_order_id = excluded.active_order_id, awaiting_support = 1, updated_at = datetime('now')`).run(chatId, orderId);
+  if (support.receive(msg) === 'customer') {
+    runSupportQueue();
+    // Подтверждаем запись в базу. Доставка оператору может ещё ожидать повтора.
+    tgCall('sendMessage', { chat_id: chatId, text: 'Сообщение сохранено. Ответ поддержки придёт в этот чат.' }).catch(() => {});
   }
-  if (!TG_SUPPORT_CHAT) {
-    await tgCall('sendMessage', {
-      chat_id: chatId, parse_mode: 'HTML',
-      text: `${tgEmoji('done')} <b>Сообщение получено!</b>\n<blockquote>Оператор скоро подключится. Пока можно выбрать частый вопрос ниже:</blockquote>`,
-      reply_markup: tgMainKeyboard(),
-    });
-    return;
-  }
-  const fromName = [msg.from?.first_name, msg.from?.last_name].filter(Boolean).join(' ') || 'Клиент';
-  const fromTag = msg.from?.username ? `@${msg.from.username}` : `id ${msg.from?.id}`;
-  const header = `${tgEmoji('operator')} <b>${escHtml(fromName)}</b> (${escHtml(fromTag)})${orderId ? ` · заказ <code>${escHtml(orderId)}</code>` : ''}\n<i>Ответьте (Reply) на это сообщение, чтобы написать клиенту.</i>`;
-  let sent;
-  if (msg.text) {
-    sent = await tgCall('sendMessage', { chat_id: TG_SUPPORT_CHAT, parse_mode: 'HTML', text: `${header}\n\n${escHtml(msg.text)}` });
-  } else {
-    await tgCall('sendMessage', { chat_id: TG_SUPPORT_CHAT, parse_mode: 'HTML', text: header });
-    sent = await tgCall('copyMessage', { chat_id: TG_SUPPORT_CHAT, from_chat_id: chatId, message_id: msg.message_id });
-  }
-  if (sent?.message_id) {
-    db.prepare('INSERT OR REPLACE INTO tg_messages (admin_msg_id, chat_id, order_id) VALUES (?, ?, ?)').run(sent.message_id, chatId, orderId);
-  }
-  await tgCall('sendMessage', { chat_id: chatId, parse_mode: 'HTML', text: `${tgEmoji('done')} Передали оператору, скоро ответим!` });
 }
 
 function newState(res) {
@@ -4851,6 +4816,7 @@ const routes = {
       hiddenGames: one('SELECT COUNT(*) n FROM catalog_overrides WHERE hidden = 1').n,
       activePromos: one('SELECT COUNT(*) n FROM promos WHERE active = 1').n,
       gameRequests: one('SELECT COUNT(*) n FROM game_requests').n,
+      supportWaiting: support.count(),
       unrepliedReviews: one(`SELECT COUNT(*) n FROM reviews WHERE hidden = 0 AND (reply_text IS NULL OR reply_text = '')`).n,
       // Деньги покупателей на балансах — ещё не выручка, а долг магазина перед ними.
       balances: one('SELECT COALESCE(SUM(balance),0) s FROM users').s,
@@ -4860,6 +4826,52 @@ const routes = {
       health: healthCounts(),
       metrika: ymStats(),
     };
+  },
+
+  'GET /api/admin/support': ({ user, url }) => {
+    requireAdmin(user);
+    return support.list(url.searchParams);
+  },
+  'GET /api/admin/support/:id': ({ user, params, url }) => {
+    requireAdmin(user);
+    return support.history(params.id, url.searchParams.get('before'));
+  },
+  'POST /api/admin/support/:id': ({ user, params, body }) => {
+    requireAdmin(user);
+    if (body.action === 'reply' && !TG_TOKEN) throw httpError(503, 'Telegram-бот не подключён.');
+    const result = support.action(params.id, body);
+    logAdmin(user, 'support.' + body.action, params.id);
+    if (result.id) runSupportQueue();
+    return result;
+  },
+  'GET /api/admin/support-files/:id': async ({ user, params, res }) => {
+    requireAdmin(user);
+    const file = db.prepare('SELECT file_id FROM support_messages WHERE id=? AND file_id IS NOT NULL').get(params.id);
+    if (!file) throw httpError(404, 'Вложение не найдено.');
+    // Файл отдаётся только через сервер, токен бота никогда не попадает в браузер.
+    let bytes, ext = 'bin';
+    try {
+      const info = await tgCall('getFile', { file_id: file.file_id });
+      if (!/^[\w/-]+\.[a-z0-9]+$/i.test(info?.file_path)) throw new Error();
+      const limit = 20 * 1024 * 1024;
+      if (info.file_size > limit) throw new Error();
+      const r = await fetch(`https://api.telegram.org/file/bot${TG_TOKEN}/${info.file_path}`, {
+        redirect: 'error', signal: AbortSignal.timeout(20000),
+      });
+      if (!r.ok || Number(r.headers.get('content-length')) > limit) throw new Error();
+      const chunks = [];
+      let size = 0;
+      for await (const chunk of r.body) {
+        size += chunk.length;
+        if (size > limit) throw new Error();
+        chunks.push(chunk);
+      }
+      bytes = Buffer.concat(chunks);
+      ext = info.file_path.match(/\.(jpe?g|png|webp|gif|pdf|mp4|ogg|mp3|mov|webm|m4a|txt)$/i)?.[1] || ext;
+    } catch { throw httpError(502, 'Файл недоступен. Откройте вложение в Telegram.'); }
+    res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'private, no-store',
+      'Content-Disposition': `attachment; filename="vaigame-${Number(params.id)}.${ext}"` });
+    res.end(bytes);
   },
 
   'GET /api/admin/orders': ({ user, url }) => {
@@ -4874,7 +4886,9 @@ const routes = {
     const rows = (status === 'queue' || status === 'supfail' ? db.prepare(sql).all() : db.prepare(sql).all(status, status))
       .filter(o => !q || [o.id, o.account, o.title, o.email || '', o.name || '', o.promo_code || ''].join(' ').toLowerCase().includes(q))
       .slice(0, 200);
-    return { orders: rows.map(o => ({ ...publicOrder(o), ...adminOrderCode(o), ...adminOrderSup(o), ...adminOrderAct(o), userId: o.user_id, userName: o.name, userEmail: o.email, paymentId: o.payment_id, promoCode: o.promo_code || null, discount: o.discount || 0, refUser: o.ref_user || null, refDisc: o.ref_disc || 0, updatedAt: o.updated_at,
+    const supportOrders = new Set(db.prepare(`SELECT DISTINCT order_id FROM support_threads
+      WHERE order_id<>'' AND order_id IN (SELECT value FROM json_each(?))`).all(JSON.stringify(rows.map(o => o.id))).map(r => r.order_id));
+    return { orders: rows.map(o => ({ ...publicOrder(o), hasSupport: supportOrders.has(o.id), ...adminOrderCode(o), ...adminOrderSup(o), ...adminOrderAct(o), userId: o.user_id, userName: o.name, userEmail: o.email, paymentId: o.payment_id, promoCode: o.promo_code || null, discount: o.discount || 0, refUser: o.ref_user || null, refDisc: o.ref_disc || 0, updatedAt: o.updated_at,
       src: srcInfo(o.src) })) };
   },
 
@@ -6338,7 +6352,13 @@ const routes = {
     if (!got || got.length !== TG_WEBHOOK_SECRET.length || !crypto.timingSafeEqual(Buffer.from(got), Buffer.from(TG_WEBHOOK_SECRET))) {
       throw httpError(403, 'Invalid secret token');
     }
-    await handleTelegramUpdate(body).catch(e => console.error('tg webhook:', e));
+    // Ошибка записи в БД должна вернуть Telegram 5xx для повторной доставки.
+    try { await handleTelegramUpdate(body); }
+    catch (e) {
+      // Пользователь мог заблокировать бота. Повторять команды в этом случае бессмысленно.
+      if (![400, 403].includes(e.tgStatus)) throw e;
+      console.warn('tg webhook: ответ отклонён', e.tgStatus);
+    }
     return { ok: true };
   },
 };
@@ -6478,6 +6498,7 @@ const server = http.createServer(async (req, res) => {
     const rawBody = req.method === 'POST' ? await readRawBody(req) : Buffer.alloc(0);
     const body = req.method === 'POST' ? parseJsonBuf(rawBody) : {};
     const data = await route.handler({ req, res, body, rawBody, url, params: route.params, user: currentUser(req, res) });
+    if (res.writableEnded) return;
     if (data && data.redirect) { res.writeHead(302, { Location: data.redirect, 'Cache-Control': 'no-store' }); return res.end(); }
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify(data));
@@ -6520,6 +6541,10 @@ if (process.argv[2] === 'set-tg-webhook') {
     .catch(e => { console.error(e.message); process.exit(1); });
 } else {
   server.listen(PORT, process.env.HOST || undefined, () => console.log(`Vaigame: ${PUBLIC_URL} (порт ${PORT}, оплата: ${PAYMENT_MODE}, выдача: ${FULFILLMENT_MODE}, автозакуп: ${SUP_IDS.filter(supplierReady).map(supplierName).join(' + ') || 'нет ключей'})`));
+  if (TG_TOKEN) {
+    runSupportQueue();
+    setInterval(runSupportQueue, 5000).unref();
+  }
   // Заказ с баланса, по которому деньги уже списаны, а статус не успел стать «Оплачен» (сервер упал между двумя шагами), — доводим.
   for (const { id } of db.prepare(`SELECT id FROM orders o WHERE status = 'pending' AND pay_method = 'BALANCE' AND EXISTS (SELECT 1 FROM balance_tx t WHERE t.kind = 'order' AND t.ref = o.id)`).all()) onOrderPaid(id, 'balance');
   // «Пригласи друга»: сверка начислений и зачисление после ожидания — при запуске и раз в 10 минут.

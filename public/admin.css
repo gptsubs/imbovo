@@ -538,3 +538,49 @@ body.adm{min-height:100vh}
 /* «Откуда приходят покупатели» (Статистика) */
 .st-src .cat-hint .neg{color:var(--danger)}
 .st-src .cat-hint a{color:inherit;text-decoration:underline;text-underline-offset:2px}
+
+/* Переписка с покупателями */
+.help-layout{display:grid;grid-template-columns:minmax(290px,32%) minmax(0,1fr);height:clamp(460px,65vh,840px);overflow:hidden;background:var(--surface);border:1px solid var(--line);border-radius:20px;font-size:14px}
+.help-list{overflow-y:auto;border-right:1px solid var(--line);scrollbar-width:thin}
+.help-list>p{padding:18px}
+.help-row{display:grid;gap:7px;width:100%;padding:16px;text-align:left;border-bottom:1px solid var(--line);font-size:13px}
+.help-row:hover{background:var(--field)}
+.help-row.selected{background:color-mix(in srgb,var(--lime) 10%,var(--surface));box-shadow:inset 3px 0 var(--lime)}
+.help-row>span,.help-pages{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.help-row b{font-size:15px}
+.help-row small,.help-row b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.help-row time,.help-layout small{color:var(--muted);font-size:12px}
+.help-row time{flex:none}
+.help-pages{padding:12px}
+.help-chat{display:flex;flex-direction:column;min-height:0;min-width:0}
+.help-chat .empty{margin:auto;line-height:1.55;padding:24px}
+.help-head,.help-form{display:flex;align-items:center;gap:12px;padding:16px 20px}
+.help-head{border-bottom:1px solid var(--line)}
+.help-head>div{flex:1;overflow-wrap:anywhere;line-height:1.6}
+.help-head b{font-size:16px;margin-right:6px}
+.help-head small{display:block}
+.help-log{display:flex;flex-direction:column;gap:12px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;background:var(--bg);flex:1;padding:20px}
+.help-log [data-older]{align-self:center}
+.help-msg{align-self:flex-start;border-radius:16px 16px 16px 4px;max-width:84%;padding:11px 15px;line-height:1.5;background:var(--surface);border:1px solid var(--line);overflow-wrap:anywhere}
+.help-msg.mine{align-self:flex-end;background:color-mix(in srgb,var(--lime) 11%,var(--surface));border-radius:16px 16px 4px 16px}
+.help-msg div{white-space:pre-wrap;margin:4px 0}
+.help-msg a{display:block;text-decoration:underline;color:var(--lime-2);margin:5px 0}
+.help-msg small{display:block}
+.help-error,.help-msg .help-error{color:var(--danger)}
+.help-form{border-top:1px solid var(--line)}
+.help-form textarea{flex:1;min-width:0;min-height:52px;max-height:160px;resize:vertical;border-radius:12px;background:var(--field);color:var(--ink);border:1px solid var(--line);font:inherit;line-height:1.4;padding:10px 12px}
+.help-form textarea:focus{outline:2px solid var(--lime)}
+.help-back{display:none}
+@media(max-width:760px){
+  .help-layout{display:block;height:clamp(440px,72dvh,740px)}
+  .help-list,.help-chat{height:100%;border:0}
+  .help-layout.has-detail .help-list,.help-layout:not(.has-detail) .help-chat{display:none}
+  .help-back{display:block}
+  .help-head,.help-form,.help-log{padding:12px;gap:8px}
+  .help-head{flex-wrap:wrap;justify-content:space-between}
+  .help-head>div{order:1;flex:0 0 100%}
+  .help-msg{max-width:95%}
+  .help-form{flex-direction:column;align-items:stretch}
+  .help-form textarea{font-size:16px}
+  #supportFilter{max-width:44%}
+}

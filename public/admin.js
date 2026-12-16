@@ -21,6 +21,7 @@
     'security.2fa.fail': '⚠️ неверный код админки', 'security.2fa.backup': '🔐 новые резервные коды', 'security.admin.pw_locked': '⚠️ подбор пароля: вход закрыт',
     'security.admin.session_end': '🔐 завершён сеанс', 'security.admin.sessions_end_all': '🔐 выход на других устройствах', 'security.2fa.reset_cli': '🔐 сброс кода (сервер)',
     // Действия админов
+    'support.reply': 'ответ в поддержку', 'support.close': 'обращение закрыто', 'support.open': 'обращение открыто',
     'order.status': 'статус заказа', 'order.code': 'код к заказу', 'order.create': 'заказ вручную', 'order.supplier': 'закупка у поставщика',
     'user.balance': 'баланс покупателя', 'user.update': 'изменён покупатель', 'user.sessions_end': 'покупатель разлогинен',
     'game.create': 'добавлена игра', 'game.update': 'изменена игра', 'game.delete': 'удалена игра',
@@ -290,6 +291,7 @@
   function renderKpi(s) {
     const queue = s.pendingFulfill || 0;
     const badge = (id, n) => { const el = $(id); if (el) { el.textContent = n || 0; el.hidden = !(n > 0); } };
+    badge('#helpCnt', s.supportWaiting);
     badge('#queueCnt', queue); badge('#reqCnt', s.gameRequests); badge('#rvCnt', s.unrepliedReviews); badge('#refCnt', s.refWithdrawals);
     // «Внимание»: есть срочное — красный значок с числом срочных, иначе — число важных.
     const h = s.health || {};
@@ -696,15 +698,166 @@
     }));
   }
 
+  // Поддержка. Черновики живут только на этой странице и привязаны к обращению.
+  let supportSeq = 0, supportId = 0, supportOffset = 0, supportBusy = false;
+  const drafts = new Map();
+  const fileLabel = { photo: 'Фото', video: 'Видео', voice: 'Голосовое сообщение', audio: 'Аудио', document: 'Документ',
+    animation: 'Анимация', sticker: 'Стикер', video_note: 'Видеосообщение', other: 'Вложение в Telegram' };
+  function ticketStatus(t) {
+    if (t.closed) return '<span class="adm-pill">Закрыто</span>';
+    if (!t.last_id) return '<span class="adm-pill">Без сообщений</span>';
+    if (t.delivery === 'failed') return '<span class="adm-pill bad">Сбой доставки</span>';
+    if (t.side === 'customer') return '<span class="adm-pill adm-p">Ждёт ответа</span>';
+    if (t.delivery === 'queued') return '<span class="adm-pill">Отправляется</span>';
+    return '<span class="adm-pill ok">Ответили</span>';
+  }
+  function messageHtml(m) {
+    const incoming = m.side === 'customer';
+    const who = incoming ? 'Покупатель' : m.side === 'operator' ? 'Оператор Telegram' : 'Администратор';
+    const file = esc(m.file_name || fileLabel[m.type] || 'Вложение');
+    const status = m.delivery === 'failed' ? (incoming ? 'Не дошло оператору' : 'Не доставлено клиенту')
+      : m.delivery === 'queued' ? (incoming ? 'В очереди оператору' : 'В очереди клиенту')
+      : incoming ? 'В чате поддержки' : 'Отправлено в Telegram';
+    return `<article class="help-msg${incoming ? '' : ' mine'}">
+      <small><b>${who}</b> · ${when(m.created_at)}</small>
+      ${m.type === 'text' ? '' : m.has_file ? `<a href="/api/admin/support-files/${m.id}" download>Скачать · ${file}</a>` : `<div>${file}</div>`}
+      ${m.text ? `<div dir="auto">${esc(m.text)}</div>` : ''}
+      <small class="${m.delivery === 'failed' ? 'help-error' : ''}">${status}</small>
+    </article>`;
+  }
+  function resetSupport() { supportId = 0; supportOffset = 0; supportSeq++; }
+  async function renderSupport(box, passive = false) {
+    if (supportBusy) return;
+    const seq = ++supportSeq, q = $('#search').value.trim(), filter = $('#supportFilter').value;
+    const current = () => seq === supportSeq && tab === 'support';
+    if (!box.querySelector('.help-layout')) box.innerHTML = '<p class="empty">Загружаем обращения…</p>';
+    try {
+      const d = await API.admin.support({ q, filter, offset: supportOffset });
+      if (!current()) return;
+      const badge = $('#helpCnt'); badge.textContent = d.waiting; badge.hidden = !d.waiting;
+      const rows = d.threads, mobile = matchMedia('(max-width: 760px)').matches;
+      if (!rows.length && supportOffset) { supportOffset = 0; return renderSupport(box); }
+      const t = rows.find(row => row.id === supportId) || (!mobile && !passive && rows[0]);
+      const prev = box.querySelector('.help-layout');
+      if (!prev) box.innerHTML = `<div class="help-layout"><aside class="help-list"></aside><section class="help-chat"></section></div>`;
+      const list = box.querySelector('.help-list'), chat = box.querySelector('.help-chat');
+      box.querySelector('.help-layout').classList.toggle('has-detail', !!t);
+      const html = `${!d.configured ? '<p class="help-error">Пересылка оператору не настроена</p>' : ''}
+        ${rows.map(x => `<button type="button" class="help-row${x === t ? ' selected' : ''}" data-ticket="${x.id}">
+          <span><b>${esc(x.name)}</b><time>${when(x.updated_at)}</time></span>
+          <span>${esc(x.order_id || 'Общее обращение')}${ticketStatus(x)}</span>
+          <small>${esc(x.preview || fileLabel[x.type] || 'Открыт чат с ботом')}</small>
+        </button>`).join('') || '<p class="empty">Обращений нет</p>'}
+        ${supportOffset || d.more ? `<div class="help-pages"><button class="adm-btn adm-btn-sm" data-next="-50" ${!supportOffset ? 'disabled' : ''}>Назад</button>
+        <button class="adm-btn adm-btn-sm" data-next="50" ${!d.more ? 'disabled' : ''}>Далее</button></div>` : ''}`;
+      if (list._html !== html) {
+        list.innerHTML = list._html = html;
+        list.querySelectorAll('[data-ticket]').forEach(b => b.onclick = () => {
+          if (supportBusy) return;
+          supportId = Number(b.dataset.ticket); renderSupport(box);
+        });
+        list.querySelectorAll('[data-next]').forEach(b => b.onclick = () => {
+          supportOffset += Number(b.dataset.next); supportId = 0; renderSupport(box);
+        });
+      }
+      if (!t) {
+        supportId = 0;
+        chat.dataset.ticket = '';
+        chat.innerHTML = '<p class="empty">Выберите обращение, чтобы увидеть переписку</p>';
+        return;
+      }
+      supportId = t.id;
+      const same = Number(chat.dataset.ticket) === t.id && !!chat.querySelector('.help-log');
+      if (!same) {
+        chat.dataset.ticket = t.id;
+        chat.innerHTML = '<p class="empty">Загружаем переписку…</p>';
+      }
+      const history = await API.admin.supportHistory(t.id);
+      if (!current()) return;
+      const messages = history.messages, lastId = messages.at(-1)?.id || 0;
+      if (!same || !!chat.querySelector('form') === !!t.closed) {
+        chat.innerHTML = `<header class="help-head"></header><div class="help-log" role="log" aria-label="Переписка"></div>
+          ${t.closed ? '' : `<form class="help-form"><textarea rows="2" maxlength="4000" required aria-label="Ответ клиенту" placeholder="Ответить в Telegram…"></textarea>
+          <button type="submit" class="adm-btn adm-btn-accent">Отправить</button></form>`}`;
+        const field = chat.querySelector('textarea');
+        if (field) {
+          field.value = drafts.get(t.id) || '';
+          field.oninput = () => drafts.set(t.id, field.value);
+        }
+      }
+      chat.querySelector('header').innerHTML = `<button class="help-back adm-btn adm-btn-sm">← К списку</button>
+        <div><b>№${t.id} · ${esc(t.name)}</b> ${ticketStatus(t)}
+        <small>Telegram · ${esc(t.username ? '@' + t.username : t.chat_id)}</small>
+        ${t.order_id ? `<small><button class="user-link" data-order>${esc(t.order_id)}</button> ${esc(STATUS[t.order_status] || '')}
+          ${t.verified ? ' · Telegram покупателя подтверждён' : '<span class="help-error"> · Владелец заказа не подтверждён</span>'}</small>` : ''}</div>
+        <button class="adm-btn adm-btn-sm" data-close-ticket>${t.closed ? 'Открыть' : 'Закрыть'}</button>`;
+      chat.querySelector('.help-back').onclick = () => { supportId = 0; renderSupport(box); };
+      const order = chat.querySelector('[data-order]');
+      if (order) order.onclick = () => { switchTab('orders'); $('#statusFilter').value = ''; $('#search').value = t.order_id; renderTab(); };
+      const log = chat.querySelector('.help-log');
+      const mark = messages.map(m => m.id + m.delivery).join(',');
+      if (log.dataset.mark !== mark) {
+        const bottom = !log.dataset.mark || log.scrollHeight - log.clientHeight - log.scrollTop < 50;
+        log.dataset.mark = mark;
+        log.innerHTML = (history.more ? '<button class="adm-btn adm-btn-sm" data-older>Загрузить ещё</button>' : '') +
+          (messages.map(messageHtml).join('') || '<p class="empty">Пользователь открыл поддержку в Telegram. Сохранённых сообщений нет.</p>');
+        if (bottom) log.scrollTop = log.scrollHeight;
+        let before = messages[0]?.id;
+        const older = log.querySelector('[data-older]');
+        if (older) older.onclick = async () => {
+          older.disabled = true;
+          try {
+            const h = await API.admin.supportHistory(t.id, before), height = log.scrollHeight;
+            older.insertAdjacentHTML('afterend', h.messages.map(messageHtml).join(''));
+            if (!h.more) older.remove();
+            before = h.messages[0]?.id; log.scrollTop += log.scrollHeight - height;
+          } catch (e) { toast(e.message); } finally { older.disabled = false; }
+        };
+      }
+      async function act(action, text) {
+        if (supportBusy) return;
+        supportBusy = true; supportSeq++;
+        chat.querySelectorAll('button,textarea').forEach(el => el.disabled = true);
+        try {
+          await API.admin.supportAction(t.id, { action, text, lastId, closed: !!t.closed });
+          if (action === 'reply') {
+            drafts.delete(t.id);
+            chat.querySelector('textarea').value = '';
+            log.scrollTop = log.scrollHeight;
+            toast('Ответ добавлен в очередь Telegram');
+          }
+        } catch (e) { toast(e.message); }
+        finally {
+          supportBusy = false;
+          chat.querySelectorAll('button,textarea').forEach(el => el.disabled = false);
+          if (tab === 'support') renderSupport(box);
+        }
+      }
+      chat.querySelector('[data-close-ticket]').onclick = () => act(t.closed ? 'open' : 'close');
+      const form = chat.querySelector('form');
+      if (form) form.onsubmit = e => {
+        e.preventDefault();
+        const text = form.querySelector('textarea').value.trim();
+        if (text) act('reply', text);
+      };
+    } catch (e) {
+      if (!current()) return;
+      if (box.querySelector('.help-layout')) toast(e.message);
+      else box.innerHTML = `<p class="empty">${esc(e.message)}</p>`;
+    }
+  }
+
   function switchTab(next) {
+    if (tab === 'support' || next === 'support') { resetSupport(); $('#search').value = ''; $('#supportFilter').value = ''; }
     tab = next;
+    $('#supportFilter').hidden = tab !== 'support';
     $$('.adm-tabs button').forEach(x => x.classList.toggle('on', x.dataset.tab === tab));
     $('#statusFilter').hidden = tab !== 'orders';
     $('#userFilter').hidden = tab !== 'users';
     $('#reviewFilter').hidden = tab !== 'reviews';
     $('#supFilter').hidden = tab !== 'suppliers';
-    $('#search').hidden = !['orders', 'users', 'catalog', 'requests', 'reviews', 'suppliers'].includes(tab);
-    $('#search').placeholder = tab === 'catalog' ? 'Поиск игры...' : tab === 'suppliers' ? 'Поиск: игра, товар, позиция поставщика' : tab === 'requests' ? 'Поиск: игра, пользователь, email' : tab === 'reviews' ? 'Поиск: отзыв, ответ, имя, email, заказ, игра' : tab === 'users' ? 'Поиск: имя, email, ID, заметка' : 'Поиск: номер, аккаунт, email, ник';
+    $('#search').hidden = !['orders', 'users', 'catalog', 'requests', 'reviews', 'suppliers', 'support'].includes(tab);
+    $('#search').placeholder = tab === 'support' ? 'Заказ, имя, Telegram или текст' : tab === 'catalog' ? 'Поиск игры...' : tab === 'suppliers' ? 'Поиск: игра, товар, позиция поставщика' : tab === 'requests' ? 'Поиск: игра, пользователь, email' : tab === 'reviews' ? 'Поиск: отзыв, ответ, имя, email, заказ, игра' : tab === 'users' ? 'Поиск: имя, email, ID, заметка' : 'Поиск: номер, аккаунт, email, ник';
   }
 
   async function renderTab() {
@@ -720,11 +873,13 @@
     }
 
     if (tab === 'health') return renderHealth(box);
+    if (tab === 'support') return renderSupport(box);
 
     if (tab === 'orders') {
       const { orders } = await API.admin.orders($('#statusFilter').value, q);
+      if (tab !== 'orders') return;
       box.innerHTML = `<div class="adm-table ord-table">${orders.length ? `<table><thead><tr><th>Заказ</th><th>Товар</th><th>Куда</th><th>Покупатель</th><th>Сумма</th><th>Создан</th><th>Код</th><th>Поставщик</th><th>Статус</th></tr></thead><tbody>${orders.map(o => `
-        <tr><td class="mono">${esc(o.id)}${o.promoCode ? `<small>🏷 ${esc(o.promoCode)} (−${rub(o.discount)})</small>` : ''}${o.refUser ? `<small title="Покупатель пришёл по приглашению: пригласившему начислится процент">🎁 пригласил #${o.refUser}${o.refDisc ? ` · скидка друга −${rub(o.refDisc)}` : ''}</small>` : ''}${o.src ? `<small class="src-cell" title="${esc(['Откуда пришёл покупатель перед заказом', o.src.detail, o.src.at ? 'переход ' + when(o.src.at) : ''].filter(Boolean).join('\n'))}">↗ ${esc(o.src.group)}</small>` : ''}</td>
+        <tr><td class="mono">${esc(o.id)}${o.hasSupport ? `<small><button type="button" class="user-link" data-support-order="${esc(o.id)}">Поддержка</button></small>` : ''}${o.promoCode ? `<small>🏷 ${esc(o.promoCode)} (−${rub(o.discount)})</small>` : ''}${o.refUser ? `<small title="Покупатель пришёл по приглашению: пригласившему начислится процент">🎁 пригласил #${o.refUser}${o.refDisc ? ` · скидка друга −${rub(o.refDisc)}` : ''}</small>` : ''}${o.src ? `<small class="src-cell" title="${esc(['Откуда пришёл покупатель перед заказом', o.src.detail, o.src.at ? 'переход ' + when(o.src.at) : ''].filter(Boolean).join('\n'))}">↗ ${esc(o.src.group)}</small>` : ''}</td>
           <td><div class="gm">${gamesMap[o.gameId] ? `<img src="${esc(gIcon(gamesMap[o.gameId]))}" alt="">` : ''}<span>${esc(o.title)}</span></div></td>
           <td class="acc"><span class="mono">${esc(o.account)}</span></td>
           <td class="who"><button type="button" class="user-link" data-uid="${o.userId}">${esc(o.userName || '—')}</button><small>${esc(o.userEmail || 'id ' + o.userId)}</small></td>
@@ -740,6 +895,9 @@
           <td>${supCell(o)}</td>
           <td><select class="stsel s-${esc(o.status)}" data-id="${esc(o.id)}">${stOptions(o.status)}</select></td></tr>`).join('')}</tbody></table>`
         : '<p class="empty">Заказов не найдено.</p>'}</div>`;
+      box.querySelectorAll('[data-support-order]').forEach(b => b.onclick = () => {
+        switchTab('support'); $('#search').value = b.dataset.supportOrder; renderTab();
+      });
       box.querySelectorAll('.stsel').forEach(sel => (sel.onchange = async () => {
         try { const r = await setOrderStatus(sel.dataset.id, sel.value); sel.className = 'stsel s-' + sel.value; statusToast(sel.dataset.id, sel.value, r); stats(); }
         catch (e) { toast(e.message); renderTab(); }
@@ -2073,8 +2231,9 @@
     switchTab(b.dataset.tab); renderTab();
   }));
   let searchT;
-  $('#search').addEventListener('input', () => { clearTimeout(searchT); searchT = setTimeout(tab === 'catalog' ? filterCatalog : renderTab, tab === 'catalog' ? 80 : 220); });
+  $('#search').addEventListener('input', () => { if (tab === 'support') resetSupport(); clearTimeout(searchT); searchT = setTimeout(tab === 'catalog' ? filterCatalog : renderTab, tab === 'catalog' ? 80 : 220); });
   $('#statusFilter').onchange = renderTab;
+  $('#supportFilter').onchange = () => { resetSupport(); renderTab(); };
   $('#userFilter').onchange = renderTab;
   $('#reviewFilter').onchange = renderTab;
   $('#supFilter').onchange = renderTab;
@@ -2085,9 +2244,11 @@
     stats(); renderTab(); toast('Обновлено');
   };
 
+  if (location.hash === '#support') switchTab('support');
   if (location.hash === '#health') switchTab('health'); // ссылка из сводки в Telegram
   await Promise.all([stats(), renderTab()]);
   setInterval(() => {
+    if (!document.hidden && tab === 'support') renderSupport($('#table'), true);
     if (!document.hidden && (tab === 'orders' || tab === 'users') && $('#userModal').hidden && $('#addOrderModal').hidden && $('#reviewReplyModal').hidden && !document.activeElement?.classList.contains('stsel')) {
       stats(); renderTab();
     }
