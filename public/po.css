@@ -163,9 +163,11 @@ select.po-in option{background:var(--panel-2);color:var(--panel-ink)}
   .po-cards-more{grid-template-columns:repeat(4,minmax(0,1fr))} /* как «Популярное» над ним — 4 в ряд */
 }
 @media (max-width:900px){
+  #view-home .hero+.po{margin-top:14px}
+  .po-qf{gap:9px;padding-block:16px}
   .po-games{display:flex;overflow-x:auto;scrollbar-width:none;margin-right:-16px;padding-right:16px}
   .po-games::-webkit-scrollbar{display:none}
-  .po-games .po-g{flex:0 0 76px}
+  .po-games .po-g{flex:0 0 76px;padding-block:7px 5px}
   .po-games:not(.all) .po-g:nth-child(n+9):not(.po-g-all){display:flex}
   .po-games:not(.all) .po-g:nth-child(n+13):not(.po-g-all){display:none}
   .po-games.all{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));overflow:visible;margin-right:0;padding-right:0}
