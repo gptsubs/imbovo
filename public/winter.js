@@ -102,21 +102,21 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
     const o = st.orders, wk = weekOf(st.day), dec_ = o.some(x => x.day <= DEC_LAST), jan = o.some(x => x.day > DEC_LAST);
     const one = (id, ok, late) => (st.cl[id] ? 'done' : ok ? 'can' : late ? 'late' : 'todo');
     return [
-      { id: 'tg', ic: 'tg', t: 'Привязать Telegram', sub: 'один аккаунт и один Telegram на человека, без подписки на рекламу', r: { p: 100 },
+      { id: 'tg', ic: 'tg', t: 'Привязать Telegram', sub: 'один аккаунт Telegram на участника', r: { p: 100 },
         s: st.cl.tg ? 'done' : st.tg ? 'can' : 'todo', go: 'Привязать' },
       { id: 'first', ic: 'bag', t: `Первая покупка от ${rub(FIRST_MIN)}`, sub: 'за 300 ₽ получите 3 снежинки, ещё 2 заберите здесь', r: { k: 2 },
         s: one('first', o.some(x => x.amt >= FIRST_MIN)), go: 'В каталог' },
       { id: 'c500', ic: 'rub', t: `Заказ от ${rub(500)}`, r: { p: 100 }, s: one('c500', o.some(x => x.amt >= 500)), go: 'В каталог' },
       { id: 'c2500', ic: 'rub', t: `Заказ от ${rub(2500)}`, r: { p: 400 }, s: one('c2500', o.some(x => x.amt >= 2500)), go: 'В каталог' },
       { id: 'games', ic: 'pad', t: 'Покупки в трёх разных играх', r: { p: 150 }, pr: [Math.min(st.games.length, 3), 3], s: one('games', st.games.length >= 3), go: 'В каталог' },
-      { id: 'trees', ic: 'tree', t: '«Две ёлки»: покупка в декабре и в январе', sub: `декабрь ${dec_ ? '✓' : '—'} · январь ${jan ? '✓' : '—'}`, r: { p: 150 },
+      { id: 'trees', ic: 'tree', t: 'Покупки в декабре и январе', sub: `декабрь ${dec_ ? '✓' : '—'} · январь ${jan ? '✓' : '—'}`, r: { p: 150 },
         s: one('trees', dec_ && jan, !dec_ && st.day > DEC_LAST), go: 'В каталог' },
 
       ...Array.from({ length:wk }, (_,i) => wk-i).filter(n => n===wk || st.levels['week'+n]).map(n => ({
         id:'week'+n,ic:'today',t:n===wk ? 'Покупка на этой неделе' : 'Покупка на неделе №'+n,tag:`неделя ${n} из ${Math.ceil(DAYS/7)}`,
         sub:dm(7*n-6)+' – '+dm(Math.min(n*7,DAYS)),r:{p:50},s:st.wk[n] ? 'done' : st.levels['week'+n] ? 'can' : 'todo',go:'В каталог'
       })),
-      { id: 'ny', ic: 'star', t: 'Покупка в новогоднюю ночь', sub: 'с 31 декабря по 2 января', r: { k: 2 },
+      { id: 'ny', ic: 'star', t: 'Покупка с 31 декабря по 2 января', r: { k: 2 },
         s: one('ny', o.some(x => x.day >= NY_FROM && x.day <= NY_TO), st.day > NY_TO), go: 'В каталог' },
       { id: 'review', ic: 'chat', t: 'Отзыв о покупке', tag: 'до 3 отзывов', sub: 'достаточно поставить оценку — баллы за любую, не только за пятёрку', r: { p: 100 }, pr: [st.revCl, 3], nobar: 1,
         s: st.revCl >= 3 ? 'done' : st.reviews > st.revCl ? 'can' : 'todo', go: 'Написать' },
@@ -177,14 +177,14 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
   function renderCal() {
     let h = '';
     for (let d = 1; d <= DAYS; d++) {
-      const g = GIFTS[d - 1], x = dateOf(d), n = x.getDate(), col = g.star ? 2 : [0, 1, 3][d % 3];
-      const star = g.star ? '<svg class="st" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-star"/></svg>' : '';
+      const g = GIFTS[d - 1], x = dateOf(d), n = x.getDate(), bonus = g.star ? ' double' : '';
+      const star = g.star ? '<svg class="bonus-star" viewBox="0 0 24 24" aria-hidden="true"><use href="#ic-star"/></svg>' : '';
       if (st.opened[d]) h += `<div class="door open${st.pop === d ? ' pop' : ''}" title="${dm(d)}: +${g.p} ${ptsW(g.p)}"><i>${n}</i>${use('ic-pt')}<b>+${g.p}</b></div>`;
       else if ((d < st.day || (ended() && d === st.day)) && !restoreWhy(d) && free(d)) h += `<button type="button" class="door miss" data-restore="${d}" title="Открыть ${dm(d)} после паузы бесплатно"><b>${n}</b><small>открыть</small><span class="rk">0${use('ic-flk')}</span></button>`;
       else if ((d < st.day || (ended() && d === st.day)) && !restoreWhy(d)) h += `<button type="button" class="door miss" data-restore="${d}" title="${dm(d)}: пропущено — вернуть за 1 снежинку" aria-label="Вернуть ${dm(d)} за 1 снежинку"><b>${n}</b><small>вернуть</small><span class="rk">1${use('ic-flk')}</span></button>`;
       else if (d < st.day || ended()) h += `<div class="door gone" title="${dm(d)}: ${restoreWhy(d)}"><b>${n}</b><small>${!st.join || d < st.join ? 'до участия' : 'пропущено'}</small></div>`;
-      else if (d === st.day) h += `<button type="button" class="door today c${col}" data-door aria-label="Открыть окошко ${dm(d)}">${star}<b>${n}</b><small>сегодня</small></button>`;
-      else h += `<div class="door c${col}" title="${dm(d)}${g.star ? ': двойные баллы' : ''}">${star}<b>${n}</b><small>${MON3[x.getMonth()]}</small></div>`;
+      else if (d === st.day) h += `<button type="button" class="door today${bonus}" data-door aria-label="Открыть окошко ${dm(d)}">${star}<b>${n}</b><small>сегодня</small></button>`;
+      else h += `<div class="door${bonus}" title="${dm(d)}${g.star ? ': двойные баллы' : ''}">${star}<b>${n}</b><small>${MON3[x.getMonth()]}</small></div>`;
     }
     $('#cal').innerHTML = h;
     st.pop = 0;
@@ -196,23 +196,23 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
       : !st.tg
       ? `<p><b>Подтвердите участие, чтобы открывать окошки.</b><small>Один Telegram закрепляется за одним аккаунтом.</small></p><button type="button" class="ny-cta" data-taskgo="tg">Участвовать</button>`
       : st.opened[st.day]
-        ? `<p><b>Сегодня вы получили +${g.p}${NB}${ptsW(g.p)}.</b><small>${st.day < DAYS ? 'Следующее окошко — завтра. Не пропустите: стрик прервётся.' : 'Это было последнее окошко.'}</small></p><button type="button" class="ny-cta" data-tabgo="shop">К наградам</button>`
-        : `<p><b>Сегодня ${dm(st.day)}.</b><small>Окошко ещё закрыто: внутри +${g.p}${NB}${ptsW(g.p)}${g.star ? ' — в праздник двойные' : ''}.</small></p><button type="button" class="ny-cta" data-door>Открыть окошко</button>`;
+        ? `<p><b>Сегодня вы получили ${g.p}${NB}${ptsW(g.p)}.</b><small>${st.day < DAYS ? 'Следующее окошко откроется завтра.' : 'Это было последнее окошко.'}</small></p><button type="button" class="ny-cta" data-tabgo="shop">К наградам</button>`
+        : `<p><b>Сегодня ${dm(st.day)}.</b><small>За сегодняшнее окошко вы получите ${g.p}${NB}${ptsW(g.p)}.</small></p><button type="button" class="ny-cta" data-door>Открыть окошко</button>`;
     renderStreak();
     if (!st.canClaim || st.frozen) for (const b of $$('#cal button,#streak button,[data-door]')) b.disabled = true;
   }
   function renderStreak() {
     const s = streak(), open = !!st.opened[st.day];
     let act = '';
-    if (st.s7 === 1) act = `<div class="sk-act"><p><b>7 дней подряд!</b> Ваша награда — 2 снежинки.</p><button type="button" class="tbtn go" data-s7>Забрать 2 снежинки</button></div>`;
+    if (st.s7 === 1) act = `<div class="sk-act"><p><b>Вы открывали окошки 7 дней подряд.</b></p><button type="button" class="tbtn go" data-s7>Забрать 2 снежинки</button></div>`;
     if (st.s14 === 1 && capLeft() <= 0) act += '<div class="sk-act"><p>Лимит призов исчерпан.</p></div>';
     else if (st.s14 === 1 && st.mode !== 'ready') act += '<div class="sk-act"><p>Сначала заберите приз из открытого подарка.</p></div>';
-    else if (st.s14 === 1 && st.paid < SUPER_MIN) act += `<div class="sk-act"><p><b>14 дней подряд!</b> Суперприз ждёт: нужны покупки за ивент от ${rub(SUPER_MIN)}, осталось докупить на ${rub(SUPER_MIN - st.paid)}. Приз сохранится до 10 января.</p></div>`;
-    else if (st.s14 === 1) act += `<div class="sk-act col"><p><b>14 дней подряд! Выберите суперприз:</b></p><div class="pick streak-prize">${pickList(SUPER).map(i => optHtml(i, st.sPick === i)).join('')}</div>
+    else if (st.s14 === 1 && st.paid < SUPER_MIN) act += `<div class="sk-act"><p><b>Вы открывали окошки 14 дней подряд.</b> Для суперприза нужны покупки ещё на ${rub(SUPER_MIN - st.paid)} до 10 января.</p></div>`;
+    else if (st.s14 === 1) act += `<div class="sk-act col"><p><b>Выберите суперприз за 14 дней подряд</b></p><div class="pick streak-prize">${pickList(SUPER).map(i => optHtml(i, st.sPick === i)).join('')}</div>
       <button type="button" class="ny-cta" data-super${st.sPick ? '' : ' disabled'}>${st.sPick ? 'Забрать: ' + IT[st.sPick].t : 'Выберите приз'}</button></div>`;
-    $('#streak').innerHTML = `<div class="sk-h">${ico('fire')}<div><b>${s ? `${s}${NB}${dayW(s)} подряд` : 'Стрик не начат'}</b><small>${!st.tg ? 'серия считается с момента вступления' : open ? 'сегодняшнее окошко открыто' : s ? 'откройте сегодняшнее окошко, чтобы не прервать' : 'открывайте окошки каждый день'}</small></div></div>
+    $('#streak').innerHTML = `<div class="sk-h">${ico('fire')}<div><b>${s ? `${s}${NB}${dayW(s)} подряд` : 'Серия дней'}</b><small>${!st.tg ? 'открывайте окошки каждый день после вступления' : open ? 'сегодняшнее окошко открыто' : s ? 'откройте окошко, чтобы продолжить серию' : 'открывайте окошки каждый день'}</small></div></div>
       <div class="sk-bar"><u style="width:${Math.min(100, s / 14 * 100)}%"></u><i class="m7${s >= 7 || st.s7 ? ' on' : ''}"></i><i class="m14${s >= 14 || st.s14 ? ' on' : ''}"></i></div>
-      <div class="sk-ms"><span class="${st.s7 === 2 ? 'got' : ''}"><b>7 дней</b> — 2 снежинки${st.s7 === 2 ? ' ✓' : ''}</span><span class="${st.s14 === 2 ? 'got' : ''}"><b>14 дней</b> — суперприз на выбор${st.s14 === 2 ? ' ✓' : ''}</span></div>${act}`;
+      <div class="sk-ms"><span class="${st.s7 === 2 ? 'got' : ''}"><b>7 дней</b> — 2 снежинки${st.s7 === 2 ? ' ✓' : ''}</span><span class="${st.s14 === 2 ? 'got' : ''}"><b>14 дней</b> — суперприз при покупках от ${rub(SUPER_MIN)}${st.s14 === 2 ? ' ✓' : ''}</span></div>${act}`;
   }
   function renderTasks() {
     $('#tlist').innerHTML = tasks().map(t => {
@@ -230,25 +230,25 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
     }).join('');
   }
   function renderShop() {
-    const lock = lockText() || (!st.tg ? 'Награды — после привязки Telegram и первой покупки в ивенте.' : !st.paid ? 'Награды за баллы откроются после первой покупки в ивенте.' : '');
+    const lock = lockText() || (!st.tg ? 'Для обмена привяжите Telegram и сделайте первую покупку по условиям акции.'
+      : !st.paid ? 'Обмен откроется после первой покупки по условиям акции.'
+      : st.mode !== 'ready' ? 'Сначала выберите приз в открытом подарке.' : '');
     $('#shopLock').hidden = !lock;
     $('#shopLock').textContent = lock;
     $('#shop').innerHTML = SHOP.map(r => {
       const it = IT[r.id], over = it ? st.wonV + it.v > CAP : st.wonV >= CAP;   // снежинка после лимита не нужна: подарки закрыты
-      const pending = st.mode !== 'ready', out = !it && !hasStock();
-      const can = !out && !pending && !lock && st.pts >= r.price && !over, ok = st.shopOk === r.id;
+      const out = !it && !hasStock();
+      const can = !out && !lock && st.pts >= r.price && !over, ok = st.shopOk === r.id;
       const btn = ok ? `<span class="rbtn okk">${ico('check')}Получено</span>`
-        : can ? `<button type="button" class="rbtn go" data-buy="${r.id}">Забрать</button>`
+        : can ? `<button type="button" class="rbtn go" data-buy="${r.id}" aria-label="Забрать ${esc(it ? it.t : r.t)} за ${num(r.price)} ${ptsW(r.price)}">Забрать</button>`
         : out ? '<span class="rbtn no">Подарки закончились</span>'
-        : lock ? `<span class="rbtn no">${lockText() ? 'Недоступно' : 'После покупки'}</span>`
-        : pending ? '<span class="rbtn no">Заберите подарок</span>'
+        : lock ? ''
         : over ? '<span class="rbtn no">Лимит призов</span>'
         : `<span class="rbtn no">Не хватает ${num(r.price - st.pts)}</span>`;
-      return `<div class="rwd${can ? ' can' : ''}${it ? ' item' : ''}">
+      return `<div class="rwd">
         <div class="pic">${it ? gimg(it.g) : use(r.pic)}</div>
         <b>${it ? it.t : r.t}</b><small>${it ? itSub(it) : r.sub}</small>
         <span class="price">${use('ic-pt')}${num(r.price)}</span>
-        <div class="pgb"><u style="width:${Math.min(100, st.pts / r.price * 100)}%"></u></div>
         ${btn}
       </div>`;
     }).join('');
@@ -262,10 +262,10 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
       stage.className = `stage ${lack > 0 || block ? 'is-locked' : 'is-idle'} rar-common`;
       title.textContent = 'Новогодний подарок';
       sub.textContent = block || (capLeft() < MAXV ? `До лимита призов осталось ${rub(capLeft())}: приз дороже остатка не выбрать, а если не подойдёт ни один — остаток придёт бонусами.`
-        : 'В каждом — донат на выбор, а если он не нужен — бонусы на любые товары.');
+        : 'Откройте подарок и выберите товар или бонусы на баланс.');
       btn.disabled = lack > 0 || !!block;
       btn.innerHTML = block ? (lockText() || !hasStock() ? 'Открытие недоступно' : !st.tg ? 'Нужно участие' : !st.paid ? 'После первой покупки' : capLeft() <= 0 ? 'Лимит исчерпан' : 'Готовим ключ…') : lack > 0 ? `Не хватает ${lack}${NB}${keyG(lack)}` : `Открыть за ${CHEST_KEYS}${NB}снежинок`;
-      $('#fairLine').innerHTML = `${ico('shield')}<span>Честный рандом · <button type="button" class="lnk" data-fair>как проверить каждое открытие</button></span>`;
+      $('#fairLine').innerHTML = `${ico('shield')}<button type="button" class="lnk" data-fair>Как проверить результат открытия</button>`;
       return;
     }
     const t = TIERS.find(x => x.id === st.tier);
@@ -273,62 +273,34 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
     $('#pzIc').innerHTML = [...new Set(t.items.map(i => IT[i].g))].slice(0, 3).map(gimg).join('');
     $('#pzVal').textContent = t.name;
     $('#pzCap').textContent = `шанс при открытии ${dec(st.openChance)}${NB}%`;
-    title.textContent = t.lvl === 3 ? 'Невероятная удача!' : t.lvl === 2 ? 'Отличный приз!' : 'Ваш приз';
+    title.textContent = 'Выберите приз';
     const ids = pickList(t.items), l = capLeft();
     if (ids.includes('rest') && !st.pick) st.pick = 'rest';
     sub.textContent = ids.includes('rest') ? `До лимита призов осталось ${rub(l)}: ни один приз уровня не помещается, поэтому остаток придёт бонусами.`
       : t.items.some(i => IT[i].v > l) ? `До лимита призов осталось ${rub(l)}: призы дороже выбрать нельзя.`
-      : 'Выберите приз: донат придёт заказом за 0 ₽, бонусы — на бонусный баланс.';
+      : 'Товар появится в покупках как заказ за 0 ₽. Бонусы зачислим на бонусный баланс.';
     $('#pick').innerHTML = ids.map(i => optHtml(i, st.pick === i)).join('');
     btn.textContent = st.pick ? 'Забрать: ' + IT[st.pick].t : 'Выберите приз';
     btn.disabled = !st.pick;
     $('#fairLine').innerHTML = st.roll ? `${ico('shield')}<span>Открытие №${st.roll.n}: число ${num(st.roll.roll)} из${NB}10${NB}000${st.roll.capped ? ', уровень уже разобрали' : ''}. <button type="button" class="lnk" data-fair>Проверить</button></span>`
       : `${ico('shield')}<span>${'История открытия доступна ниже.'}</span>`;
-    $('#live').textContent = `${title.textContent} ${t.name}: выберите приз`;
+    $('#live').textContent = `Выпал уровень «${t.name}». Выберите приз.`;
   }
   let oddsHtml = '';
   function renderKeys() {
     const rem = st.paid % KEY_RUB;
     setNum($('#keysNum'), st.keys);
     $('#keysW').textContent = keyW(st.keys);
-    $('#keysNext').textContent = `ещё ${rub(KEY_RUB - rem)} покупок до следующей снежинки`;
+    $('#keysNext').textContent = `Ещё ${rub(KEY_RUB - rem)} до следующей снежинки`;
     $('#keysBar').style.width = rem / KEY_RUB * 100 + '%';
     const odds = `<h3>Что внутри подарка</h3><ul>${chances().map(t => {
       const capTxt = `<em><span class="ot-w">осталось </span>${num(t.left)} из ${num(t.cap)}</em>`;
       const ch = t.eff ? `${dec(t.eff)}${NB}%${t.eff < 20 ? `<small>≈ 1 из ${num(100 / t.eff)}</small>` : ''}` : '—';
       const cells = t.items.map(i => { const [a, b] = capt(i); return `<div class="oi" title="${esc(prizeName(IT[i]))}">${gimg(IT[i].g)}<span><b>${a}</b>${b}</span></div>`; }).join('');
       return `<li class="ot lv${t.lvl}${t.eff ? '' : ' off'}"><div class="ot-h"><b>${t.name}</b>${capTxt}<span class="ot-p">${ch}</span></div><div class="ot-i">${cells}</div></li>`;
-    }).join('')}</ul><p>Выпал уровень — выбираете любой приз из его ряда. «₽ бонусами» — для тех, кому донат не нужен: ими оплачивают любые товары. Количество подарков меняется. Здесь показаны шансы с учётом остатков. Перед открытием проверьте условия и личный лимит.</p>`;
+    }).join('')}</ul><p>Выберите один приз из выпавшего ряда. Шансы зависят от того, сколько подарков осталось. Перед открытием проверьте условия и свой лимит.</p>`;
     if (odds !== oddsHtml) { oddsHtml = odds; $('#oddsb').innerHTML = odds; }
   }
-  function decorate() {
-    for (const g of $$('.ny-wrap .garland')) {
-      const w = Math.ceil(g.getBoundingClientRect().width);
-      if (!w || g._w === w) continue;
-      g._w = w;
-      const n = Math.max(4, Math.round(w / 46)), s = w / n, cols = ['#ffcb52', '#7cc4ff', '#ff8fb8', '#8ef0b6', '#c9a8ff'];
-      let d = 'M0 4', bulbs = '';
-      for (let i = 0; i < n; i++) {
-        const mx = (i * s + s / 2).toFixed(1), c = cols[i % cols.length];
-        d += ` Q${mx} 22 ${((i + 1) * s).toFixed(1)} 4`;
-        bulbs += `<g class="bulb" style="animation-delay:${(-(i * 7 % 10) * .36).toFixed(2)}s"><circle cx="${mx}" cy="19.5" r="9" fill="${c}" opacity=".26"/><rect x="${(mx - 2).toFixed(1)}" y="11.5" width="4" height="4" rx="1" fill="#3a3550"/><ellipse cx="${mx}" cy="19.5" rx="3.6" ry="4.8" fill="${c}"/></g>`;
-      }
-      g.innerHTML = `<svg width="${w}" height="30" viewBox="0 0 ${w} 30" aria-hidden="true"><path d="${d}" fill="none" stroke="#4a4560" stroke-width="1.6"/>${bulbs}</svg>`;
-    }
-    for (const s of $$('.ny-wrap .snow')) {
-      const h = s.offsetHeight;
-      if (!h) continue;
-      s.style.setProperty('--h', h + 24 + 'px');
-      if (s.childElementCount) continue;
-      let html = '';
-      for (let i = 0, n = +s.dataset.n || 14; i < n; i++) {
-        const size = (2.5 + Math.random() * 4).toFixed(1);
-        html += `<i style="left:${(Math.random() * 100).toFixed(1)}%;width:${size}px;height:${size}px;opacity:${(.3 + Math.random() * .5).toFixed(2)};--dx:${Math.round(Math.random() * 50 - 25)}px;animation-duration:${(8 + Math.random() * 9).toFixed(1)}s;animation-delay:${(-Math.random() * 17).toFixed(1)}s${RM ? `;top:${(Math.random() * 90).toFixed(0)}%` : ''}"></i>`;
-      }
-      s.innerHTML = html;
-    }
-  }
-
   function summary(data) {
     if (!data?.enabled) return;
     window.__setHoliday?.(data);
@@ -364,7 +336,7 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
       $('#nyPitch').textContent = data.paused
         ? 'Акция приостановлена. Новые оплаты не участвуют. Ранее открытые подарки и полученные призы сохранены.'
         : remaining===0 ? 'Свободные подарки закончились. Ранее открытые подарки сохранены. Проверьте награды за баллы и состояние фонда.'
-        : 'За каждые 100 ₽ покупок получайте снежинку. Соберите пять и откройте подарок с донатом, пополнением Steam или бонусами. Уровень случайный, приз выбираете вы.';
+        : `За каждые ${rub(KEY_RUB)} покупок даём снежинку. Соберите пять и откройте подарок.`;
     }
   }
 
@@ -376,7 +348,7 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
     const title = st.admin ? 'Просмотр для администратора' : !st.active ? 'Уже участвовали в акции?' :
       !st.signedIn ? 'Войдите, чтобы участвовать' : !st.linked ? 'Подключите Telegram' : 'Telegram привязан. Подтвердите участие';
     const hint = st.admin ? 'Управление фондом и заявками доступно в админке.' : st.active
-      ? 'Один участник, один Telegram. Получите 100 баллов за привязку в «Заданиях».'
+      ? 'После привязки Telegram заберите 100 баллов в «Заданиях».'
       : 'Войдите, чтобы посмотреть свои подарки и бонусы.';
     box.innerHTML = `<div class="gate-ic">${gimg('tg')}</div><div class="gate-tx"><b>${title}</b><small>${hint} <a href="#rules">Правила акции</a></small></div>
       ${st.admin ? '<a href="/admin.html#winter" class="ny-cta">В админку</a>' : `<button type="button" class="ny-cta" data-join>${label}</button>`}`;
@@ -453,7 +425,11 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
     $('#nyLoading').hidden = true;
     $('#nyPanels').hidden = false;
     const left = DAYS-st.day+1, n = streak(), ok = st.tg && st.canClaim && !st.frozen;
-    for (const b of $$('[data-pts] b')) b.textContent = num(st.pts);
+    for (const balance of $$('[data-pts]')) {
+      balance.hidden = !st.tg;
+      balance.querySelector('b').textContent = num(st.pts);
+    }
+    $('.evh-stats').hidden = !st.tg;
     $('#stPts span').textContent = `${num(st.pts)}${NB}${ptsW(st.pts)}`;
     $('#stKeys span').textContent = `${num(st.keys)}${NB}${keyW(st.keys)}`;
     $('#stStreak span').textContent = `${n}${NB}${dayW(n)} подряд`;
@@ -471,7 +447,7 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
     $('#bdCal').hidden = !(ok && (!st.opened[st.day] && !ended() || st.s7===1 || st.s14===1 && st.paid>=SUPER_MIN && capLeft()>0));
     $('#bdTasks').textContent = ok && canCount() || '';
     $('#bdShop').textContent = ok && st.paid && !st.pending && SHOP.filter(r=>st.pts>=r.price && IT[r.id] && IT[r.id].v<=capLeft()).length || '';
-    $('#bdKeys').textContent = num(st.keys);
+    $('#bdKeys').textContent = st.keys ? num(st.keys) : '';
     gate(); history(); renderCal(); renderTasks(); renderShop(); renderStage(); renderKeys(); renderFair();
     for (const b of $$('[data-claim]')) b.disabled = !ok;
     const log = $('#nyFundLog');
@@ -479,7 +455,6 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
       ${chances().map(t=>`<tr><td>${t.name}</td><td>${num(t.cap)}</td><td>${num(t.left)}</td><td>${dec(t.eff)} %</td></tr>`).join('')}</tbody></table></div>
       <b>Изменения фонда и паузы · МСК</b><ul>${changes()}<li>${stamp(st.start)} · стартовый фонд ${st.initial.join(' / ')}. Всего 273 подарка.</li></ul>`;
     switchTab(tab);
-    decorate();
   }
 
   function jump() {
@@ -686,8 +661,6 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
       return act('reveal',params);
     }
   });
-  const resize = new ResizeObserver(decorate);
-  for (const x of $$('.ny-wrap .ny-hero,.ny-wrap .evh')) resize.observe(x);
   document.addEventListener('visibilitychange',() => { if (!document.hidden) refresh(); });
   window.addEventListener('pageshow',e => { if (e.persisted) refresh(); });
   setInterval(()=>{ if (active || currentUser || lastView==='home') refresh(); },45000);
@@ -701,7 +674,7 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
       wallet(empty());
       if (root) {
         dialog.close(); dialog.replaceChildren(); root.removeAttribute('aria-busy');
-        for (const el of $$('#nyPanels,#tgGate,#nyHistory,#nyNotice,#fair')) el.hidden=true;
+        for (const el of $$('#nyPanels,#tgGate,#nyHistory,#nyNotice,#fair,.evh-stats')) el.hidden=true;
         for (const el of $$('#stPts span,#stKeys span,#stStreak span,#nyFeedback,#nyHistory,#fbRes,#fbHash')) el.replaceChildren();
         $('#nyLoading').hidden=false;
       }
@@ -712,7 +685,6 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
     lastView = view;
     active = !!root && view==='winter';
     if (!active && dialog?.open) dialog.close();
-    if (view==='home' || active) requestAnimationFrame(decorate);
     if (view==='home' && promo) refresh();
     if (active) {
       pendingAnchor = h!=='#/winter' ? h : '';

@@ -1,16 +1,6 @@
 /* Витрина в стиле Playerok (po.js): главная и карточки товаров на странице игры. */
 .po{margin-top:18px}
 #view-home .hero+.po{margin-top:26px}
-/* Баннер-слайдер на главной — компактнее (примерно на 30% ниже прежнего), сразу под строкой поиска */
-#view-home .slide{padding:34px 48px 46px}
-#view-home .slide h1,#view-home .slide h2{font-size:clamp(26px,2.7vw,40px)}
-#view-home .slide p{margin-top:10px;font-size:15.5px;max-width:520px}
-#view-home .slide .cta{margin-top:18px;padding:12px 22px}
-#view-home .hero .art{min-height:190px}
-#view-home .hero .gem.logo{max-width:120px;max-height:120px}
-#view-home .big-num{font-size:clamp(64px,8vw,124px)}
-#view-home .hero-ctrl{bottom:16px}
-
 /* ───────── Иконки игр ───────── */
 .po-games{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:6px}
 .po-g{display:flex;flex-direction:column;align-items:center;gap:7px;padding:10px 2px 8px;border-radius:18px;text-align:center;font-size:12.5px;font-weight:600;line-height:1.2;min-width:0;transition:background .15s}
@@ -185,11 +175,7 @@ select.po-in option{background:var(--panel-2);color:var(--panel-ink)}
   .po-more-m{display:flex}
   .po-fh .h2{width:100%}
   .po-art b{font-size:22px}
-  #view-home .hero{min-height:318px}
-  #view-home .slide{padding:24px 20px 62px}
-  #view-home .slide p{font-size:14.5px}
-  #view-home .hero .art{height:140px;min-height:0}
-  #view-home .hero .gem.logo{max-width:90px;max-height:90px}
+
   .po-tu-ban{grid-template-columns:minmax(0,1fr);padding:24px 20px 22px;min-height:0}
   .po-tu-ban::before{-webkit-mask:radial-gradient(circle at 92% 18%,#000 0,transparent 220px);mask:radial-gradient(circle at 92% 18%,#000 0,transparent 220px);background:repeating-conic-gradient(from 0deg at 92% 18%,rgba(255,255,255,.075) 0 3deg,transparent 3deg 12deg)}
   .po-tu-art{position:absolute;right:-34px;top:-26px;width:200px;height:190px;opacity:.5;z-index:-1}
@@ -201,10 +187,4 @@ select.po-in option{background:var(--panel-2);color:var(--panel-ink)}
   .po-amt{height:68px;padding-left:18px}
   .po-amt input{font-size:28px}
   .po-amt-s{min-width:48px;height:48px;font-size:21px}
-}
-
-@media (max-width:560px){
-  /* Баннер на телефоне: картинки — фоном, под кнопкой; стрелки и точки читаются на любой картинке */
-  #view-home .hero .art{opacity:.38}
-  #view-home .hero-ctrl{background:rgba(11,11,12,.62);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);border-radius:99px;padding:4px 6px}
 }

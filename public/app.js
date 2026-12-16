@@ -165,8 +165,6 @@
   // Витрина в стиле Playerok (po.js): иконки игр, быстрый виджет пополнения и «Популярное».
   const popular = games.filter(g => g.popular);
   PO.home($('#games'));
-  const words = ['Робуксы', 'UC', 'Steam', 'Кристаллы', 'Осколки', 'Монохромы', 'Лунит', 'VP', 'Алмазы', 'Minecoins', 'Telegram Stars', 'Голда', 'Telegram Premium'];
-  $('#mq').innerHTML = [...words, ...words].map(w => `<span>${w}</span>`).join('');
 
   // Недавние в сайдбаре.
   function renderRecent() {
@@ -252,7 +250,7 @@
       <img src="assets/games/claude.webp" alt="" width="26" height="26">
       <img src="assets/games/gemini.svg" alt="" width="26" height="26">
     </span>
-    <span><b>Подписки на нейросети — в GPT Subs ↗</b><small>ChatGPT, Claude, Gemini · наш первый магазин (gptsubs.com)</small></span>
+    <span><b>Подписки в GPT Subs ↗</b><small>ChatGPT, Claude, Gemini</small></span>
   </a>`;
   // «1 000» и «1000», «ё» и «е» ищутся одинаково, знаки препинания не мешают.
   const norm = s => String(s).toLowerCase().replace(/ё/g, 'е').replace(/(\d)[\s  ]+(?=\d{3}(?!\d))/g, '$1')
@@ -327,15 +325,23 @@
   // ───────── Карусель ─────────
   const slides = $$('.slide');
   const dots = $('#dots');
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   let cur = 0, timer;
   slides.forEach((_, i) => { const d = document.createElement('button'); d.setAttribute('aria-label', 'Слайд ' + (i + 1)); d.onclick = () => go(i, true); dots.appendChild(d); });
   function go(i, byUser) {
     cur = i;
-    slides.forEach((s, j) => s.classList.toggle('on', j === i));
+    slides.forEach((s, j) => {
+      s.classList.toggle('on', j === i);
+      s.inert = j !== i;
+    });
     [...dots.children].forEach((d, j) => d.classList.toggle('on', j === i));
     if (byUser) restart();
   }
-  function restart() { clearInterval(timer); if ($('#hero').hidden) return; timer = setInterval(() => go((cur + 1) % slides.length), 6000); }
+  function restart() {
+    clearInterval(timer);
+    if (hero.hidden || reducedMotion.matches || hero.matches(':focus-within')) return;
+    timer = setInterval(() => go((cur + 1) % slides.length), 6000);
+  }
   const step = d => go((cur + d + slides.length) % slides.length, true);
   $('#heroPrev').onclick = e => { e.stopPropagation(); step(-1); };
   $('#heroNext').onclick = e => { e.stopPropagation(); step(1); };
@@ -354,6 +360,9 @@
     step(1);
   });
   hero.addEventListener('keydown', e => { if (e.key === 'ArrowRight') step(1); if (e.key === 'ArrowLeft') step(-1); });
+  reducedMotion.addEventListener('change', restart);
+  hero.addEventListener('focusin', () => clearInterval(timer));
+  hero.addEventListener('focusout', () => requestAnimationFrame(restart));
   hero.addEventListener('mouseenter', () => clearInterval(timer));
   hero.addEventListener('mouseleave', restart);
   hero.addEventListener('dragstart', e => e.preventDefault());
@@ -373,8 +382,8 @@
   const syncGrHint = () => {
     if (!grHint) return;
     grHint.textContent = user
-      ? 'Можно отправить до 3 запросов в сутки — самые популярные добавим первыми'
-      : 'Для отправки нужен вход в аккаунт — так защищаемся от спама и сможем сообщить, когда добавим игру';
+      ? 'Можно отправить до 3 запросов в сутки.'
+      : 'Войдите, чтобы отправить запрос.';
   };
   async function sendGameRequest(rawQuery, { fromPending = false } = {}) {
     const clean = String(rawQuery || '').replace(/[\x00-\x1F\x7F]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -454,7 +463,7 @@
   let authMode = 'login', afterAuth = null;
   function openAuth(reason, then) {
     afterAuth = then || null;
-    $('#authSub').textContent = reason || 'Чтобы видеть заказы и получать донат быстрее.';
+    $('#authSub').textContent = reason || 'Здесь хранятся ваши заказы и коды.';
     setMode(authMode);
     $('#authErr').hidden = true;
     $('#authModal').hidden = false;
@@ -2082,9 +2091,8 @@
     : { pct: refTerms.pct, discPct: refTerms.discPct, discMax: refTerms.discMax, holdDays: refTerms.holdDays, off: refTerms.gamesOffNames || [] };
   function invHeroHtml(t, d) {
     return `<section class="inv-hero">
-        <div class="pg-eyebrow"><svg class="i"><use href="#i-gift"/></svg><span>Пригласи друга</span></div>
-        <h1>Друзьям — скидка, вам&nbsp;— ${fmtPct(t.pct)} с&nbsp;их&nbsp;покупок</h1>
-        <p>Отправьте другу свою ссылку. Он получит скидку ${fmtPct(t.discPct)} на первую покупку (до ${rub(t.discMax)}), а вы — ${fmtPct(t.pct)} с каждой его покупки, без срока.</p>
+        <h1>${fmtPct(t.pct)} с&nbsp;покупок друзей</h1>
+        <p>Отправьте другу ссылку. Он получит скидку ${fmtPct(t.discPct)} на первую покупку (до ${rub(t.discMax)}). Вы будете получать вознаграждение за каждую его покупку без ограничения по времени.</p>
         ${!d ? '<button class="cta" id="invLogin" type="button">Войти и получить ссылку <svg class="i"><use href="#i-arrow"/></svg></button>'
           : d.on ? `<div class="inv-link">
             <label for="invLink">Ваша ссылка</label>
