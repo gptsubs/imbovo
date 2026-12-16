@@ -426,8 +426,7 @@ body.adm{min-height:100vh}
 .st-tbl summary:hover{color:var(--ink)}
 .st-tbl .adm-table{margin-top:8px;max-height:340px;overflow:auto}
 .st-tbl td.num{font-variant-numeric:tabular-nums}
-:root{--ch-bar:#7b3cff;--ch-neg:#e5484d}
-:root[data-theme="dark"]{--ch-bar:#8f63ff;--ch-neg:#e5484d}
+:root{--ch-bar:#8f63ff;--ch-neg:#e5484d}
 .ch{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:220px auto;column-gap:10px;margin-top:4px}
 .ch-y{position:relative;grid-row:1;grid-column:1;min-width:40px}
 .ch-y span{position:absolute;right:0;transform:translateY(50%);font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}

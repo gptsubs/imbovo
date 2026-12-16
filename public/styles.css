@@ -1,51 +1,5 @@
-/* Vaigame. Каркас: Claude-сайдбар слева + витрина в стиле Playhub. Фиолетовый (аметист) акцент, тёмные «панели» в обеих темах. */
+/* Vaigame. Единая графитовая палитра для магазина и админки. */
 :root{
-  /* Светлая тема — по образцу конкурентов (Zaka-Zaka, Plati, LootBar): светло-серый фон, на нём белые карточки,
-     поля и кнопки шапки с тонкой линией; формы покупки — на белом, тёмными остаются только витрина и подвал. */
-  --bg:#f2f2f6;
-  --surface:#ffffff;
-  --field:#f4f4f8;
-  --side:#eaeaf0;
-  --side-hover:#e0e0e8;
-  --ink:#14131a;
-  --ink-2:#3a3a46;
-  --muted:#5f5f6b;
-  --line:#d9d9e2;
-  --chip:#e7e7ee;
-  --chip-hover:#dcdce5;
-  --top:rgba(242,242,246,.86);
-  --btn:#ffffff;
-  --btn-ink:var(--ink);
-  --btn-line:var(--line);
-  --card-shadow:0 1px 2px rgba(20,19,26,.05),0 12px 32px -18px rgba(20,19,26,.22);
-  /* Тёмные панели (баннер, промо, подвал; в тёмной теме — и формы покупки) */
-  --panel:#17151f;
-  --panel-2:#221f2c;
-  --panel-line:#2f2b3a;
-  --panel-ink:#ffffff;
-  --panel-ink-2:#d6d6dc;
-  --panel-muted:#a3a0b1;
-  --panel-ph:#6f6f77;
-  --panel-hi:#55555c;
-  --panel-accent:#a98bff;
-  --panel-ok:#4cc777;
-  --panel-err:#ff8f93;
-  --lime:#7b3cff;
-  --lime-hi:#a98bff;
-  --lime-ink:#ffffff;
-  --lime-2:#6a2ff0;
-  --danger:#e5484d;
-  --ok:#2fa84f;
-  --warn:#d68a00;
-  --shadow:0 20px 50px -20px rgba(0,0,0,.35);
-  --radius:28px;
-  --side-w:264px;
-  --display:'Unbounded',system-ui,sans-serif;
-  --body:'Onest',system-ui,sans-serif;
-  color-scheme:light;
-}
-:root[data-theme="dark"]{
-  /* Тёмная тема: не чистый чёрный, а графит; карточки, поля и чипы — ступенями светлее фона (как у Playerok, DTF) */
   --bg:#0f0f13;
   --surface:#1a1a21;
   --field:#25252d;
@@ -65,14 +19,31 @@
   --panel:#1a1a21;
   --panel-2:#25252d;
   --panel-line:#34343e;
+  --panel-ink:#ffffff;
+  --panel-ink-2:#d6d6dc;
+  --panel-muted:#a3a0b1;
+  --panel-ph:#6f6f77;
+  --panel-hi:#55555c;
+  --panel-accent:#a98bff;
+  --panel-ok:#4cc777;
+  --panel-err:#ff8f93;
+  --lime:#7b3cff;
+  --lime-hi:#a98bff;
+  --lime-ink:#ffffff;
   --lime-2:#a98bff;
+  --danger:#e5484d;
+  --ok:#2fa84f;
+  --warn:#d68a00;
   --shadow:0 20px 50px -20px rgba(0,0,0,.8);
+  --radius:28px;
+  --side-w:264px;
+  --display:'Unbounded',system-ui,sans-serif;
+  --body:'Onest',system-ui,sans-serif;
   color-scheme:dark;
 }
 *{box-sizing:border-box;margin:0;padding:0}
 html{scroll-behavior:smooth;background:var(--bg)}
 body{font-family:var(--body);background:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased;overflow-x:hidden}
-:root.theme-switching,:root.theme-switching *,:root.theme-switching *::before,:root.theme-switching *::after{transition:none!important}
 a{color:inherit;text-decoration:none}
 button,input{font:inherit;color:inherit}
 button{border:0;background:none;cursor:pointer}
@@ -88,8 +59,7 @@ svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-widt
 .soc:disabled{opacity:.6;pointer-events:none}
 .soc-telegram{background:#27A7E7;border-color:#27A7E7;color:#fff;grid-column:1/-1}
 .soc-telegram:hover{border-color:#1b8fc9;background:#1f9bd9}
-.soc-google svg{color:#4285F4}.soc-steam svg{color:#1b2838}.soc-discord svg{color:#5865F2}
-:root[data-theme="dark"] .soc-steam svg{color:#c7d5e0}
+.soc-google svg{color:#4285F4}.soc-steam svg{color:#c7d5e0}.soc-discord svg{color:#5865F2}
 .soc-note{font-size:12px;color:var(--muted);margin-top:10px;line-height:1.45}
 .soc-note a{text-decoration:underline}
 .or{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:13px;margin:16px 0 4px}
@@ -113,10 +83,8 @@ svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-widt
 .side-sep,.side-foot::before{content:"";display:block;height:2px;border-radius:2px;background:linear-gradient(90deg,#3b1fb8 0%,#7b3cff 35%,#b79bff 70%,rgba(183,155,255,0) 100%)}
 .side-sep{margin:2px 0 10px;flex:none}
 .nav{display:flex;flex-direction:column;gap:2px}
-.nav a,.nav button.side-theme{display:flex;align-items:center;gap:12px;padding:9px 12px;min-height:38px;border-radius:10px;font-size:14.5px;line-height:20px;color:var(--ink-2);white-space:nowrap;overflow:hidden;flex:none;width:100%;text-align:left}
-.nav a:hover,.nav button.side-theme:hover{background:var(--side-hover);color:var(--ink)}
-.nav button.side-theme{display:none}
-.nav button.side-theme svg{pointer-events:none}
+.nav a{display:flex;align-items:center;gap:12px;padding:9px 12px;min-height:38px;border-radius:10px;font-size:14.5px;line-height:20px;color:var(--ink-2);white-space:nowrap;overflow:hidden;flex:none;width:100%;text-align:left}
+.nav a:hover{background:var(--side-hover);color:var(--ink)}
 .nav a.active{background:var(--surface);color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.06),0 0 0 1px var(--line)}
 .nav a .lbl{overflow:hidden;text-overflow:ellipsis}
 .nav a .badge{margin-left:auto;font-size:11px;font-weight:700;background:var(--lime);color:var(--lime-ink);padding:2px 7px;border-radius:99px;flex:none}
@@ -196,24 +164,6 @@ body.collapsed .side-head{flex-direction:column;gap:8px;padding:4px 0 12px}
 .bal b{font-weight:700;font-size:15px;font-variant-numeric:tabular-nums}
 .bal-plus{width:40px;height:40px;border-radius:13px;background:var(--lime);color:var(--lime-ink);display:grid;place-items:center;flex:none;margin-left:2px}
 .bal-plus svg.i{width:18px;height:18px;stroke-width:2.2}
-.theme-dark-ico{display:none}
-:root[data-theme="dark"] .theme-dark-ico{display:block}
-:root[data-theme="dark"] .theme-light-ico{display:none}
-
-/* ───────── Светлая тема: белые слои, как у конкурентов ───────── */
-/* Поиск и кнопка меню — белые с тонкой линией (кнопки темы, баланса и профиля — через --btn) */
-:root:not([data-theme="dark"]) .search{background:var(--surface);border-color:var(--line)}
-:root:not([data-theme="dark"]) .search:focus-within{border-color:var(--ink)}
-:root:not([data-theme="dark"]) .mobile-menu{background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)}
-/* Рабочие панели — виджет пополнения, «Ваш заказ», баланс, запрос игры, помощь — белые карточки:
-   у всех конкурентов покупка идёт на светлом. Тёмными остаются витрина (баннер, промо GPT Subs), подвал,
-   cookie и панель покупки внизу экрана на телефоне. */
-:root:not([data-theme="dark"]) :is(.po-quick,.card.dark,.acc-bal,.game-req,.help-card){
-  --panel:var(--surface);--panel-2:var(--field);--panel-line:var(--line);--panel-ink:var(--ink);--panel-ink-2:var(--ink-2);
-  --panel-muted:var(--muted);--panel-ph:#8b8b97;--panel-hi:#c4c4cf;--panel-accent:var(--lime-2);--panel-ok:var(--ok);--panel-err:var(--danger);
-  border:1px solid var(--line);box-shadow:var(--card-shadow)}
-:root:not([data-theme="dark"]) .po-qt{border-right:1px solid var(--line)}
-:root:not([data-theme="dark"]) .po-qt button.on{background:var(--surface);box-shadow:0 1px 2px rgba(20,19,26,.08),inset 0 0 0 1px var(--line)}
 
 .chips{display:flex;gap:8px;overflow-x:auto;padding:6px 0 4px;scrollbar-width:none}
 .chips::-webkit-scrollbar{display:none}
@@ -221,8 +171,7 @@ body.collapsed .side-head{flex-direction:column;gap:8px;padding:4px 0 12px}
 .chip span{color:var(--muted);font-weight:500;font-size:13px}
 .chip:hover{background:var(--chip-hover)}
 .chip.on{background:var(--ink);color:var(--bg)}
-.chip.on span{color:var(--lime-hi)}
-:root[data-theme="dark"] .chip.on span{color:var(--lime)}
+.chip.on span{color:var(--lime)}
 
 /* ───────── Баннер ───────── */
 .hero{position:relative;display:grid;margin-top:22px;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:pointer;touch-action:pan-y;outline:none;border-radius:var(--radius);background:var(--panel);color:var(--panel-ink);overflow:hidden;min-height:360px;isolation:isolate;border:1px solid var(--panel-line)}
@@ -737,10 +686,8 @@ footer{margin-top:72px;background:var(--panel);color:var(--panel-ink);border-rad
   body.collapsed .brand .stk{display:flex}
   body.collapsed .side-head{flex-direction:row;gap:0;padding:4px 4px 12px}
   .collapse-btn{display:none}
-  .nav button.side-theme{display:flex}
   .mobile-menu{display:grid;place-items:center;flex:none;width:52px;height:52px;border-radius:16px;background:var(--chip)}
   .wrap{padding:16px max(16px,env(safe-area-inset-right,0px)) 0 max(16px,env(safe-area-inset-left,0px))}
-  .top-actions .sq.opt{display:none}
   .sq{width:52px;height:52px;border-radius:16px}
   /* В телефоне: вошёл — в шапке баланс (аккаунт в меню), гость — кнопка входа */
   .bal{height:52px;border-radius:16px;padding:0 14px;gap:8px}
@@ -836,9 +783,6 @@ footer{margin-top:72px;background:var(--panel);color:var(--panel-ink);border-rad
 .inv-from{margin-top:14px;padding:12px 16px;border-radius:16px;background:var(--surface);border:1px solid var(--line);font-size:14.5px;line-height:1.5;color:var(--ink-2)}
 .inv-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:14px;margin-top:14px}
 .inv-bal{border-radius:var(--radius);background:var(--panel);color:var(--panel-ink);border:1px solid var(--panel-line);padding:24px 26px;display:flex;flex-direction:column;align-items:flex-start}
-:root:not([data-theme="dark"]) .inv-bal{
-  --panel:var(--surface);--panel-2:var(--field);--panel-line:var(--line);--panel-ink:var(--ink);--panel-muted:var(--muted);--panel-accent:var(--lime-2);
-  box-shadow:var(--card-shadow)}
 .inv-bal>span{color:var(--panel-muted);font-size:14px}
 .inv-bal>b{font:800 40px var(--display);letter-spacing:-.04em;color:var(--panel-accent);font-variant-numeric:tabular-nums;margin-top:2px}
 .inv-bal>b.neg{color:var(--danger)}

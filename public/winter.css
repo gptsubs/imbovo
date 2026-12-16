@@ -309,13 +309,12 @@
 /* Задания */
 .ny-wrap .tbtn.late{color:var(--mut);background:var(--chip);display:inline-flex;align-items:center;justify-content:center;cursor:default}
 .ny-wrap .task.late .ic,.ny-wrap .task.late .tx,.ny-wrap .task.late .rw{opacity:.55}
-.ny-wrap .rw.k{color:#1f6fd6}
-:root[data-theme="dark"] .ny-wrap .rw.k{color:#7cc4ff}
+.ny-wrap .rw.k{color:#7cc4ff}
 /* Награды */
 .ny-wrap .lock-note{margin-top:12px;padding:10px 14px;border-radius:14px;background:var(--field);border:1px dashed var(--line);color:var(--ink-2);font-size:13.5px}
 .ny-wrap .rwd .pic img.gi{width:48px;height:48px;border-radius:14px;box-shadow:0 0 0 1px var(--line),0 6px 14px -6px rgba(40,20,90,.35)}
 .ny-wrap .rwd.item b{font-size:15.5px}
-/* Выбор приза: в подарке (тёмная витрина) и под стриком (светлая карточка) */
+/* Выбор приза в подарке и за серию посещений */
 .ny-wrap .pick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:6px;text-align:left}
 .ny-wrap .ch-opt{display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:10px;align-items:center;padding:7px 10px 7px 7px;border-radius:14px;background:var(--panel-2);border:1px solid var(--panel-line);color:var(--panel-ink);min-width:0;transition:border-color .15s,transform .15s}
 .ny-wrap .ch-opt:hover{border-color:var(--vg-hi);transform:translateY(-1px)}
@@ -323,11 +322,11 @@
 .ny-wrap .ch-opt small{display:block;font-size:11.5px;color:var(--panel-muted);line-height:1.25;margin-top:1px}
 .ny-wrap .ch-opt em{font-style:normal;font-size:12px;color:var(--panel-muted);font-variant-numeric:tabular-nums;white-space:nowrap}
 .ny-wrap .ch-opt[aria-pressed="true"]{border-color:var(--pz,var(--vg-hi));box-shadow:0 0 0 1.5px var(--pz,var(--vg-hi)) inset;background:color-mix(in srgb,var(--pz,#a98bff) 14%,var(--panel-2))}
-.ny-wrap .pick.light .ch-opt{background:var(--surface);border-color:var(--line);color:var(--ink)}
+.ny-wrap .pick.streak-prize .ch-opt{background:var(--surface);border-color:var(--line);color:var(--ink)}
 .ny-wrap .ch-opt:disabled,.ny-wrap .ch-opt:disabled:hover{opacity:.45;cursor:not-allowed;transform:none;border-color:var(--panel-line)}
-.ny-wrap .pick.light .ch-opt:disabled{border-color:var(--line)}
-.ny-wrap .pick.light .ch-opt small,.ny-wrap .pick.light .ch-opt em{color:var(--mut)}
-.ny-wrap .pick.light .ch-opt[aria-pressed="true"]{border-color:#ff8a1f;box-shadow:0 0 0 1.5px #ff8a1f inset;background:color-mix(in srgb,#ff9f43 10%,var(--surface))}
+.ny-wrap .pick.streak-prize .ch-opt:disabled{border-color:var(--line)}
+.ny-wrap .pick.streak-prize .ch-opt small,.ny-wrap .pick.streak-prize .ch-opt em{color:var(--mut)}
+.ny-wrap .pick.streak-prize .ch-opt[aria-pressed="true"]{border-color:#ff8a1f;box-shadow:0 0 0 1.5px #ff8a1f inset;background:color-mix(in srgb,#ff9f43 10%,var(--surface))}
 .ny-wrap .chb-stage .pick{margin-top:4px}
 /* Приз: значки игр выпавшего уровня веером */
 .ny-wrap .pz-ic{display:flex;justify-content:center;width:auto;height:auto}

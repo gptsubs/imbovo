@@ -1,79 +1,61 @@
 /* Сезонное оформление Vaigame. Подключается одним link, без изменений
    в обычной теме, верстке каталога и обработчиках заказа. */
 :root {
-  --bg:#f1f5ff; --side:#e9efff; --side-hover:#dae4fc;
-  --field:#f2f5ff; --ink:#171931; --ink-2:#383d5a; --muted:#596385;
-  --chip:#e0e8fb; --chip-hover:#d5ddf9; --line:#d5def2;
-  --top:rgba(241,245,255,.89); --card-shadow:0 6px 24px -10px #30418529;
-  --icy:#6850ce; --ice-tint:#c3d6ff69; --veil:#9c85f829; --teal:#5cc7dd24;
-  --twilight:linear-gradient(112deg,#5832d8 0%,#7838f8 50%,#8740ef 100%);
+  --ribbon:linear-gradient(112deg,#b80f29,#de2035 66%,#ce1026);
+  --veil:#de20351a; --glow:#ff33442e;
   --mist:url('assets/holiday/flurry.svg');
+  --status-accent:var(--lime); --status-text:var(--lime-2);
+  --btn:var(--chip); --btn-ink:var(--ink); --btn-line:var(--line);
+  --panel-muted:#acaab4; --panel-ph:#9a99a4;
 }
-:root,:root[data-theme="dark"] {
-  --panel:#151934; --panel-2:#212746; --panel-line:#323959;
-  --panel-muted:#b4bcdd; --panel-ink-2:#e3e7ff; --panel-ph:#99a3c6; --panel-hi:#a7b3df;
-  --panel-accent:#bea8ff; --lime-hi:#bda4ff;
+/* Оставляем штатные цвета статусов оплаты и рабочих элементов админки. */
+body:not(.adm),.adm-top,#waStyle {
+  --lime:#cf1d34; --lime-2:#ff737b; --lime-hi:#ff8586;
+  --panel-accent:var(--lime-hi);
 }
-:root[data-theme="dark"] {
-  --bg:#0b0e1e; --surface:#171c32; --field:#202741;
-  --side:#0e1226; --side-hover:#202641; --line:#2c3453;
-  --ink:#f3f5ff; --ink-2:#d9def3; --muted:#a6afcf;
-  --chip:#202742; --chip-hover:#2a3454; --top:rgba(11,14,30,.88);
-  --btn:#202844; --btn-ink:#f6f7ff; --btn-line:#354164;
-  --lime-2:#b59aff; --icy:#a0defe; --ice-tint:#76cfff1c; --veil:#6b51e727; --teal:#2fbde217;
-  --card-shadow:0 10px 24px -17px #030417bf;
-}
+.st:is(.paying,.act,.wd-processing) {--lime:var(--status-accent); --lime-2:var(--status-text)}
 
 /* Снег остаётся за контентом. Движение только на открытых участках фона. */
 body {isolation:isolate; min-height:100vh}
-body::before,body:not(.adm)::after {
-  content:""; position:fixed; z-index:-1; inset:0; pointer-events:none;
-}
-body::before {
-  background:radial-gradient(ellipse at 86% -10%,var(--veil),transparent 54%),
-             radial-gradient(ellipse at 15% 23%,var(--teal),transparent 55%);
-}
 body:not(.adm)::after {
-  top:-375px; background:var(--mist) repeat; opacity:.34;
+  content:""; position:fixed; z-index:-1; inset:-375px 0 0; pointer-events:none;
+  background:var(--mist) repeat; opacity:.34; filter:grayscale(.8);
   mask-image:linear-gradient(90deg,black,rgba(0,0,0,.32) 49%,black);
 }
-:root:not([data-theme="dark"]) body:not(.adm)::after {opacity:.68}
 @media (prefers-reduced-motion:no-preference) and (update:fast) {
   body:not(.adm)::after {animation:vg-flurry 40s linear infinite}
 }
 @keyframes vg-flurry {to {transform:translateY(375px)}}
 
 /* Шапка и навигация */
-.side {
-  background:radial-gradient(ellipse 280px 230px at 10% 0,var(--veil),transparent),
-             radial-gradient(ellipse 250px 170px at 80% 101%,var(--teal),transparent),var(--side);
-}
 .side-head {overflow:visible}
 .recent::after {
   content:""; flex:0 1 124px; min-height:0; margin-top:auto;
   background:url('assets/holiday/woods.svg') center bottom/contain no-repeat; pointer-events:none;
+  filter:grayscale(.8) sepia(.17);
 }
 .brand {position:relative}
+.brand img {filter:hue-rotate(95deg) saturate(1.2)}
 .brand::after,.mobile-menu::after {
   content:""; position:absolute; width:31px; height:23px; left:0; top:-11px;
   pointer-events:none; background:url('assets/holiday/hat.svg') center/contain no-repeat;
-  filter:drop-shadow(0 1px 2px #14255b47);
+  filter:drop-shadow(0 1px 2px #10090c55);
 }
 .mobile-menu {position:relative}
 .mobile-menu::after {left:-4px; top:-9px; transform:rotate(-12deg)}
 .side-sep {
   height:31px; margin:-11px -12px 6px; border-radius:0;
-  background:url('assets/holiday/lights.svg') center top/100% 100% no-repeat;
+  background:url('assets/holiday/lights.svg?v=2') center top/100% 100% no-repeat;
 }
 .nav a[data-nav="winter"] {
-  background:linear-gradient(110deg,var(--ice-tint),var(--veil));
+  background:linear-gradient(110deg,var(--glow),var(--veil));
   color:var(--ink); font-weight:650;
 }
-.nav a[data-nav="winter"] svg.i {color:var(--icy)}
+.nav a[data-nav="winter"] svg.i {color:var(--lime-2)}
 .nav a[data-nav="winter"]:is(.active,:hover) {
-  background:var(--twilight); color:#fff; box-shadow:0 6px 15px -10px #7243fd;
+  background:var(--ribbon); color:#fff; box-shadow:0 6px 15px -10px #9a1526;
 }
-.nav a[data-nav="winter"]:is(.active,:hover) svg.i {color:#b4efff}
+.nav a[data-nav="winter"]:is(.active,:hover) svg.i {color:#fff4ea}
 .nav a[data-nav="winter"]::after {
   content:""; margin-left:auto; width:24px; height:19px;
   background:linear-gradient(145deg,#fff1ad,#f7ab39);
@@ -83,7 +65,14 @@ body:not(.adm)::after {
   body.collapsed .side-sep {height:20px; margin:-9px -12px 4px; background-size:150px auto}
   body.collapsed .nav a[data-nav="winter"]::after {display:none}
 }
-.side-foot::before {background:linear-gradient(90deg,#6e46ff,#978af7,#58d3e1,transparent)}
+.side-foot::before {background:linear-gradient(90deg,#af0e22,#ff5660,#ffcc85,transparent)}
+.side-promo,.suggest a.sug-promo,.promo-gpt {
+  background:radial-gradient(95% 120% at 100% 0,var(--glow),transparent 76%),var(--panel);
+}
+.suggest a.sug-promo:is(:hover,.hl),.pg-card:hover {background:#39191f}
+.sp-tag,.pg-eyebrow {color:#ffd69a; background:#ffbe5514; border-color:#ffbe553d}
+.side-promo:hover {box-shadow:0 12px 24px -14px #b71a2f99}
+.new-panel::before {background:radial-gradient(circle,var(--glow),transparent 65%)}
 .top {
   background:linear-gradient(90deg,transparent 0,var(--top) 12%,var(--top) 90%,transparent);
   border-radius:24px;
@@ -91,7 +80,10 @@ body:not(.adm)::after {
 .search {border-color:var(--line); box-shadow:var(--card-shadow)}
 .search:focus-within {border-color:var(--lime-2)}
 .catalog-btn,.chip.on,.cta:not(.ghost),.bal-plus,.ny-wrap .ny-cta,.po-seg button.on {
-  color:white; background-image:var(--twilight);
+  color:white; background-image:var(--ribbon);
+}
+.cta:not(.ghost,:disabled):hover,.ny-wrap .ny-cta:hover:not(:disabled),.ny-wrap .rbtn.go:hover {
+  box-shadow:0 9px 24px -9px #ce1026a6;
 }
 .catalog-btn,.po-g .po-gi {position:relative}
 .catalog-btn::before,.po-g .po-gi::before,.g-head::before {
@@ -100,23 +92,21 @@ body:not(.adm)::after {
   filter:drop-shadow(0 1px 1.5px #578ada45);
 }
 .catalog-btn::before {top:-8px; left:0; width:64px; height:15px}
-:root[data-theme] .chip.on span {color:#eee6ff}
-:root[data-theme="dark"] .top-actions :is(.sq,.bal) {background:linear-gradient(145deg,#262d4a,#1c233a)}
-:root[data-theme="dark"] .top-actions :is(.sq,.bal):hover {box-shadow:inset 0 0 0 1px #9181df}
+.chip.on span {color:#ffebeb}
+.top-actions :is(.sq,.bal):hover {box-shadow:inset 0 0 0 1px #965057}
 
 /* Витрина и календарь. Под исходной иллюстрацией остаётся обычный баннер. */
 #nyPromo,#view-winter {container-type:inline-size}
 .ny-wrap :is(.ny-hero,.evh) {
-  --sky:#101342;
-  background:radial-gradient(ellipse 56% 125% at 1% 120%,#462676,transparent),var(--sky);
-  border-color:#766fc17d; box-shadow:0 12px 40px -22px #301b85a8;
+  background:radial-gradient(ellipse 56% 125% at 1% 120%,#5a101b,transparent),#170f14;
+  border-color:#a44d484d; box-shadow:0 12px 40px -22px #460a146b;
 }
 .ny-wrap .ny-hero {min-height:clamp(280px,29cqw,350px)}
 .ny-wrap .ny-hero::before,.ny-wrap .evh::before {
   content:""; position:absolute; bottom:0; right:0; pointer-events:none;
   height:100%; max-height:36cqw; aspect-ratio:1881 / 836;
   --fade-x:38%; --fade-y:5%;
-  background:url('assets/holiday/tree.webp') center/100% 100% no-repeat;
+  background:url('assets/holiday/tree-red.webp') center/100% 100% no-repeat;
   --veil-x:linear-gradient(90deg,transparent,#000 var(--fade-x));
   --veil-y:linear-gradient(180deg,transparent,#000 var(--fade-y));
   -webkit-mask-image:var(--veil-x),var(--veil-y);
@@ -125,31 +115,51 @@ body:not(.adm)::after {
   mask-composite:intersect;
 }
 .ny-wrap .evh::before {
-  aspect-ratio:1962 / 801; max-height:35cqw;
+  aspect-ratio:1964 / 801; max-height:35cqw;
   --fade-x:51%; --fade-y:16%;
-  background-image:url('assets/holiday/village.webp');
+  background-image:url('assets/holiday/village-red.webp');
 }
-.ny-wrap .ny-hero::after,.ny-wrap .evh::after {background:var(--mist); opacity:.24; z-index:0}
+.ny-wrap .ny-hero::after,.ny-wrap .evh::after {background:var(--mist); opacity:.24; z-index:0; filter:grayscale(1)}
 .ny-wrap .ny-art,.ny-wrap .evh-art {display:none}
 .ny-wrap .garland {width:54%; mask-image:linear-gradient(90deg,#000 67%,transparent)}
+.ny-wrap .garland path {stroke:#65423b}
+.ny-wrap .bulb {color:#ffd47c}
+.ny-wrap .bulb:nth-of-type(even) {color:#ff4351}
+.ny-wrap .bulb:nth-of-type(4n+3) {color:#fff3dc}
+.ny-wrap .bulb :is(circle,ellipse) {fill:currentColor}
+.ny-wrap .bulb rect {fill:#764a36}
 .ny-wrap .ny-slide {grid-template-columns:minmax(0,51%) 1fr; padding:44px 4% 40px}
 .ny-wrap .ny-slide :is(h1,h2),.ny-wrap .evh h1 {font-size:clamp(25px,3.55cqw,43px); line-height:1.08}
 .ny-wrap .ny-slide em,.ny-wrap .evh em {
-  color:#b9daff;
-  background:linear-gradient(100deg,#adf4ff,#b9ccff 42%,#c49dff);
+  color:#ff636e;
+  background:linear-gradient(105deg,#ff9c81,#ff585f 52%,#ff3846);
   background-clip:text; -webkit-text-fill-color:transparent;
 }
-.ny-wrap .ny-slide p,.ny-wrap .evh-how li {color:#e1e5ff}
+.ny-wrap .ny-slide p,.ny-wrap .evh-how li {color:#f3e8e8}
 .ny-wrap .ny-slide p {font-size:clamp(14px,1.39cqw,17px); line-height:1.5; max-width:475px}
 .ny-wrap .hero-date {
-  top:20px; bottom:auto; right:22px; background:#0f143d9c;
-  border-color:#d6e5ff4d; backdrop-filter:blur(8px);
+  top:20px; bottom:auto; right:22px; background:#170b0fd4;
+  border-color:#ffdbc159; backdrop-filter:blur(8px);
 }
-.ny-wrap .ny-slide .ny-cta {margin-top:22px; box-shadow:inset 0 1px #debeff66,0 6px 18px -8px #854bff}
+.ny-wrap .ny-slide .ny-cta {margin-top:22px; box-shadow:inset 0 1px #ffccac66,0 6px 18px -8px #e3162c}
 .ny-wrap .evh {grid-template-columns:minmax(0,55%) 1fr; padding:44px 3.8% 30px}
-.ny-wrap .evh .eyebrow {color:#d8eaff; border-color:#b8d7ff63; background:#789cff24}
-.ny-wrap .evh .stat {background:#121641a8; border-color:#bec8ff4d}
+.ny-wrap .eyebrow {color:#ffdb9e; border-color:#ffc06952; background:#e898341a}
+.ny-wrap .evh .stat {background:#190e12de; border-color:#ffdfcd42}
 .ny-wrap .ny-tabs,.ny-wrap .ny-card,.ny-wrap .chb {box-shadow:var(--card-shadow)}
+.ny-wrap :focus-visible {outline-color:var(--lime-2)}
+.ny-wrap .gate {background:var(--surface); border-color:var(--line)}
+.ny-wrap .bdg.key {background:var(--vg)}
+#ic-gift rect[fill="#7b3cff"] {fill:#cf1d34}
+#ic-gift rect[fill="#9a6bff"] {fill:#ff4852}
+.ny-wrap .door.c0 {background:linear-gradient(155deg,#d32237,#980d24)}
+.ny-wrap .door.c1 {background:linear-gradient(155deg,#384044,#23252c)}
+.ny-wrap .door.c3 {background:linear-gradient(155deg,#18705a,#104437)}
+.ny-wrap .door::before {opacity:.08}
+.ny-wrap .chb {background:radial-gradient(55% 78% at 24% 50%,var(--glow),transparent),var(--panel)}
+.ny-wrap .stage {--pz:var(--lime-hi)}
+.ny-wrap .ot {--rc:var(--lime-hi)}
+.ny-wrap .rar-common {--c1:#ec2a38; --c2:#b60e23; --c3:#5c091b}
+.ny-wrap .rar-epic {--m1:#ec2a38; --m2:#a10a21}
 @container (max-width:820px) {
   .ny-wrap .ny-slide {padding-block:39px 28px}
   .ny-wrap .ny-slide :is(h1,h2) {font-size:clamp(23px,3.65cqw,29px)}
@@ -157,9 +167,10 @@ body:not(.adm)::after {
   .ny-wrap .evh-how li {font-size:14px}
   .ny-wrap .hero-date {font-size:12px; height:29px; right:15px; top:14px}
 }
-@container (620px < width <= 900px) {
+@container (width > 620px) {
   .ny-wrap .evh::before {
-    --veil-x:linear-gradient(90deg,transparent 8%,#0004 46%,#000 62%);
+    /* Граница текста зависит от ширины всего баннера, а не от высоты иллюстрации. */
+    --veil-x:linear-gradient(to left,#000 33cqw,#0003 44cqw,transparent 68cqw);
   }
 }
 @container (max-width:620px) {
@@ -189,15 +200,14 @@ body:not(.adm)::after {
 .po-g:nth-child(3n) .po-gi::before {transform:scaleX(-1); right:0; left:auto; width:35px}
 .po-g .po-gi:has(.po-new)::before {transform:none; width:28px; left:3px}
 .po-new {z-index:2}
-.po-gi img,.po-plus {box-shadow:0 0 0 1px var(--line),0 6px 12px -8px #2c488c70}
+.po-gi img,.po-plus {box-shadow:0 0 0 1px var(--line),0 6px 12px -8px #19151c70}
 .po-g:hover .po-gi {transform:translateY(-2px)}
-.po-c:hover .po-art,.po-card:not(.on):hover .po-art {box-shadow:0 8px 26px -14px #537ace9c}
+.po-c:hover .po-art,.po-card:not(.on):hover .po-art {box-shadow:0 8px 26px -14px #ad1d2b99}
 .po-quick,.card.dark.summary,.help-card,.acc-bal,.game-req {
   background-image:radial-gradient(ellipse 290px 145px at 100% 0,var(--veil),transparent);
   box-shadow:inset 0 0 0 1px var(--panel-line);
 }
-.po-qf {background-image:linear-gradient(115deg,transparent 60%,var(--teal))}
-.po-qt {background:linear-gradient(to bottom,var(--panel-2),var(--ice-tint))}
+.po-qt {background:linear-gradient(to bottom,var(--panel-2),var(--veil))}
 .po-quick .po-qf h3,.summary>h3 {color:var(--panel-ink)}
 :is(.po-fh,.sec-head)>.h2::after,.rv-page .page-h1::after,.summary>h3::after {
   content:""; display:inline-block; width:.9em; height:.9em; vertical-align:baseline;
@@ -206,7 +216,7 @@ body:not(.adm)::after {
 .g-head {
   position:relative; padding:24px clamp(120px,20%,240px) 24px 24px; border-radius:var(--radius);
   border:1px solid var(--line);
-  background:url('assets/holiday/baubles.webp') top right /min(25%,280px) auto no-repeat,
+  background:url('assets/holiday/baubles-red.webp') top right /min(25%,280px) auto no-repeat,
              radial-gradient(ellipse 65% 240% at 92% 10%,var(--veil),transparent),var(--surface);
   box-shadow:var(--card-shadow); overflow:hidden;
 }
@@ -214,7 +224,7 @@ body:not(.adm)::after {
 .g-head::before {top:calc(50% - 65px); left:28px; width:76px; height:18px}
 .g-head h1 {font-size:clamp(26px,3.2vw,42px)}
 .po-tu-ban {
-  background:linear-gradient(108deg,#100d31,#121c52 52%,#234985);
+  background:linear-gradient(108deg,#16151b,#2a1218 52%,#871427);
 }
 .po-tu-ban::after,.inv-hero::before,.promo-gpt::after {
   content:""; pointer-events:none; position:absolute; inset:0; opacity:.5;
@@ -224,42 +234,41 @@ body:not(.adm)::after {
 .po-tu-txt::before {
   content:""; position:absolute; pointer-events:none; height:27px;
   top:-34px; left:-44px; width:100%;
-  background:url('assets/holiday/lights.svg') top left/210px 27px repeat-x;
+  background:url('assets/holiday/lights.svg?v=2') top left/210px 27px repeat-x;
   mask-image:linear-gradient(90deg,black 60%,transparent);
 }
 .po-tu-art,.pg-cards {z-index:1}
 .inv-hero {
-  background:url('assets/holiday/baubles.webp') top right / min(36%,360px) auto no-repeat,
-             radial-gradient(ellipse 65% 110% at 100% 0,#452679,transparent),var(--panel);
+  background:url('assets/holiday/baubles-red.webp') top right / min(36%,360px) auto no-repeat,
+             radial-gradient(ellipse 65% 110% at 100% 0,#74121d,transparent),var(--panel);
 }
 .inv-hero>h1,.inv-hero>p {max-width:70%}
 .inv-hero>* {position:relative}
-.blank {background:linear-gradient(130deg,var(--surface),var(--ice-tint))}
+.blank {background:linear-gradient(130deg,var(--surface),var(--veil))}
 .rv,.order,.step,.acc-ref,.po-reg,.ny-wrap .ny-card {border-color:var(--line)}
 footer {
   position:relative; container-type:inline-size;
-  background:radial-gradient(ellipse 65% 110% at 100% 100%,#1e3665,transparent),
-             radial-gradient(ellipse 80% 130% at 10% 110%,#39215f,transparent),#10152c;
+  background:radial-gradient(ellipse 68% 115% at 100% 100%,#520d19,transparent),#16151a;
 }
 footer::before {
   content:""; position:absolute; top:-1px; left:22px; right:22px; height:31px;
-  pointer-events:none; background:url('assets/holiday/lights.svg') repeat-x center/240px 31px;
+  pointer-events:none; background:url('assets/holiday/lights.svg?v=2') repeat-x center/240px 31px;
 }
 .f-big {
   font-size:min(17.7cqw,220px); line-height:1.04;
-  background:var(--mist),linear-gradient(176deg,#c7e5ff66,#8f79ff29);
+  background:var(--mist),linear-gradient(176deg,#fff1ed66,#ffd6d029);
   color:transparent; background-clip:text;
 }
-.f-big em {color:#bca2ff}
+.f-big em {color:#ff5862}
 .doc {position:relative; overflow-wrap:anywhere}
 .doc::before {
   content:""; position:absolute; right:0; top:0; width:24%; aspect-ratio:2/1;
-  background:url('assets/holiday/baubles.webp') top right/contain no-repeat; pointer-events:none;
+  background:url('assets/holiday/baubles-red.webp') top right/contain no-repeat; pointer-events:none;
 }
 .doc h1 {padding-right:12%}
 .adm-top {box-shadow:0 1px var(--line)}
 .adm-top .brand::after {width:27px; height:20px; left:3px; top:-9px}
-.adm-top .adm-badge {background:var(--twilight)}
+.adm-top .adm-badge {background:var(--ribbon)}
 #waStyle {background:linear-gradient(100deg,var(--surface) 30%,var(--veil)),var(--surface)}
 
 @media(max-width:900px) {

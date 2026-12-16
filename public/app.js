@@ -17,13 +17,7 @@
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
   };
 
-  // ───────── Тема и сайдбар (сразу, до сетевых запросов) ─────────
-  const toggleTheme = () => {
-    const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
-    window.__setTheme(next);
-  };
-  $('#themeBtn').onclick = toggleTheme;
-  if ($('#sideThemeBtn')) $('#sideThemeBtn').onclick = toggleTheme;
+  // Боковое меню инициализируется до сетевых запросов.
   const body = document.body;
   const syncCollapseLabel = () => {
     const collapsed = body.classList.contains('collapsed');

@@ -2,6 +2,8 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0f0f13">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Vaigame — донат в игры</title>
 <meta name="description" content="Пополнение Steam, робуксы Roblox, UC PUBG Mobile, кристаллы Genshin Impact и другие игры и сервисы. Оплата по СБП, выдача за 1–5 минут.">
@@ -31,8 +33,6 @@
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
   <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></symbol>
   <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
-  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
-  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></symbol>
   <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
   <symbol id="i-send" viewBox="0 0 24 24"><path d="m21 3-9.5 18-2-8-8-2z"/></symbol>
   <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol>
@@ -80,7 +80,6 @@
   <div class="side-foot">
     <nav class="nav" style="margin-bottom:4px">
       <a href="admin.html" id="adminLink" hidden><svg class="i"><use href="#i-grid"/></svg><span class="lbl">Админка</span></a>
-      <button type="button" class="side-theme" id="sideThemeBtn"><svg class="i theme-light-ico"><use href="#i-moon"/></svg><svg class="i theme-dark-ico"><use href="#i-sun"/></svg><span class="lbl">Сменить тему</span></button>
       <a href="https://t.me/vaigame_bot?start=support" target="_blank" rel="noopener" data-support-link><svg class="i"><use href="#i-help"/></svg><span class="lbl">Поддержка 24/7</span></a>
     </nav>
     <button class="me" id="meBtn" type="button">
@@ -104,7 +103,6 @@
       <div class="suggest" id="suggest" hidden></div>
     </div>
     <div class="top-actions">
-      <button class="sq opt" id="themeBtn" title="Сменить тему" aria-label="Сменить тему"><svg class="i theme-light-ico"><use href="#i-moon"/></svg><svg class="i theme-dark-ico"><use href="#i-sun"/></svg></button>
       <button class="bal" id="balBtn" type="button" title="Баланс: пополнить и посмотреть историю" aria-label="Баланс"><svg class="i"><use href="#i-wallet"/></svg><b id="balAmt">Баланс</b><span class="bal-plus" aria-hidden="true"><svg class="i"><use href="#i-plus"/></svg></span></button>
       <button class="sq" id="userBtn" title="Аккаунт" aria-label="Аккаунт"><svg class="i"><use href="#i-user"/></svg><span class="n" id="ordersDot" hidden></span></button>
     </div>

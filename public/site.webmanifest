@@ -18,8 +18,8 @@
       "purpose": "maskable"
     }
   ],
-  "theme_color": "#7B3CFF",
-  "background_color": "#0E0C14",
+  "theme_color": "#0F0F13",
+  "background_color": "#0F0F13",
   "display": "standalone",
   "short_name": "Vaigame",
   "start_url": "./"

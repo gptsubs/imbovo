@@ -76,7 +76,6 @@
 
   let toastT;
   const toast = t => { const el = $('#toast'); el.textContent = t; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => (el.hidden = true), 2800); };
-  if ($('#admTheme')) $('#admTheme').onclick = () => window.__setTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
 
   let me = null;
   try { me = (await API.me()).user; } catch (e) {}

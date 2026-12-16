@@ -208,7 +208,7 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
     if (st.s14 === 1 && capLeft() <= 0) act += '<div class="sk-act"><p>Лимит призов исчерпан.</p></div>';
     else if (st.s14 === 1 && st.mode !== 'ready') act += '<div class="sk-act"><p>Сначала заберите приз из открытого подарка.</p></div>';
     else if (st.s14 === 1 && st.paid < SUPER_MIN) act += `<div class="sk-act"><p><b>14 дней подряд!</b> Суперприз ждёт: нужны покупки за ивент от ${rub(SUPER_MIN)}, осталось докупить на ${rub(SUPER_MIN - st.paid)}. Приз сохранится до 10 января.</p></div>`;
-    else if (st.s14 === 1) act += `<div class="sk-act col"><p><b>14 дней подряд! Выберите суперприз:</b></p><div class="pick light">${pickList(SUPER).map(i => optHtml(i, st.sPick === i)).join('')}</div>
+    else if (st.s14 === 1) act += `<div class="sk-act col"><p><b>14 дней подряд! Выберите суперприз:</b></p><div class="pick streak-prize">${pickList(SUPER).map(i => optHtml(i, st.sPick === i)).join('')}</div>
       <button type="button" class="ny-cta" data-super${st.sPick ? '' : ' disabled'}>${st.sPick ? 'Забрать: ' + IT[st.sPick].t : 'Выберите приз'}</button></div>`;
     $('#streak').innerHTML = `<div class="sk-h">${ico('fire')}<div><b>${s ? `${s}${NB}${dayW(s)} подряд` : 'Стрик не начат'}</b><small>${!st.tg ? 'серия считается с момента вступления' : open ? 'сегодняшнее окошко открыто' : s ? 'откройте сегодняшнее окошко, чтобы не прервать' : 'открывайте окошки каждый день'}</small></div></div>
       <div class="sk-bar"><u style="width:${Math.min(100, s / 14 * 100)}%"></u><i class="m7${s >= 7 || st.s7 ? ' on' : ''}"></i><i class="m14${s >= 14 || st.s14 ? ' on' : ''}"></i></div>
