@@ -295,6 +295,10 @@ test('Публичная страница и баннер зависят от д
   const page=()=>winterPage(shell,w.summary(null),true);
   set(origin-1); assert.match(home(),/id="nyPromo" hidden/);
   set(origin); assert.match(home(),/id="hero" hidden/);
+  assert.match(home(),/id="nyGo" href="\/new-year"/);
+  assert.doesNotMatch(home(),/ny-brief|promo-info|Организатор, правила, количество и получение призов/);
+  assert.doesNotMatch(page(),/id="(?:limitInfo|nyStatus)"|class="terms-links"/);
+  assert.match(page(),/id="nyNotice" hidden role="status"/);
   assert.equal(state().days,25);
   assert.match(page(),/17 декабря 2026 года, 00:00:00/);
   assert.match(page(),/17\.12–23\.12, 24\.12–30\.12, 31\.12–06\.01, 07\.01–10\.01/);

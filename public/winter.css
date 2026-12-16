@@ -518,10 +518,7 @@
 .ny-wrap *,.ny-wrap *::before,.ny-wrap *::after{animation:none!important;transition:none!important}
 }
 /* Ссылки на правила доступны до участия и открывают нужный раздел напрямую. */
-.ny-wrap .promo-info{display:block;color:#d4c6ff;max-width:440px;margin-top:12px;font-size:13px;text-underline-offset:3px}
-.ny-wrap .terms-links{display:flex;align-items:center;flex-wrap:wrap;gap:6px 16px;padding:12px 4px 2px;font-size:13px}
-.ny-wrap .terms-links strong{color:var(--ink);margin-right:auto}
-.ny-wrap .terms-links a,.ny-wrap .rules-doc a,.ny-wrap .gate-tx a{color:var(--vg-2);text-underline-offset:3px}
+.ny-wrap .rules-doc a,.ny-wrap .gate-tx a{color:var(--vg-2);text-underline-offset:3px}
 .ny-wrap .rules .terms-notice{margin:12px 0;padding:12px 14px;background:var(--field);color:var(--ink);border-radius:12px;line-height:1.55}
 .ny-wrap .rules-doc,.ny-wrap .rules-doc a{overflow-wrap:anywhere}
 .ny-wrap .rules-doc h3,.ny-wrap .rules-more{scroll-margin-top:24px}
@@ -532,18 +529,14 @@
 .ny-wrap .rules-doc tr{break-inside:avoid}
 .ny-wrap .rules-doc h3{break-after:avoid}
 @media (max-width:620px){
-.ny-wrap .terms-links strong{width:100%}
-.ny-wrap .terms-links{gap:7px 14px}
 .ny-wrap .rules-doc h3{font-size:14px;line-height:1.4}
 .ny-wrap .rules-doc table{font-size:12px}
 }
-.ny-wrap .limit-line{margin:12px 4px 0;color:var(--ink-2);font-size:14px;font-weight:600;line-height:1.4}
 @media (max-width:385px){
 .ny-wrap .gm-gift{width:80px;height:80px;bottom:18px}
 .ny-wrap .gm-gift2{right:86px;width:42px}
 .ny-wrap .ny-slide .ny-cta{font-size:14px;padding:0 12px}
 .ny-wrap .rules{padding:12px 10px}
-.ny-wrap .terms-links{gap:7px 12px}
 }
 
 /* Состояние участия, подтверждения и история */
@@ -586,9 +579,6 @@
 .ny-wrap #nyFundLog li{font-size:13px;margin:4px 0;overflow-wrap:anywhere}
 .ny-wrap #nyFundLog .tw{margin:8px 0 14px}
 .ny-wrap #nyFundLog table{min-width:0;width:100%}
-.ny-wrap .ny-slide .ny-brief,.ny-wrap .ny-slide .promo-info{margin-top:10px;font-size:12px;line-height:1.4;color:#c7c4d2}
-.ny-wrap .ny-slide .promo-info{display:block;text-decoration:underline;text-underline-offset:3px;max-width:455px}
-.ny-wrap .ny-slide .promo-info:hover{color:white}
 .ny-wrap .ny-slide .ny-cta{margin-top:18px}
 .ny-wrap[aria-busy=true] #nyPanels{pointer-events:none}
 @media(max-width:920px){.top-actions .ny-bonus{display:none}.ny-points{gap:4px;padding:0 8px;font-size:13px}}

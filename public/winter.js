@@ -457,11 +457,9 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
     $('#stKeys span').textContent = `${num(st.keys)}${NB}${keyW(st.keys)}`;
     $('#stStreak span').textContent = `${n}${NB}${dayW(n)} подряд`;
     $('#stLeft').textContent = st.active ? ' · ' + (left>1 ? `${pl(left,'остался','осталось','осталось')} ${left}${NB}${dayW(left)}` : 'последний день') : '';
-    $('#nyStatus').textContent = st.paused ? 'Акция приостановлена' : st.active ? 'Акция идёт' : ended() ? 'Приём оплат завершён' : 'Скоро старт';
-    $('#limitInfo').textContent = `Лимит призов — ${rub(CAP)} на человека. ${st.tg?'Осталось '+rub(capLeft())+'. ':''}Свободных подарков — ${num(st.pool.left.reduce((n,x)=>n+x,0))}.`;
     const notice = $('#nyNotice');
     const info = [
-      st.paused && `${st.pauseReason} Новые оплаты в этот период не участвуют. Можно забрать уже открытый подарок и потратить бонусы.`,
+      st.paused && `${st.pauseReason || 'Акция приостановлена.'} Новые оплаты в этот период не участвуют. Можно забрать уже открытый подарок и потратить бонусы.`,
       ended() && !st.paused && (st.canClaim ? 'Обмен ранее начисленных наград доступен по '+until(st.claimEnd) : 'Акция завершена. Статус выдачи смотрите в своих наградах.'),
       !st.paused && st.now<st.start && 'Начало акции '+stamp(st.start)+' МСК.',
       !hasStock() && 'Подарки закончились. Обмен баллов на товары остаётся в рамках правил.',
@@ -703,7 +701,7 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
       if (root) {
         dialog.close(); dialog.replaceChildren(); root.removeAttribute('aria-busy');
         for (const el of $$('#nyPanels,#tgGate,#nyHistory,#nyNotice,#fair')) el.hidden=true;
-        for (const el of $$('#stPts span,#stKeys span,#stStreak span,#limitInfo,#nyFeedback,#nyHistory,#fbRes,#fbHash')) el.replaceChildren();
+        for (const el of $$('#stPts span,#stKeys span,#stStreak span,#nyFeedback,#nyHistory,#fbRes,#fbHash')) el.replaceChildren();
         $('#nyLoading').hidden=false;
       }
     }

@@ -15,14 +15,6 @@ export function winterPage(html, s, direct = false) {
   if (!s.enabled) return html;
   const show = s.now >= s.start && s.now < s.end;
   if (!direct && !s.keepWallet && !s.paused && s.now >= Math.max(s.bonusEnd, s.claimEnd) + 10 * DAY) return html;
-  const weeks = [];
-  for (let d=midnight(s.start);d<s.end;d+=7*DAY) weeks.push(short.format(d)+'–'+short.format(Math.min(s.end-1,d+6*DAY)));
-  const fields = {
-    start:day.format(s.start), short:date.format(s.start),
-    full:`${day.format(s.start)} ${new Date(s.start+MSK).getUTCFullYear()} года, ${time.format(s.start)}`,
-    weeks:weeks.join(', '), status:s.paused ? 'Акция приостановлена' : show ? 'Акция идёт' : s.now<s.start ? 'Скоро старт' : 'Приём оплат завершён',
-  };
-  const render = fragment => fragment.replace(/\{\{(\w+)\}\}/g, (_, key) => fields[key]);
   html = html.replace('<body>', '<body>'+symbols)
     .replace('</head>', '<link rel="stylesheet" href="winter.css?v=1">\n</head>')
     .replace('<script src="app.js', '<script src="winter.js?v=1"></script>\n<script src="app.js')
@@ -35,14 +27,22 @@ export function winterPage(html, s, direct = false) {
     let promo = info ? banner.replace(/(<p id="nyPitch">).*?<\/p>/, '$1'+info+'</p>') : banner;
     if (show) html = html.replace('<h1>', '<h2>').replace('</h1>', '</h2>');
     else promo = promo.replace('id="nyPromo"', 'id="nyPromo" hidden').replace('<h1>','<h2>').replace('</h1>','</h2>');
-    html = html.replace('<section class="hero" id="hero"', render(promo)+'<section class="hero" id="hero"'+(show?' hidden':''));
+    html = html.replace('<section class="hero" id="hero"', promo+'<section class="hero" id="hero"'+(show?' hidden':''));
   }
   if (!direct) return html;
+  const weeks = [];
+  for (let d=midnight(s.start);d<s.end;d+=7*DAY) weeks.push(short.format(d)+'–'+short.format(Math.min(s.end-1,d+6*DAY)));
+  const fields = {
+    start:day.format(s.start), short:date.format(s.start),
+    full:`${day.format(s.start)} ${new Date(s.start+MSK).getUTCFullYear()} года, ${time.format(s.start)}`,
+    weeks:weeks.join(', '),
+  };
+  const content = page.replace(/\{\{(\w+)\}\}/g, (_, key) => fields[key]);
   const title = 'Новогодний ивент 2027 — Vaigame';
   const desc = 'Календарь, задания, подарки и правила новогодней акции Vaigame. Сроки и текущий призовой фонд.';
   return html.replace(/<title>.*?<\/title>/, `<title>${title}</title><meta name="robots" content="noindex,follow">`)
     .replace(/(<meta property="og:title" content=")[^"]+/, '$1'+title)
     .replace(/(<meta (?:name="description"|property="og:description") content=")[^"]+/, '$1'+desc)
     .replace('<h1>', '<h2>').replace('</h1>', '</h2>')
-    .replace('<div id="view-home">', () => `<div class="ny-wrap ym-hide-content" id="view-winter">${render(page)}</div>\n  <div id="view-home" hidden>`);
+    .replace('<div id="view-home">', () => `<div class="ny-wrap ym-hide-content" id="view-winter">${content}</div>\n  <div id="view-home" hidden>`);
 }
