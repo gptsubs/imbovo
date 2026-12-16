@@ -27,7 +27,7 @@ export function createAdjustments({ db, inTx, balanceMove, httpError, history, b
   const row = id => get.get(id);
   const locked = id => ['offered', 'refund', 'refunding'].includes(row(id)?.state);
   const extra = id => { const r = row(id); return r?.state === 'paid' ? r.amount : 0; };
-  const eligible = o => o?.status === 'paid' && o.payment_id && !o.payment_id.startsWith('manual-') &&
+  const eligible = o => o?.status === 'paid' && !o.ny_award && o.pay_method !== 'BONUS' && o.payment_id && !o.payment_id.startsWith('manual-') &&
     o.package_id && !o.code && !o.sup_order_id && !o.sup_attempts && o.sup_status === 'error' && !activation.get(o.id);
   function verify(id, expected, states) {
     const o = order.get(id), r = row(id);

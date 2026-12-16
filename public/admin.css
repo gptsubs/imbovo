@@ -620,3 +620,33 @@ body.adm{min-height:100vh}
   .help-form textarea{font-size:16px}
   #supportFilter{max-width:44%}
 }
+
+/* Управление новогодней акцией */
+.winter-admin{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+.winter-admin[aria-busy=true]{pointer-events:none;opacity:.75}
+.wa-card{min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:18px}
+.wa-card h2,.wa-card h3,.wa-card summary{font-family:var(--display);line-height:1.35;letter-spacing:-.02em;margin:0}
+.wa-card h2{font-size:20px}
+.wa-card h3,.wa-card summary{font-size:15px;font-weight:650}
+.wa-card summary{cursor:pointer}
+.wa-card p,.wa-card span#waTotal{font-size:13px;color:var(--muted);line-height:1.45}
+.wa-card p{margin:10px 0}
+.wa-line,.wa-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.wa-line{justify-content:space-between}
+.wa-line+.wa-line{margin-top:9px}
+.wa-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:9px}
+.wa-metrics>div{border-radius:15px;background:var(--field);display:grid;gap:6px;padding:13px}
+.wa-metrics b{font-size:19px;letter-spacing:-.03em}
+.wa-metrics small{font-size:12px;color:var(--muted)}
+.wa-card .adm-table{border-radius:13px;margin:12px 0}
+.wa-card .adm-table td{overflow-wrap:anywhere;min-width:82px}
+.wa-card .adm-table td small{margin-top:4px}
+.wa-card input[data-left]{width:105px;height:36px;font-weight:650}
+.wa-card input:invalid:not(:placeholder-shown){border-color:var(--danger)}
+.wa-card .wa-actions input{max-width:230px}
+.wa-card .adm-btn:disabled{opacity:.5}
+.wa-card td a{color:var(--lime-2);text-decoration:underline;text-underline-offset:2px}
+@media(max-width:650px){.wa-card{padding:14px}.wa-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.wa-card h2{font-size:17px}.wa-metrics b{font-size:16px}.wa-card .adm-table td{overflow-wrap:normal}.wa-card td small{min-width:130px}}
+.wa-supply{border:1px solid #edac505e;border-radius:14px;padding:12px 14px;background:#edac5012;margin:14px 0}
+.wa-supply p{color:var(--ink-2);margin:6px 0 0}
+.wa-card .adm-table td small.wa-alert{color:var(--warn)}

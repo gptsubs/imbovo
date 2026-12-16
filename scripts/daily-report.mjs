@@ -68,7 +68,7 @@ function dbFacts(date) {
   const A = utcOf(days[0]), B = utcOf(addDays(date, 1));
   const dayKey = `date(datetime(%s, '+3 hours'))`;
   const PAID = `o.status IN ('paid', 'processing', 'done')`;
-  const NOADM = `o.user_id NOT IN (SELECT id FROM users WHERE is_admin = 1)`;
+  const NOADM = `o.amount>0 AND o.user_id NOT IN (SELECT id FROM users WHERE is_admin = 1)`;
   const byDay = {};
   for (const d of days) byDay[d] = { regs: 0, orders: 0, paid: 0, revenue: 0, buyers: 0, first: 0 };
   for (const r of all(`SELECT ${dayKey.replace('%s', 'created_at')} d, COUNT(*) n FROM users WHERE is_admin = 0 AND created_at >= ? AND created_at < ? GROUP BY d`, A, B)) if (byDay[r.d]) byDay[r.d].regs = r.n;

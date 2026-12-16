@@ -1,0 +1,153 @@
+<section class="evh" aria-label="Новогодний ивент">
+  <div class="garland"></div><div class="snow" data-n="14"></div>
+  <div class="evh-tx">
+    <span class="eyebrow"><svg class="i"><use href="#i-cal"/></svg><span class="ey-l">{{start}} – 10 января</span><span class="ey-s">до 10 января</span><span id="stLeft"></span></span>
+    <h1>Новогодний <em>ивент</em></h1>
+    <ol class="evh-how">
+      <li><svg viewBox="0 0 64 64" aria-hidden="true"><use href="#ic-flk"/></svg><span><b>За каждые 100&nbsp;₽ покупок</b> — снежинка и 50 баллов. Пополнение Steam и баланса исключено</span></li>
+      <li><svg viewBox="0 0 64 64" aria-hidden="true"><use href="#ic-gift"/></svg><span><b>5 снежинок — подарок</b>. Уровень случайный, приз внутри него выбираете вы</span></li>
+      <li><svg viewBox="0 0 64 64" aria-hidden="true"><use href="#ic-pt"/></svg><span><b>Баллы</b> дают ещё за задания и окошки календаря — меняйте их на товары сайта</span></li>
+    </ol>
+    <div class="evh-stats">
+      <span class="stat" id="stPts"><svg viewBox="0 0 64 64" aria-hidden="true"><use href="#ic-pt"/></svg><span></span></span>
+      <span class="stat" id="stKeys"><svg viewBox="0 0 64 64" aria-hidden="true"><use href="#ic-flk"/></svg><span></span></span>
+      <span class="stat fire" id="stStreak"><svg class="i" aria-hidden="true"><use href="#i-fire"/></svg><span></span></span>
+    </div>
+  </div>
+  <div class="evh-art">
+    <svg class="i fl" style="right:2%;top:2%;position:absolute;color:#fff;opacity:.5;width:20px;height:20px"><use href="#i-flake"/></svg>
+    <svg class="i fl" style="right:84%;top:44%;position:absolute;color:#fff;opacity:.45;width:15px;height:15px"><use href="#i-flake"/></svg>
+    <svg class="ny-gem" width="128" height="128" viewBox="0 0 160 160" style="right:14%;top:6%"><use href="#gift-big"/></svg>
+    <svg class="ny-gem g2" width="50" height="50" viewBox="0 0 64 64" style="right:68%;top:56%"><g transform="rotate(12 32 32)"><use href="#ic-flk"/></g></svg>
+  </div>
+</section>
+
+<div class="limit-line" id="limitInfo"></div>
+<nav class="terms-links" aria-label="Об акции">
+  <strong id="nyStatus">{{status}}</strong>
+  <a href="#rules">Правила</a><a href="#organizer">Организатор</a><a href="#fund">Фонд</a><a href="#delivery">Получение</a><a href="#tax">Налоги</a><a href="#help">Поддержка</a>
+</nav>
+
+<div class="ny-notice" id="nyNotice" hidden role="status"></div>
+<section class="gate" id="tgGate" aria-label="Участие" hidden></section>
+<div id="nyFeedback" role="status" aria-live="polite"></div>
+<div class="ny-loading" id="nyLoading">Загружаем новогодний календарь…</div>
+<section class="ny-history" id="nyHistory" hidden></section>
+<div id="nyPanels" hidden>
+        <div class="ny-tabs" role="tablist" aria-label="Разделы ивента" id="tabs">
+          <button type="button" class="tab" role="tab" data-tab="cal"><svg class="i"><use href="#i-cal"/></svg><span>Календарь</span><span class="bdg dot" id="bdCal" hidden></span></button>
+          <button type="button" class="tab" role="tab" data-tab="tasks"><svg class="i"><use href="#i-list"/></svg><span>Задания</span><span class="bdg" id="bdTasks"></span></button>
+          <button type="button" class="tab" role="tab" data-tab="shop"><svg class="i"><use href="#i-star"/></svg><span>Награды</span><span class="bdg" id="bdShop"></span></button>
+          <button type="button" class="tab" role="tab" data-tab="chest"><svg class="i"><use href="#i-gift"/></svg><span>Подарки</span><span class="bdg key" id="bdKeys"></span></button>
+        </div>
+
+        <div id="tabBody">
+          <section class="tp ny-card" id="tp-cal" role="tabpanel" aria-label="Новогодний календарь">
+            <div class="card-h"><div><h2>Новогодний календарь</h2><p>Каждый день — новое окошко с баллами. Открывайте подряд: за 7 дней — 2 снежинки, за 14 и покупки от 1&nbsp;500&nbsp;₽ — суперприз в пределах лимита.</p></div></div>
+            <div class="cal" id="cal"></div>
+            <div class="cal-today" id="calToday"></div>
+            <div class="streak" id="streak"></div>
+            <div class="cal-leg"><span><i class="l1"></i>открыто</span><span id="legMiss"><i class="l2"></i>пропущено — можно вернуть за 1 снежинку</span><span><i class="l3"></i>двойные баллы</span></div>
+          </section>
+
+          <section class="tp ny-card" id="tp-tasks" role="tabpanel" aria-label="Задания" hidden>
+            <div class="card-h"><div><h2>Задания</h2><p>Выполняйте задания и забирайте баллы.</p></div><span class="mybal" data-pts><svg viewBox="0 0 64 64" aria-hidden="true"><use href="#ic-pt"/></svg><b></b></span></div>
+            <div class="tlist" id="tlist"></div>
+          </section>
+
+          <section class="tp ny-card" id="tp-shop" role="tabpanel" aria-label="Награды за баллы" hidden>
+            <div class="card-h"><div><h2>Награды за баллы</h2><p>50 баллов — за каждые 100&nbsp;₽ покупок, ещё баллы дают задания и календарь. Меняйте их на товары сайта до 10 января.</p></div><span class="mybal" data-pts><svg viewBox="0 0 64 64" aria-hidden="true"><use href="#ic-pt"/></svg><b></b></span></div>
+            <p class="lock-note" id="shopLock" hidden></p>
+            <div class="shop" id="shop"></div>
+            <p class="shop-note">Не хватает баллов? <button type="button" class="lnk" data-tabgo="tasks">Посмотрите задания</button> и откройте окошко календаря.</p>
+          </section>
+
+          <section class="tp chb" id="tp-chest" role="tabpanel" aria-label="Подарки" hidden>
+            <div class="chb-main">
+            <div class="chb-stage">
+              <span class="eyebrow">Подарки</span>
+              <h2 id="cpTitle"></h2>
+              <p class="cp-sub" id="cpSub"></p>
+              <div class="stage is-idle rar-common" id="stage">
+                <div class="prays"></div>
+                <div class="chest-wrap" id="chestWrap">
+                  <svg class="chest chest-big" viewBox="0 0 160 150" aria-hidden="true">
+                    <defs>
+                      <linearGradient id="beamG" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#fff3bd" stop-opacity=".8"/><stop offset="1" stop-color="#fff3bd" stop-opacity="0"/></linearGradient>
+                      <linearGradient id="litG" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#fff3bd" stop-opacity=".85"/><stop offset=".7" stop-color="#fff3bd" stop-opacity=".12"/><stop offset="1" stop-color="#fff3bd" stop-opacity="0"/></linearGradient>
+                    </defs>
+                    <ellipse class="ch-shadow" cx="80" cy="139" rx="56" ry="7"/>
+                    <polygon class="ch-beam" points="30,74 130,74 172,-22 -12,-22" fill="url(#beamG)"/>
+                    <ellipse class="ch-light" cx="80" cy="73" rx="52" ry="9"/>
+                    <g class="ch-body"><rect class="f1" x="24" y="72" width="112" height="62" rx="10"/><path d="M100 72h26a10 10 0 0 1 10 10v42a10 10 0 0 1-10 10h-26z" fill="#000" opacity=".13"/><rect x="24" y="72" width="112" height="11" fill="#000" opacity=".22"/><rect class="fm1" x="70" y="72" width="20" height="62"/><rect class="fm2" x="84" y="72" width="6" height="62" opacity=".55"/></g>
+                    <g class="ch-lid"><path class="fm1" d="M80 52C68 28 42.5 25 40.2 39.2c-1.9 12 21 14.2 39.8 12.8z"/><path class="fm2" d="M74.8 48.2C66.5 36.2 51.5 34 50.4 40.8c-0.8 6 12 7.5 24.4 7.5z"/><path class="fm1" d="M80 52c12 -24 37.5 -27 39.8 -12.8 1.9 12 -21 14.2 -39.8 12.8z"/><path class="fm2" d="M85.2 48.2c8.2 -12 23.2 -14.2 24.4 -7.5 0.8 6 -12 7.5 -24.4 7.5z"/><rect class="f2" x="16" y="54" width="128" height="22" rx="8"/><rect class="f1" x="16" y="52" width="128" height="20" rx="8"/><rect x="16" y="52" width="128" height="20" rx="8" fill="#fff" opacity=".16"/><rect x="24" y="56" width="112" height="4" rx="2" fill="#fff" opacity=".24"/><rect class="fm1" x="70" y="52" width="20" height="24"/><rect class="fm2" x="84" y="52" width="6" height="24" opacity=".55"/><rect class="fm1" x="72.5" y="43" width="15" height="13.5" rx="5.2"/><rect x="74.5" y="45" width="11" height="3.5" rx="1.7" fill="#fff" opacity=".35"/></g>
+                  </svg>
+                </div>
+                <div class="burst"></div>
+                <div class="sparks" id="sparks"></div>
+                <div class="prize" id="prize"><div class="pz-ic" id="pzIc"></div><div class="pz-val" id="pzVal"></div><div class="pz-cap" id="pzCap"></div></div>
+              </div>
+              <div class="pick" id="pick" role="group" aria-label="Выберите приз" hidden></div>
+              <div class="cp-act"><button type="button" class="ny-cta" id="mainBtn"></button></div>
+              <p class="fair-line" id="fairLine"></p>
+              <p class="sr" id="live" aria-live="polite"></p>
+            </div>
+              <div class="keys" id="keysBox">
+                <svg viewBox="0 0 64 64" aria-hidden="true"><use href="#ic-flk"/></svg>
+                <b><span id="keysNum">0</span><small id="keysW">снежинок</small></b>
+                <span id="keysNext"></span>
+                <div class="pgb"><u id="keysBar"></u></div>
+                <p>За каждые 100&nbsp;₽ покупок — снежинка и 50 баллов. Пополнение Steam, баланса и часть заказа за бонусы не учитываются. Не хватает снежинок? <button type="button" class="lnk" data-tabgo="shop">Обменяйте 250 баллов на снежинку</button>.</p>
+              </div>
+            </div>
+            <div class="oddsb" id="oddsb"></div>
+            <div class="fair" id="fair" hidden>
+              <h3><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg>Честный рандом<button type="button" class="fb-x" data-fairx>Скрыть</button></h3>
+              <p class="fb-lead">До открытия сохраните отпечаток ключа. После раскрытия можно проверить каждый результат. Активный ключ сервера остаётся секретным.</p>
+              <div class="fb-row"><span class="fb-k">Отпечаток ключа сервера</span><code id="fbHash"></code><button type="button" class="fb-btn" data-copy>Копировать</button></div>
+              <div class="fb-row"><label class="fb-k" for="fbCs">Ваш ключ — можно вписать свой</label><input id="fbCs" maxlength="64" spellcheck="false" autocomplete="off"><button type="button" class="fb-btn" data-cs>Сменить</button></div>
+              <div class="fb-row"><span class="fb-k">Открыто с этой парой ключей</span><b id="fbN"></b></div>
+              <button type="button" class="fb-rev" id="fbRev" data-reveal></button>
+              <div class="fb-res" id="fbRes" hidden></div>
+              <details class="fb-how">
+                <summary>Как проверить самому</summary>
+                <ol>
+                  <li>До открытия скопируйте отпечаток ключа сервера.</li>
+                  <li>Открывайте подарки: у каждого открытия свой номер — 1, 2, 3…</li>
+                  <li>Нажмите «Раскрыть ключ сервера». SHA-256 раскрытого ключа должен совпасть с сохранённым отпечатком.</li>
+                  <li>Для каждого открытия посчитайте HMAC-SHA256: ключ — ключ сервера, сообщение — «ваш ключ:номер». Первые 8 знаков результата — число в шестнадцатеричной записи, остаток от деления на 10&nbsp;000 — число открытия.</li>
+                  <li>Уровень — по таблице. Для исчерпанных уровней действуют замены из пункта 4.2.</li>
+                </ol>
+                <ul class="fb-ranges" id="fbRanges"></ul>
+                <pre><code>import hashlib, hmac
+key, mine, n = 'ключ сервера', 'ваш ключ', 1
+print(hashlib.sha256(key.encode()).hexdigest())  # отпечаток
+h = hmac.new(key.encode(), f'{mine}:{n}'.encode(), hashlib.sha256).hexdigest()
+print(int(h[:8], 16) % 10000)  # число открытия</code></pre>
+                <p>История хранит остатки на момент открытия. Если уровень закончился, применяется порядок из раздела 4 правил.</p>
+              </details>
+            </div>
+          </section>
+        </div>
+
+</div>
+<section class="rules" aria-label="Правила акции">
+  <div class="rules-h"><h2>Правила акции</h2><span>Редакция от {{short}}</span></div>
+  <ul>
+    <li>С {{full}} по 10 января 2027 года включительно по Москве. Один человек участвует один раз, с привязанным Telegram.</li>
+    <li>За каждые 100&nbsp;₽ после скидок без комиссии начисляются снежинка и 50 баллов. Пополнение Steam, денежного баланса, бесплатные призы и оплата бонусами не учитываются.</li>
+    <li>Начисляем после выполнения заказа. При возврате пересчитываем. За первый заказ от 300&nbsp;₽ заберите ещё две снежинки в заданиях.</li>
+    <li>Первая подходящая покупка открывает обмен баллов и подарки. Уровень подарка случайный, приз выбираете сами. Общий лимит призов на человека составляет 2&nbsp;500&nbsp;₽.</li>
+    <li>Количество доступных подарков может меняться. Текущие остатки и шансы показаны перед открытием. Организатор может приостановить акцию. Ранее открытые подарки сохраняются.</li>
+    <li>За 14 дней подряд и покупки от 1&nbsp;500&nbsp;₽ можно выбрать суперприз. С даты вступления за снежинки можно вернуть до трёх пропущенных дней.</li>
+    <li>Используйте баллы и снежинки по 10 января. Если не выберете приз в открытом подарке, получите бонусы в пределах лимита.</li>
+    <li>Товары появятся в «Моих покупках». Призы от 250&nbsp;₽ проходят проверку. Обычная выдача занимает до трёх рабочих дней, по 24 января. Бонусы действуют по 31 января. В правилах описаны продления при сбоях и возвратах.</li>
+  </ul>
+  <details class="rules-more" id="rules"><summary>Полные правила</summary>
+    <div class="rules-doc">{{rules}}</div>
+  </details>
+  <details class="rules-more" id="nyFaq"><summary>Частые вопросы</summary>
+    <div class="rules-doc faq">{{faq}}</div>
+  </details>
+</section>
+<dialog id="nyDialog" class="ny-dialog" aria-labelledby="nyDialogTitle"></dialog>

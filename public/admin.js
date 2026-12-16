@@ -14,7 +14,7 @@
   const SUP_ST = { creating: 'создаём заказ', pending: 'в очереди', processing: 'выполняет', completed: 'выдал', failed: 'ошибка', cancelled: 'отменил', refunded: 'вернул деньги', error: 'не закуплен' };
   const SUP_CLS = { completed: 'ok', failed: 'bad', cancelled: 'bad', refunded: 'bad', error: 'bad' };
   const usd = n => n == null ? '—' : '$' + Number(n).toFixed(Number(n) < 1 ? 4 : 2);
-  const PAY_L = { SBP: 'СБП', CARD: 'карта', CRYPTO: 'USDT', BALANCE: 'баланс' };
+  const PAY_L = { SBP: 'СБП', CARD: 'карта', CRYPTO: 'USDT', BALANCE: 'баланс', BONUS: 'бонусы', GIFT: 'приз' };
   // События безопасности в журнале
   const SEC_EV = {
     'security.admin.login': '🔐 вход на сайт', 'security.admin.2fa': '🔐 вход в админку по коду', 'security.2fa.on': '🔐 подключено приложение',
@@ -300,7 +300,7 @@
   function renderKpi(s) {
     const queue = s.pendingFulfill || 0;
     const badge = (id, n) => { const el = $(id); if (el) { el.textContent = n || 0; el.hidden = !(n > 0); } };
-    badge('#helpCnt', s.supportWaiting);
+    badge('#helpCnt', s.supportWaiting); badge('#nyCnt',s.winterWaiting);
     badge('#queueCnt', queue); badge('#reqCnt', s.gameRequests); badge('#rvCnt', s.unrepliedReviews); badge('#refCnt', s.refWithdrawals);
     // «Внимание»: есть срочное — красный значок с числом срочных, иначе — число важных.
     const h = s.health || {};
@@ -729,7 +729,7 @@
       let text, detail = '', offers = '';
       if (e.kind === 'quotes') {
         text = (e.force ? 'Ручная закупка' : 'Автозакупка') + (e.pick ? ' · только ' + name(e.pick) : ' · по цене в долларах');
-        detail = `Оплачено ${bhRub(e.amount)} · комиссия ${bhNum(e.feePct, 0, 2)}%${e.supplement ? ' · доплата ' + bhRub(e.supplement) : ''} · осталось ${bhRub(e.net)}<br>
+        detail = `Оплачено ${bhRub(e.amount)} · комиссия ${bhNum(e.feePct, 0, 2)}%${e.sponsored ? ' · из фонда акции ' + bhRub(e.sponsored) : ''}${e.supplement ? ' · доплата ' + bhRub(e.supplement) : ''} · осталось ${bhRub(e.net)}<br>
           Курс ${bhNum(e.rate, 2, 6)} руб./$ · ${e.force ? 'без проверки убытка' : 'лимит убытка ' + bhNum(e.maxLossPct, 0, 2) + '%'}`;
         offers = buyOffers(e, name);
       } else {
@@ -1070,6 +1070,7 @@
       return;
     }
 
+    if (tab === 'winter') return window.renderWinterAdmin({ box, esc, rub, toast, STATUS, current:()=>tab==='winter', stats });
     if (tab === 'health') return renderHealth(box);
     if (tab === 'support') return renderSupport(box);
 
@@ -1081,7 +1082,7 @@
           <td><div class="gm">${gamesMap[o.gameId] ? `<img src="${esc(gIcon(gamesMap[o.gameId]))}" alt="">` : ''}<span>${esc(o.title)}</span></div></td>
           <td class="acc"><span class="mono">${esc(o.account)}</span></td>
           <td class="who"><button type="button" class="user-link" data-uid="${o.userId}">${esc(o.userName || '—')}</button><small>${esc(o.userEmail || 'id ' + o.userId)}</small></td>
-          <td class="num">${rub(o.amount)}${o.fee ? `<small title="Включая комиссию платёжной системы — её оплатил покупатель">комиссия ${esc(PAY_L[o.payMethod] || '')} ${rub(o.fee)}</small>` : ''}${o.payMethod === 'BALANCE' ? '<small title="Оплачен с баланса покупателя. При отмене деньги вернутся на баланс">с баланса</small>' : ''}</td>
+          <td class="num">${rub(o.amount)}${o.winterPrize ? `<small>Приз №${o.winterPrize}</small>` : ''}${o.bonus ? `<small>Бонусами ${rub(o.bonus)}</small>` : ''}${o.fee ? `<small title="Включая комиссию платёжной системы — её оплатил покупатель">комиссия ${esc(PAY_L[o.payMethod] || '')} ${rub(o.fee)}</small>` : ''}${o.payMethod === 'BALANCE' ? '<small title="Оплачен с баланса покупателя. При отмене деньги вернутся на баланс">с баланса</small>' : ''}</td>
           <td>${when(o.createdAt)}</td>
           <td class="code-cell">${o.act && !o.code ? actCell(o) : o.code
             ? `<span class="mono code-mask" title="${esc(o.code)}">${esc(o.code.slice(0, 4))}•••</span>${o.codeRevealedAt
@@ -2452,6 +2453,7 @@
     stats(); renderTab(); toast('Обновлено');
   };
 
+  if (location.hash === '#winter') switchTab('winter');
   if (location.hash === '#support') switchTab('support');
   if (location.hash === '#health') switchTab('health'); // ссылка из сводки в Telegram
   const linkedOrder = location.hash.match(/^#order=(VG-[A-F0-9]{8})$/i);

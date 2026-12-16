@@ -6,6 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { createSupport } from './support.mjs';
+import { winterPage } from './winter-page.mjs';
+import { createWinter } from './winter.mjs';
 import { createSupplierHistory, planPurchase, supplierReason } from './supplier-history.mjs';
 import { buyerFee as payFeeRub, cheapestCost, covers, createPriceBook, minimumPrice, proceeds } from './price-protection.mjs';
 import { createAdjustments, matchesCisInvoice } from './order-adjustments.mjs';
@@ -636,6 +638,7 @@ const ORDER_STATUS_RU = { pending: 'Ждёт оплаты', paid: 'Оплаче�
 const publicOrder = o => o && ({
   id: o.id, gameId: o.game_id, packageId: o.package_id || null, title: o.title, account: o.account, amount: o.amount,
   fee: o.pay_fee || 0, payMethod: o.pay_method || null, refDisc: o.ref_disc || 0,
+  bonus: o.ny_bonus || 0, winterPrize: o.ny_award || null,
   status: o.status, createdAt: o.created_at, statusAt: o.updated_at || o.created_at,
   adjustment: adjustments.display(o),
   // Код отдаётся клиенту только после того, как он сам его открыл (POST /api/orders/:id/reveal).
@@ -668,15 +671,17 @@ const moveStatus = (id, from, to) => {
 // После оплаты: в тестовом режиме имитируем выдачу; в боевом (manual) — оставляем на ручную выдачу и шлём алерт админу в ТГ.
 function onOrderPaid(orderId, paymentId) {
   // Атомарно и один раз: вебхук и фоновая сверка могут прийти одновременно.
-  const r = db.prepare(`UPDATE orders SET status = 'paid', payment_id = COALESCE(?, payment_id), updated_at = datetime('now') WHERE id = ? AND status = 'pending'`)
-    .run(paymentId ?? null, orderId);
+  const r = db.prepare(`UPDATE orders SET status = 'paid', payment_id = COALESCE(?, payment_id), updated_at = datetime('now'),
+    ny_paid_at=CASE WHEN game_id<>'steam' AND amount>coalesce(pay_fee,0) AND coalesce(payment_id,'') NOT LIKE 'manual-%'
+      AND NOT EXISTS(SELECT 1 FROM users WHERE id=orders.user_id AND is_admin=1) THEN ? END
+    WHERE id = ? AND status = 'pending'`).run(paymentId ?? null,winter.paidAt(paymentId),orderId);
   if (!r.changes) return;
   const o = db.prepare('SELECT o.*, u.name user_name, u.email user_email FROM orders o JOIN users u ON u.id = o.user_id WHERE o.id = ?').get(orderId);
   if (o?.promo_code) db.prepare('UPDATE promos SET uses = uses + 1 WHERE code = ?').run(o.promo_code); // в админке — число оплат
   if (o) {
     notifyAdminOrder(o).catch(e => console.error('tg admin notify:', e.message));
     notifyCustomerOrderStatus(o, 'paid').catch(e => console.error('tg customer notify:', e.message));
-    try { ymQueue(o); } catch (e) { console.error('metrika queue:', o.id, e.message); }
+    try { if (o.amount>0) ymQueue(o); } catch (e) { console.error('metrika queue:', o.id, e.message); }
   }
   if (FULFILLMENT_MODE === 'auto_demo') {
     moveStatus(orderId, ['paid'], 'processing');
@@ -735,6 +740,9 @@ function onTopupPaid(topupId, paymentId) {
 // Вернуть такой заказ обратно в работу после возврата нельзя: товар оказался бы бесплатным.
 const balanceRefunded = orderId => !!db.prepare(`SELECT 1 FROM balance_tx WHERE kind = 'refund' AND ref = ?`).get(orderId);
 function changeOrderStatus(o, next, confirmedRefund = false) {
+  if ((o.ny_bonus || o.ny_award) && ['canceled','refunded'].includes(o.status) && !['canceled','refunded'].includes(next)) {
+    throw httpError(409, 'Заказ закрыт. Повторно выдать приз или использовать возвращённые бонусы нельзя.');
+  }
   if (adjustments.locked(o.id) && !(confirmedRefund && next === 'refunded')) {
     throw httpError(409, 'По заказу предложена доплата или запрошен возврат. Сначала завершите этот шаг в админке.');
   }
@@ -793,7 +801,7 @@ const refUserRow = id => id ? db.prepare('SELECT id, name, is_banned, ref_off, r
 const refActive = u => !!u && !u.is_banned && !u.ref_off;
 const refCodeTaken = code => !!db.prepare('SELECT 1 FROM users WHERE ref_code = ?').get(code) || !!db.prepare('SELECT 1 FROM promos WHERE code = ?').get(code);
 // Был ли у покупателя хоть один оплаченный заказ (в т.ч. потом возвращённый) — тогда он уже не «новый».
-const hasPaidOrders = userId => !!db.prepare(`SELECT 1 FROM orders WHERE user_id = ? AND status IN ('paid', 'processing', 'done', 'refunded') LIMIT 1`).get(userId);
+const hasPaidOrders = userId => !!db.prepare(`SELECT 1 FROM orders WHERE user_id = ? AND amount>0 AND status IN ('paid', 'processing', 'done', 'refunded') LIMIT 1`).get(userId);
 // Скидка друга — на один заказ: её держит оплаченный заказ с этой скидкой или неоплаченный, пока жив его счёт
 // (30 минут от создания заказа или последней попытки оплаты). Старый неоплаченный заказ оплатить со скидкой
 // не дадим, если она уже ушла в другой заказ (см. POST /api/orders/:id/pay).
@@ -2039,7 +2047,7 @@ async function supplierFulfill(orderId, { force = false, only = null } = {}) {
     const quotes = await quoteAll(ready, o, force, rate);
     if (o.package_id && !force) rememberPrices(o, quotes, rate, quoteAt, 'paid');
     const { go, snapshot } = planPurchase({ quotes, suppliers: all.map(s => s.supplier), pick, force,
-      amount: o.amount, feePct: shopFeeFor(o.pay_method), rate, maxLossPct: supMaxLossPct(), supplement: adjustments.extra(o.id) });
+      amount: o.amount, feePct: shopFeeFor(o.pay_method), rate, maxLossPct: supMaxLossPct(), supplement: adjustments.extra(o.id), sponsored: o.ny_budget + o.ny_bonus });
     supplierHistory.record(o.id, 'quotes', snapshot);
     const why = [];
     for (const offer of snapshot.offers) {
@@ -2058,7 +2066,7 @@ async function supplierFulfill(orderId, { force = false, only = null } = {}) {
     const exhausted = !go.length && snapshot.offers.some(x => x.reason === 'loss' && x.payable) ? 'loss'
       : !go.length && snapshot.offers.some(x => x.reason === 'funds') ? 'funds' : 'exhausted';
     const failure = supplierFail(o, why.join('; ') || 'нет подходящего поставщика', { exhausted });
-    if (exhausted === 'loss' && !force) {
+    if (exhausted === 'loss' && !force && !o.ny_award && o.amount>0) {
       const best = cheapestCost(quotes.filter(q => q.payable));
       if (best) adjustments.propose(o.id, Math.ceil(best.costRub - snapshot.net - 1e-9));
     }
@@ -2551,7 +2559,7 @@ function payOptions() {
     .map(c => ({ method: c.method, label: PAY_LABEL[c.method], fee: custFeePct(c.method) }));
 }
 // С баланса — без комиссии: её покупатель уже заплатил при пополнении.
-const shopFeeFor = method => method === 'BALANCE' ? 0 : method ? shopFeePct(method) : payOptions()[0] ? shopFeePct(payOptions()[0].method) : PAY_FEE_PCT;
+const shopFeeFor = method => ['BALANCE','BONUS','GIFT'].includes(method) ? 0 : method ? shopFeePct(method) : payOptions()[0] ? shopFeePct(payOptions()[0].method) : PAY_FEE_PCT;
 const priceBook = createPriceBook(db);
 function protectionFees() {
   const fees = payOptions().map(m => [m.fee, shopFeeFor(m.method)]);
@@ -3573,6 +3581,65 @@ const supplierHistory = createSupplierHistory(db, {
 });
 const adjustments = createAdjustments({ db, inTx, balanceMove, httpError, history: supplierHistory, busy: supBusy });
 
+// Проверяем последнюю известную доступность приза без закупки и запросов к поставщикам.
+// Цену, сигнал о балансе и имя поставщика получает только администратор.
+const winterQuote = db.prepare(`SELECT data FROM supplier_prices WHERE lot=? AND sid=?
+  AND seen>=? ORDER BY since DESC LIMIT 1`);
+function winterAvailability(item) {
+  const {gameId:g,packageId:p}=item;
+  if (!p) return null;  // произвольная сумма Steam проверяется при выдаче
+  const {pick}=supplierLot(g,p);
+  const providers = supplierSpecs(g,p).map(s=>s.supplier).filter(s=>!pick || pick===s);
+  const quotes = providers.map(sid=>{
+    const row = winterQuote.get(g+'|'+p+'|',sid,Date.now()-3600000);
+    return row && { sid, ...parseJson(row.data,{}) };
+  }).filter(Boolean);
+  if (!quotes.length || providers.length!==quotes.length) return null;
+  const live = quotes.filter(q=>q.available && q.cost>0);
+  if (!live.length) return quotes.every(q=>q.available===false) ? 'Проверьте наличие товара перед выдачей.' : null;
+  if (live.every(q=>q.payable===false)) {
+    const names=live.map(q=>supplierName(q.sid)+' '+(q.currency==='rub'&&q.rub ? q.rub+' ₽' : '$'+q.usd)).join(', ');
+    return 'Проверьте баланс поставщика до одобрения. '+names+' за единицу.';
+  }
+  if (live.every(q=>q.payable===false || q.cost>Math.floor(item.v/item.quantity))) return 'Цена закупки требует проверки до выдачи.';
+  return null;
+}
+const winter = createWinter({ db, inTx, httpError, start:process.env.NY_EVENT_START, availability:winterAvailability,
+  getGame:id => getEffectiveCatalog({ includeHidden:true }).games.find(g => g.id===id) });
+
+// Резерв бонусов снимаем лишь когда нет проходящей оплаты.
+// Возраст или недоступность выставленного счёта не означают отмену.
+function releaseWinterReservation(o, expiredInvoice=false) {
+  if (!o?.ny_bonus || o.status!=='pending' || ['BALANCE','BONUS','GIFT'].includes(o.pay_method) ||
+      paymentRequests.has(o.user_id+'|'+o.id)) return false;
+  if (o.payment_id && !(expiredInvoice && ['EXPIRED','FAILED'].includes(o.gw))) return false;
+  return !!db.prepare(`UPDATE orders SET status='canceled',updated_at=datetime('now')
+    WHERE id=? AND user_id=? AND status='pending' AND ny_bonus>0 AND payment_id IS ?`)
+    .run(o.id,o.user_id,o.payment_id).changes;
+}
+function winterTick() {
+  try {
+    for (const o of db.prepare(`SELECT * FROM orders WHERE status='pending' AND ny_bonus>0
+        AND payment_id IS NULL AND created_at<=datetime('now','-30 minutes') LIMIT 100`).all()) releaseWinterReservation(o);
+    winter.expire();
+    for (const id of winter.dispatch()) {
+      const o = db.prepare('SELECT * FROM orders WHERE id=?').get(id);
+      supplierHistory.record(id,'paid');
+      if (FULFILLMENT_MODE === 'auto_demo') {
+        moveStatus(id, ['paid'], 'done');
+        continue;
+      }
+      notifyCustomerOrderStatus(o,'paid').catch(() => {});
+      supplierFulfill(id).catch(e => {
+        console.error('winter fulfillment',id,e.code || 'error');
+        const current = db.prepare('SELECT * FROM orders WHERE id=?').get(id);
+        if (current?.status==='paid' && !current.sup_status) supplierFail(current,'Проверьте выдачу приза вручную.');
+      });
+    }
+  } catch (e) { console.error('winter:', e.code || 'error'); }
+}
+
+
 // Предложение относится только к уже оплаченному заказу, по которому ещё
 // не было ни одной попытки списания у поставщика. Перед показом предложения
 // и перед списанием доплаты заново ищем доступный резерв.
@@ -3588,7 +3655,7 @@ async function adjustmentAmount(o) {
   const best = cheapestCost(quotes.filter(q => q.payable && (q.balanceUsd != null || q.balanceRub != null)));
   if (!best) throw httpError(409, 'Сейчас подтвердить выдачу не удалось. Деньги не списаны. Повторите позже или обратитесь в поддержку.');
   rememberPrices(o, quotes, rate, at, 'paid');
-  return Math.max(0, Math.ceil(best.costRub - proceeds(o.amount, shopFeeFor(o.pay_method)) - 1e-9));
+  return Math.max(0, Math.ceil(best.costRub - proceeds(o.amount, shopFeeFor(o.pay_method)) - o.ny_bonus - 1e-9));
 }
 
 // На неоднозначный ответ не посылаем повторный возврат. Следующее нажатие
@@ -4054,7 +4121,7 @@ function reviewFilter(url) {
 // Внутри считаем в «местных» миллисекундах (время + смещение, разобранное как UTC); в базе created_at — UTC 'YYYY-MM-DD HH:MM:SS'.
 const DAY_MS = 864e5;
 const sqlTs = ms => new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
-const STAT_PAID = `o.status IN ('paid', 'processing', 'done')`;
+const STAT_PAID = `(o.amount>0 AND o.status IN ('paid', 'processing', 'done'))`;
 const STAT_PERIODS = ['today', 'yesterday', '7d', '30d', 'month', 'prevmonth', 'all', 'custom'];
 function statsPeriod(q) {
   const tzo = Math.max(-840, Math.min(840, Math.round(Number(q.get('tzo')) || 0)));
@@ -4575,7 +4642,7 @@ function ymQueue(o) {
   const add = db.prepare(`INSERT OR IGNORE INTO metrika_conv (key, order_id, user_id, goal, client_id, yclid, price, conv_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
   add.run('pay|' + o.id, o.id, o.user_id, YM_GOAL_PAY, clientId, yclid, price, at);
   const off = ymFirstOff();
-  const first = !off.includes(o.game_id) && !db.prepare(`SELECT 1 FROM orders WHERE user_id = ? AND id != ? AND status IN ('paid', 'processing', 'done', 'refunded')
+  const first = !off.includes(o.game_id) && !db.prepare(`SELECT 1 FROM orders WHERE user_id = ? AND id != ? AND amount>0 AND status IN ('paid', 'processing', 'done', 'refunded')
     AND game_id NOT IN (SELECT value FROM json_each(?)) LIMIT 1`).get(o.user_id, o.id, JSON.stringify(off));
   if (first) add.run('first|' + o.user_id, o.id, o.user_id, YM_GOAL_FIRST, clientId, yclid, price, at);
   if (METRIKA_TOKEN) setTimeout(() => ymUpload().catch(() => {}), 5e3).unref();
@@ -4779,7 +4846,9 @@ function seoRoute(url, res) {
     return true;
   }
   if (/^\/[a-f0-9]{32}\.txt$/.test(p) && p === `/${getSetting('indexnow_key')}.txt`) { res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end(p.slice(1, -4)); return true; }
-  const index = () => fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8');
+  const index = (direct = false) => winterPage(fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8'),winter.summary(null),direct);
+  if (p === '/new-year/' && winter.summary(null).enabled) { res.writeHead(301, { Location: '/new-year' + url.search }); res.end(); return true; }
+  if (p === '/new-year' && winter.summary(null).enabled) { sendHtml(res, index(true)); return true; }
   if (p === '/') { sendHtml(res, renderHome(index(), { catalog: seoCatalog(), base: PUBLIC_URL })); return true; }
   const m = p.match(/^\/([a-z0-9]+(?:-[a-z0-9]+)*)(\/?)$/);
   const g = m && gameBySlug(seoCatalog(), m[1]);
@@ -4810,6 +4879,26 @@ const routes = {
     return { paymentMode: PAYMENT_MODE, fulfillmentMode: FULFILLMENT_MODE, supportBot: TG_TOKEN ? TG_BOT_USERNAME : null, payMethods, payFees: payOptions(),
       topup: PAYMENT_MODE === 'yookassa' ? null : { min: TOPUP_MIN, max: TOPUP_MAX },
       ref: rc.on ? { pct: rc.pct, discPct: rc.discPct, discMax: rc.discMax, holdDays: rc.holdDays, gamesOff: rc.gamesOff, gamesOffNames: refGameNames(rc) } : null };
+  },
+  'GET /api/winter': ({ user }) => winter.state(user),
+  'GET /api/winter/summary': ({ user }) => winter.summary(user),
+  'POST /api/winter': ({ req, user, body }) => {
+    requireUser(user);
+    if (rateLimited(req, 'winter-' + user.id, 80)) throw tooMany();
+    const result = winter.perform(user,body);
+    if (result.award && !result.repeat) setImmediate(winterTick);
+    return { result, state:winter.state(user) };
+  },
+  'GET /api/admin/winter': ({ user }) => {
+    requireAdmin(user);
+    return winter.dashboard();
+  },
+  'POST /api/admin/winter': ({ user, body }) => {
+    requireAdmin(user);
+    const change = winter.manage(user,body);
+    logAdmin(user,'winter.' + body.action,change.id || change.uid || 'NY',JSON.stringify(change));
+    setImmediate(winterTick);
+    return winter.dashboard();
   },
   'GET /api/catalog': () => getEffectiveCatalog({ includeHidden: false }),
   'POST /api/promo/check': ({ req, body, user }) => {
@@ -5083,6 +5172,7 @@ const routes = {
       activePromos: one('SELECT COUNT(*) n FROM promos WHERE active = 1').n,
       gameRequests: one('SELECT COUNT(*) n FROM game_requests').n,
       supportWaiting: support.count(),
+      winterWaiting: winter.reviewCount(),
       unrepliedReviews: one(`SELECT COUNT(*) n FROM reviews WHERE hidden = 0 AND (reply_text IS NULL OR reply_text = '')`).n,
       // Деньги покупателей на балансах — ещё не выручка, а долг магазина перед ними.
       balances: one('SELECT COALESCE(SUM(balance),0) s FROM users').s,
@@ -6243,6 +6333,7 @@ const routes = {
   'POST /api/me/identities/:provider/unlink': ({ user, params }) => {
     requireUser(user);
     const pr = params.provider;
+    if (pr === 'telegram' && winter.locked(user.id)) throw httpError(409, 'Telegram закреплён за вашим участием в новогодней акции. Если вы потеряли доступ, обратитесь в поддержку.');
     if (!PROVIDER_RU[pr]) throw httpError(404, 'Неизвестный способ входа.');
     const u = db.prepare('SELECT pass_hash FROM users WHERE id = ?').get(user.id);
     const ids = db.prepare('SELECT provider FROM identities WHERE user_id = ?').all(user.id);
@@ -6481,16 +6572,26 @@ const routes = {
       ? `Скидка друга теперь ${refDisc.toLocaleString('ru-RU')} ₽ — проверьте сумму и оформите заказ ещё раз.`
       : 'Скидка друга уже учтена в другом заказе. Мы обновили сумму — проверьте её и оформите заказ ещё раз.');
     // Комиссия платёжной системы — за счёт покупателя, по выбранному способу оплаты. С баланса — без комиссии.
-    const fromBalance = body.payMethod === 'BALANCE';
+    // Бонусная часть — скидка после обычных скидок, до комиссии.
+    // Сумма из формы подтверждает выбор покупателя. Остаток проверяется
+    // повторно внутри транзакции с заказом, включая повтор запроса.
+    const bonus = body.bonus ?? 0;
+    if (!Number.isSafeInteger(bonus) || bonus < 0 || bonus > amount ||
+        (bonus && bonus!==Math.min(amount,winter.bonus.balance(user.id).amount))) {
+      throw httpError(409,'Остаток бонусов изменился. Проверьте сумму заказа.', 'BONUS_CHANGED');
+    }
+    amount -= bonus;
+    const free = bonus>0 && amount===0;
+    const fromBalance = !free && body.payMethod === 'BALANCE';
     const opts = payOptions();
-    const opt = fromBalance ? null : opts.find(o => o.method === body.payMethod) || opts[0] || null;
+    const opt = fromBalance || free ? null : opts.find(o => o.method === body.payMethod) || opts[0] || null;
     const payFee = opt ? payFeeRub(amount, opt.fee) : 0;
     amount += payFee;
-    if (cost && !covers(proceeds(amount, shopFeeFor(fromBalance ? 'BALANCE' : opt?.method)), cost)) {
+    if (cost && !covers(proceeds(amount, shopFeeFor(fromBalance ? 'BALANCE' : opt?.method)) + bonus, cost)) {
       if (discount) throw httpError(409, 'Сейчас товар доступен только без скидки. Вы можете сохранить скидку и вернуться позже.', 'DISCOUNT_UNAVAILABLE');
       throw httpError(409, 'Цена изменилась. Проверьте итоговую сумму ещё раз.', 'PRICE_CHANGED');
     }
-    if (packageId && body.expectedTotal != null && amount !== Number(body.expectedTotal)) {
+    if ((bonus && body.expectedTotal !== amount) || (packageId && body.expectedTotal != null && amount !== Number(body.expectedTotal))) {
       throw httpError(409, `Итоговая сумма изменилась на ${rubText(amount)}. Проверьте скидку и способ оплаты.`, 'PRICE_CHANGED');
     }
     if (fromBalance) {
@@ -6501,21 +6602,40 @@ const routes = {
     const src = srcFromCookie(req);
     inTx(() => {
       // src — откуда пришёл покупатель, ym_uid — его номер в Метрике: по ним оплата уйдёт в Метрику и Директ (ymQueue).
-      db.prepare('INSERT INTO orders (id, user_id, game_id, package_id, title, account, amount, promo_code, discount, account_data, pay_method, pay_fee, req_key, ref_user, ref_disc, src, ym_uid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        .run(id, user.id, game.id, packageId, title, account, amount, promoCode, discount, JSON.stringify(data), fromBalance ? 'BALANCE' : opt?.method || null, payFee, reqKey, ref.refUser, refDisc,
-          src ? JSON.stringify(src) : null, ymClientId(req));
+      db.prepare('INSERT INTO orders (id, user_id, game_id, package_id, title, account, amount, promo_code, discount, account_data, pay_method, pay_fee, req_key, ref_user, ref_disc, src, ym_uid, ny_bonus) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(id, user.id, game.id, packageId, title, account, amount, promoCode, discount, JSON.stringify(data), free ? 'BONUS' : fromBalance ? 'BALANCE' : opt?.method || null, payFee, reqKey, free ? null : ref.refUser, refDisc,
+          src ? JSON.stringify(src) : null, ymClientId(req), bonus);
+      if (bonus) winter.bonus.spend(user.id,id,bonus);
       // С баланса заказ оплачивается сразу и в той же транзакции: либо списали и создали, либо ничего.
       if (fromBalance) balanceMove(user.id, -amount, 'order', id);
     });
     if (fromBalance) onOrderPaid(id, 'balance');
-    return { order: publicOrder(db.prepare('SELECT * FROM orders WHERE id = ?').get(id)), balance: balanceOf(user.id) };
+    if (free) onOrderPaid(id, 'bonus-' + id);
+    return { order: publicOrder(db.prepare('SELECT * FROM orders WHERE id = ?').get(id)), balance: balanceOf(user.id),
+      bonusBalance:winter.bonus.balance(user.id).amount };
   },
 
+  'POST /api/orders/:id/release-bonus': async ({ user, params }) => {
+    requireUser(user);
+    const id = params.id, key = user.id + '|' + id;
+    if (paymentRequests.has(key)) throw httpError(409, 'Дождитесь проверки платежа.');
+    const o = db.prepare(`SELECT * FROM orders WHERE id=? AND user_id=? AND status='pending' AND ny_bonus>0`).get(id,user.id);
+    if (!o) throw httpError(409, 'Статус изменился. Проверьте заказ.');
+    const fresh = o.payment_id ? await syncOrderWithGateway(o) : o;
+    if (fresh && !['refunded','canceled'].includes(fresh.status) && !releaseWinterReservation(fresh,true)) {
+      throw httpError(409, 'Счёт оплачен или ещё действует. Проверьте статус позже.');
+    }
+    return { wallet:winter.bonus.balance(user.id) };
+  },
   'POST /api/orders/:id/pay': oneInvoice(async ({ req, user, params }) => {
     if (rateLimited(req, 'order-pay', 20)) throw tooMany();
     let o = db.prepare('SELECT * FROM orders WHERE id = ? AND user_id = ?').get(params.id, user.id);
     if (!o) throw httpError(404, 'Заказ не найден.');
     if (o.status !== 'pending') throw httpError(400, ['canceled', 'refunded'].includes(o.status) ? 'Заказ отменён — оплатить его нельзя.' : 'Заказ уже оплачен.');
+    if (o.pay_method==='BONUS' && o.amount===0 && o.ny_bonus) {
+      onOrderPaid(o.id,'bonus-' + o.id);
+      return { order:publicOrder(db.prepare('SELECT * FROM orders WHERE id=?').get(o.id)) };
+    }
     const verify = async () => {
       const cost = await checkBeforePay(o, { refresh: true });
       const live = db.prepare('SELECT * FROM orders WHERE id=?').get(o.id);
@@ -6523,7 +6643,7 @@ const routes = {
       if (!o.package_id) return;
       const pkg = getEffectiveCatalog().games.find(g => g.id === o.game_id)?.packages.find(p => p.id === o.package_id);
       if (!pkg || pkg.soldOut) throw httpError(409, 'Этот товар временно недоступен. Выберите другой.');
-      if (cost && !covers(proceeds(o.amount, shopFeeFor(o.pay_method)), cost)) {
+      if (cost && !covers(proceeds(o.amount, shopFeeFor(o.pay_method)) + o.ny_bonus, cost)) {
         throw httpError(409, `Цена изменилась. Теперь товар стоит ${rubText(pkg.price)} до комиссии. Оформите заказ заново или вернитесь позже.`, 'PRICE_CHANGED');
       }
     };
@@ -6714,6 +6834,7 @@ const routes = {
             (sumOk ? '' : `, а к оплате было ${t.total} ₽`) + '. Баланс не изменён — проверьте и при необходимости сделайте возврат в кабинете cisPay.');
         }
       } else if (body.status === 'REFUNDED' && body.id === t.payment_id && t.status === 'paid') {
+        winter.incident(t);
         alertAdmin(`cisPay: возврат по пополнению баланса ${t.id} (${t.amount} ₽, покупатель #${t.user_id}). С баланса сами деньги не списались — если нужно, спишите в админке.`);
       }
       return { ok: true };
@@ -6959,6 +7080,9 @@ if (process.argv[2] === 'set-tg-webhook') {
       setInterval(sendNotices, 5000).unref();
     }
   }
+  for (const { id } of db.prepare("SELECT id FROM orders WHERE status='pending' AND pay_method='BONUS' AND amount=0 AND ny_bonus>0").all()) onOrderPaid(id,'bonus-' + id);
+  winterTick();
+  setInterval(winterTick, 60e3).unref();
   // Заказ с баланса, по которому деньги уже списаны, а статус не успел стать «Оплачен» (сервер упал между двумя шагами), — доводим.
   for (const { id } of db.prepare(`SELECT id FROM orders o WHERE status = 'pending' AND pay_method = 'BALANCE' AND EXISTS (SELECT 1 FROM balance_tx t WHERE t.kind = 'order' AND t.ref = o.id)`).all()) onOrderPaid(id, 'balance');
   // «Пригласи друга»: сверка начислений и зачисление после ожидания — при запуске и раз в 10 минут.
@@ -7005,7 +7129,9 @@ if (process.argv[2] === 'set-tg-webhook') {
       busy = true;
       try {
         const rows = db.prepare(`SELECT * FROM orders WHERE status = 'pending' AND payment_id IS NOT NULL AND updated_at >= datetime('now', '-3 hours')`).all();
-        for (const o of rows) await syncOrderWithGateway(o).catch(e => console.error('reconcile', o.id, e.message));
+        for (const o of rows) await syncOrderWithGateway(o).then(fresh => {
+          if (fresh?.ny_bonus && fresh.payment_id===o.payment_id) releaseWinterReservation(fresh,true);
+        }).catch(e => console.error('reconcile', o.id, e.message));
         const tops = db.prepare(`SELECT * FROM topups WHERE status = 'pending' AND payment_id IS NOT NULL AND updated_at >= datetime('now', '-3 hours')`).all();
         for (const t of tops) await syncTopupWithGateway(t).catch(e => console.error('reconcile', t.id, e.message));
       } finally { busy = false; }

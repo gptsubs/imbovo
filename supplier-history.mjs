@@ -16,8 +16,8 @@ export function supplierReason(error) {
 
 // Список для покупки и его объяснение строятся в одном месте, из одних и тех же
 // ответов. В расчёте нет округления до рублей и повторного чтения прайсов.
-export function planPurchase({ quotes, suppliers, pick, force, amount, feePct, rate, maxLossPct, supplement = 0 }) {
-  const net = amount * (100 - feePct) / 100 + supplement;
+export function planPurchase({ quotes, suppliers, pick, force, amount, feePct, rate, maxLossPct, supplement = 0, sponsored = 0 }) {
+  const net = amount * (100 - feePct) / 100 + supplement + sponsored;
   const go = [], offers = [];
   for (const q of quotes.filter(x => !x.error).sort((a, b) => a.cmpUsd - b.cmpUsd)) {
     const profit = net - q.costRub;
@@ -36,7 +36,7 @@ export function planPurchase({ quotes, suppliers, pick, force, amount, feePct, r
   for (const sid of suppliers) {
     if (!quotes.some(q => q.sid === sid)) offers.push({ sid, reason: pick && pick !== sid ? 'excluded' : 'disabled' });
   }
-  return { go, snapshot: { pick, force, amount, feePct, net, rate, maxLossPct, offers, ...(supplement ? { supplement } : {}) } };
+  return { go, snapshot: { pick, force, amount, feePct, net, rate, maxLossPct, offers, ...(supplement ? { supplement } : {}), ...(sponsored ? { sponsored } : {}) } };
 }
 
 // Для чата ручной выдачи — только номер заказа, общая причина и ссылка под 2FA.

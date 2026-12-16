@@ -10,7 +10,8 @@
   // Страница игры с настоящим адресом (/roblox): сервер ставит её id в <body data-landing>. Без «#/…» в адресе это экран этой игры.
   const LAND = document.body.dataset.landing || '';
   const BOOT_TITLE = document.title;
-  const curHash = () => location.hash || (LAND ? '#/game/' + LAND : '#/');
+  const NY = $('#view-winter');
+  const curHash = () => location.hash || (NY ? '#/winter' : LAND ? '#/game/' + LAND : '#/');
   const store = {
     get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
@@ -61,6 +62,17 @@
     return ps.length ? 'от ' + rub(Math.min(...ps.map(p => p.price))) : g.packages.length ? 'Нет в наличии' : '—';
   };
   let user = null;
+  let winterWallet = { amount:0 }, winterPrice = null;
+  const winterUI = window.createWinterUI?.({
+    byId, toast, login:() => openAuth('Войдите для участия в новогодней акции.'),
+    connect:() => { store.set('vaigame-after-auth', '#/winter'); API.linkStart('telegram'); },
+    wallet(value) {
+      if (JSON.stringify(value) === JSON.stringify(winterWallet)) return;
+      winterWallet = value;
+      if ($('#accBonus')) $('#accBonus').innerHTML = bonusHtml();
+      if (!$('#view-game').hidden && winterPrice) winterPrice();
+    }
+  });
   let supportBot = 'vaigame_bot';
   const supportUrl = start => `https://t.me/${supportBot}?start=${encodeURIComponent(start || 'support')}`;
 
@@ -139,7 +151,7 @@
   // Один id товара на всех шагах: у пополнения на свою сумму (Steam) — «topup».
   const ymProduct = o => ({ id: `${o.gameId}/${o.packageId || 'topup'}`, name: o.title, brand: byId[o.gameId]?.name || o.gameId, price: o.amount - (o.fee || 0), quantity: 1 });
   function ymPurchase(o) {
-    if (!o || !['paid', 'processing', 'done'].includes(o.status) || user?.isAdmin || !window.VGTrack?.on()) return;
+    if (!o || !o.amount || !['paid', 'processing', 'done'].includes(o.status) || user?.isAdmin || !window.VGTrack?.on()) return;
     const seen = store.get('vaigame-ym-paid', []);
     if (!Array.isArray(seen) || seen.includes(o.id)) return;
     store.set('vaigame-ym-paid', [...seen, o.id].slice(-50));
@@ -329,7 +341,7 @@
     [...dots.children].forEach((d, j) => d.classList.toggle('on', j === i));
     if (byUser) restart();
   }
-  function restart() { clearInterval(timer); timer = setInterval(() => go((cur + 1) % slides.length), 6000); }
+  function restart() { clearInterval(timer); if ($('#hero').hidden) return; timer = setInterval(() => go((cur + 1) % slides.length), 6000); }
   const step = d => go((cur + d + slides.length) % slides.length, true);
   $('#heroPrev').onclick = e => { e.stopPropagation(); step(-1); };
   $('#heroNext').onclick = e => { e.stopPropagation(); step(1); };
@@ -352,6 +364,7 @@
   hero.addEventListener('mouseleave', restart);
   hero.addEventListener('dragstart', e => e.preventDefault());
   go(0); restart();
+  hero.addEventListener('vaigame:slider',restart);
 
   // ───────── Запрос новой игры в каталог ─────────
   const PENDING_REQ_KEY = 'pending_game_request';
@@ -425,6 +438,7 @@
   // Аватарка: фото, если загружено, иначе первая буква имени.
   const avaHtml = u => u?.avatar ? `<img src="${esc(u.avatar)}" alt="">` : esc((u?.name || '?').trim()[0]?.toUpperCase() || '?');
   function renderUser() {
+    winterUI?.user(user?.id || null);
     $('#meAva').innerHTML = avaHtml(user);
     $('#meName').textContent = user ? user.name : 'Гость';
     $('#meSub').textContent = user ? (user.email || 'Аккаунт Vaigame') : 'Войти или создать аккаунт';
@@ -488,7 +502,7 @@
     // Уходим на сайт провайдера: вернёмся на эту же страницу, а введённое на странице игры восстановится.
     const onGame = gameCtx && !$('#view-game').hidden;
     if (onGame) gameCtx.save();
-    store.set('vaigame-after-auth', onGame ? gameCtx.back() : location.hash);
+    store.set('vaigame-after-auth', onGame ? gameCtx.back() : NY && !NY.hidden ? '#/winter' : location.hash);
     try { const r = await API.oauth(b.dataset.provider); if (r && r.user) signedIn(r.user, PROVIDER_NAMES[b.dataset.provider]); }
     catch (ex) { err.textContent = ex.message; err.hidden = false; }
     $$('.soc').forEach(x => (x.disabled = false));
@@ -507,7 +521,7 @@
         const b64 = h.slice('#tgAuthResult='.length).replace(/-/g, '+').replace(/_/g, '/');
         const data = JSON.parse(decodeURIComponent(escape(atob(b64))));
         if (linking) {
-          try { await API.linkTelegram(data); location.hash = '#/account?linked=telegram'; }
+          try { await API.linkTelegram(data); location.hash = back === '#/winter' ? back : '#/account?linked=telegram'; }
           catch (ex) { location.hash = '#/account?link_error=' + encodeURIComponent(ex.message); }
           try { user = (await API.me()).user; } catch (e) {}
           renderUser(); route();
@@ -585,6 +599,7 @@
 
   // Окно баланса: остаток, пополнение, история. opts.amount — сразу подставить сумму (не хватает на заказ),
   // opts.returnTo — куда вернуться после оплаты (по умолчанию — на текущую страницу).
+  const bonusHtml = () => winterWallet.amount ? `<p class="ny-wallet ym-hide-content"><a href="/new-year#nyHistory">Бонусы ${rub(winterWallet.amount)}</a> · используйте ${rub(winterWallet.expiring)} по ${new Date(winterWallet.expires-1).toLocaleDateString('ru-RU',{timeZone:'Europe/Moscow'})} МСК</p>` : '';
   async function showBalance(opts = {}) {
     if (!user) return openAuth('Войдите, чтобы открыть баланс.', () => showBalance(opts));
     const lim = topupLimits;
@@ -593,6 +608,7 @@
       <button type="button" class="icon-btn x" data-close aria-label="Закрыть"><svg class="i"><use href="#i-x"/></svg></button>
       <h2>Баланс</h2>
       <div class="bal-now"><b id="tuNow">${rub(user.balance || 0)}</b></div>
+      ${bonusHtml()}
       ${lim ? `<p class="sub-t">При оплате с баланса комиссии нет.</p>
       <div class="bal-quick" id="tuQuick">${[500, 1000, 2000, 5000].filter(v => v >= lim.min && v <= lim.max).map(v => `<button type="button" data-v="${v}">${rub(v)}</button>`).join('')}</div>
       <label class="field"><span>Сумма пополнения, от ${rub(lim.min)} до ${rub(lim.max)}</span><input id="tuAmount" inputmode="numeric" autocomplete="off" value="${Math.min(lim.max, Math.max(lim.min, Math.ceil(opts.amount || 1000)))}"></label>
@@ -687,7 +703,8 @@
     if (typeof payload === 'function') { payload = payload(); if (!payload) return; }
     try {
       const { order, balance, repeat } = await API.createOrder(payload);
-      if (!repeat) { // повтор того же нажатия вернул уже созданный заказ — второй раз не считаем
+      if (order.bonus) winterUI?.refresh();
+      if (!repeat && order.amount) { // повтор того же нажатия вернул уже созданный заказ — второй раз не считаем
         ymGoal('order_create', { order_price: order.amount - (order.fee || 0), currency: 'RUB' });
         ymEcom({ add: { products: [ymProduct(order)] } });
       }
@@ -721,6 +738,7 @@
       <h2>Оплата заказа</h2>
       <p class="sub-t">${esc(order.title)}<br>Получатель: <b class="ym-hide-content">${esc(order.account)}</b></p>
       <div class="pay-sum">${rub(order.amount)}</div>
+      ${order.bonus ? `<p class="pay-fee">Зарезервировано бонусами ${rub(order.bonus)}. При отмене неоплаченного заказа сохраняется исходный срок бонусов.</p>` : ''}
       ${order.fee ? `<p class="pay-fee">${rub(order.amount - order.fee)} + комиссия ${esc(FEE_NAME[order.payMethod] || 'платёжной системы')} ${rub(order.fee)}</p>` : ''}
       ${order.refDisc ? `<p class="pay-fee">Скидка друга ${rub(order.refDisc)} уже учтена.</p>` : ''}
       <div class="pay-box">Заказ <b>${esc(order.id)}</b>. ${order.act ? `После оплаты войдёте в свой аккаунт ${ACT_ACC[order.act.kind] || ''} прямо на сайте — и мы подключим покупку. Активация будет ждать вас и в «Моих покупках».`
@@ -812,6 +830,7 @@
       <div class="big-ok"><svg class="i"><use href="#i-check"/></svg></div>
       <h2>Оплачено!</h2>
       <p class="sub-t">${esc(order.title)} для <b class="ym-hide-content">${esc(order.account)}</b>.</p>
+      ${order.bonus ? `<p class="pay-fee">Списано бонусами ${rub(order.bonus)}</p>` : ''}
       ${order.payMethod === 'BALANCE' ? `<p class="pay-fee">Списано с баланса ${rub(order.amount)}, осталось ${rub(user?.balance || 0)}</p>` : ''}
       <div class="pay-box" id="payStatus"><span class="spinner"></span>Заказ <b>${esc(order.id)}</b> принят в выдачу, обычно это занимает пару минут.</div>
       <a class="cta" href="#/account" data-close>Мои покупки</a>
@@ -1133,10 +1152,12 @@
             ${custom ? `<div class="row" id="sRateRow" hidden><span>Курс</span><b id="sRate">—</b></div>
             <div class="row" id="sSvcRow" hidden><span>Наценка сервиса</span><b id="sSvc">—</b></div>` : ''}
             <div class="row" id="sDiscRow" hidden><span id="sDiscLbl">Скидка</span><b id="sDisc" style="color:var(--ok)">—</b></div>
-            <div class="row"><span id="sFeeLbl">Комиссия</span><b id="sFee">0 ₽</b></div>
+            <div class="row ym-hide-content" id="sBonusRow" hidden><span>Бонусы</span><b id="sBonus"></b></div>
+            <div class="row" id="sFeeRow"><span id="sFeeLbl">Комиссия</span><b id="sFee">0 ₽</b></div>
           </div>
           ${custom ? '' : '<p class="pack-desc" id="gPackDesc" hidden></p>'}
           ${custom ? '' : accHtml}
+          <label id="gBonusRow" class="ny-use ym-hide-content" hidden><input type="checkbox" id="gBonus" checked><span id="gBonusText"></span></label>
           <div class="pay-pick" id="gPay" hidden></div>
           <div class="promo-row"><input id="gPromo" placeholder="Промокод" autocomplete="off" maxlength="24"><button type="button" id="gPromoBtn">Применить</button></div>
           <p class="note" id="gPromoMsg" hidden style="margin-top:6px"></p>
@@ -1157,7 +1178,7 @@
 
     let appliedPromo = null;
     // Скидка друга, которую покупатель видит в «Ваш заказ»: сервер сверит её и не спишет молча другую сумму.
-    let shownRefDisc = 0, shownTotal = 0, withoutDiscount = false;
+    let shownRefDisc = 0, shownTotal = 0, shownBonus = 0, withoutDiscount = false;
     // Способ оплаты: 'BALANCE' — с баланса, '' — онлайн без выбора способа. Пока покупатель сам не выбрал (payChosen),
     // подставляем баланс, если его хватает, иначе первый онлайн-способ.
     let payPick = null, payChosen = false, pickHtml = '', lastShort = 0, busy = false;
@@ -1266,7 +1287,17 @@
         : refHere && appliedPromo && !isRef ? 'Промокод и скидка друга не складываются. Скидка друга останется на следующую покупку.' : '';
       refNote.hidden = !refNote.textContent;
       // Комиссия платёжной системы — сверху, после скидки (так же считает сервер). С баланса — без комиссии.
+      const available = user ? Math.max(0, Math.min(winterWallet.amount,finalTotal)) : 0;
+      shownBonus = $('#gBonus').checked ? available : 0;
+      $('#gBonusRow').hidden = !available;
+      $('#gBonusText').textContent = `Списать ${rub(available)} из ${rub(winterWallet.amount)} бонусами`;
+      $('#sBonusRow').hidden = !shownBonus;
+      $('#sBonus').textContent = '−'+rub(shownBonus);
+      finalTotal -= shownBonus;
+      const allBonus = shownBonus > 0 && finalTotal===0;
       renderPayPick(finalTotal);
+      if (allBonus) $('#gPay').hidden = true;
+      $('#sFeeRow').hidden = allBonus;
       const pm = payFees.find(p => p.method === payPick) || null;
       const fee = pm && pm.fee > 0 ? Math.ceil(finalTotal * pm.fee / 100) : 0;
       $('#sFeeLbl').textContent = pm ? `Комиссия ${FEE_NAME[pm.method] || pm.label}${pm.fee ? ` ${String(pm.fee).replace('.', ',')}%` : ''}` : 'Комиссия';
@@ -1278,7 +1309,8 @@
       lastShort = fromBal ? Math.max(0, finalTotal - balNow()) : 0;
       // Сумма Steam ещё не введена — про остаток на балансе говорить рано.
       note.hidden = !fromBal || finalTotal <= 0;
-      if (fromBal) $('#gPayNote').textContent = 'Оплата с баланса.';
+      if (allBonus) $('#gPayNote').textContent = 'Оплата полностью бонусами.';
+      else if (fromBal) $('#gPayNote').textContent = 'Оплата с баланса.';
       else if (gPayNoteText) $('#gPayNote').textContent = gPayNoteText;
       if (fromBal) note.textContent = !lastShort
         ? `После оплаты на балансе останется ${rub(balNow() - finalTotal)}.`
@@ -1291,7 +1323,7 @@
       buyBtn.disabled = busy || soldOut || (fromBal && lastShort > 0 && !topupLimits);
       $('#mBuyT').textContent = $('#sItem').textContent;
       $('#mBuyP').textContent = $('#sTotal').textContent;
-      buyBtn.innerHTML = soldOut ? 'Нет в наличии' : !fromBal ? 'Перейти к оплате <svg class="i"><use href="#i-arrow"/></svg>'
+      buyBtn.innerHTML = soldOut ? 'Нет в наличии' : allBonus ? 'Оформить за бонусы' : !fromBal ? 'Перейти к оплате <svg class="i"><use href="#i-arrow"/></svg>'
         : lastShort ? `Пополнить баланс на ${rub(topupFor(lastShort))} <svg class="i"><use href="#i-plus"/></svg>`
         : 'Оплатить с баланса <svg class="i"><use href="#i-bolt"/></svg>';
     };
@@ -1363,7 +1395,8 @@
         gameId: g.id,
         packageId: pkg && pkg.id,
         expectedPrice: custom ? undefined : pkg.price,
-        expectedTotal: custom ? undefined : shownTotal,
+        expectedTotal: custom && !shownBonus ? undefined : shownTotal,
+        bonus: shownBonus || undefined,
         withoutDiscount,
         amount: custom ? amountVal() : undefined,
         region: custom ? region.cur : undefined,
@@ -1380,6 +1413,7 @@
       // дальше «Ваш заказ» показывает её сам, по приглашению. Иначе старая скидка висела бы в форме.
       if (appliedPromo?.kind === 'ref') { appliedPromo = null; $('#gPromo').value = ''; $('#gPromoMsg').hidden = true; }
     }, ex => {
+      if (ex.code === 'BONUS_CHANGED') { winterUI?.refresh(); return; }
       if (ex.code === 'DISCOUNT_UNAVAILABLE') { $('#gNoDiscount').hidden = false; return; }
       if (ex.code === 'PRICE_CHANGED' && pkg) {
         // Сохраняем заполненные поля. Повторно заказ не отправляем:
@@ -1440,6 +1474,8 @@
       save: () => { try { sessionStorage.setItem(DRAFT, JSON.stringify({ g: g.id, a: accInput.value, x: Object.fromEntries(extraEls.map(el => [el.dataset.extra, el.value])), v: custom ? $('#gAmount').value : null, promo: appliedPromo?.code || null })); } catch (e) {} },
     };
     onPayFees = () => { if (document.body.contains(accInput)) update(); };
+    winterPrice = onPayFees;
+    $('#gBonus').onchange = update;
     onBalance = onPayFees;
     onRefOffer = onPayFees;
     if (custom) {
@@ -1627,7 +1663,9 @@
     const g = byId[o.gameId];
     return `<div class="order">
             <img src="${g ? icon(g) : 'assets/icon.svg'}" alt="" width="52" height="52">
-            <div><b>${esc(o.title)}</b><small>${esc(o.id)} · <span class="ym-hide-content">${esc(o.account)}</span> · ${fmtDate(o.createdAt)}</small></div>
+            <div><b>${esc(o.title)}</b><small>${esc(o.id)} · <span class="ym-hide-content">${esc(o.account)}</span> · ${fmtDate(o.createdAt)}</small>
+              ${o.bonus ? `<small>${['refunded','canceled'].includes(o.status)?'Возвращено':o.status==='pending'?'В резерве':'Списано'} бонусами ${rub(o.bonus)}</small>` : ''}
+              ${o.winterPrize ? `<small><a href="/new-year#nyHistory">Приз №${o.winterPrize}</a></small>` : ''}</div>
             <span class="sumo">${rub(o.amount + (o.adjustment?.state === 'paid' ? o.adjustment.amount : 0))}</span>
             ${stHtml(o)}
             ${adjustmentHtml(o)}
@@ -1636,6 +1674,7 @@
               : `<div class="code-box locked"><span>Код готов</span><button class="cta" data-reveal="${esc(o.id)}" type="button">Получить код</button><small>Пока код не открыт, деньги можно вернуть через поддержку.</small></div>`) : ''}
             ${o.review ? `<div class="my-rv">${starsHtml(o.review.rating)}<span>${o.review.hidden ? 'Ваш отзыв скрыт модератором' : o.review.text ? esc(o.review.text.length > 90 ? o.review.text.slice(0, 90) + '…' : o.review.text) : 'Ваша оценка'}</span><button type="button" data-review="${esc(o.id)}">Изменить</button></div>${o.review.reply && !o.review.hidden ? rvReplyHtml(o.review.reply, 'my-rv-reply') : ''}` : ''}
             <div class="act">
+              ${o.status==='pending' && o.bonus ? `<button type="button" class="btn-line" data-freebonus="${esc(o.id)}">Отменить и вернуть бонусы</button>` : ''}
               ${o.status === 'pending' && !payingSince(o) ? `<button class="btn-line" data-pay="${esc(o.id)}" type="button">Оплатить</button>` : ''}
               ${o.status === 'done' && !o.review ? `<button class="btn-line rv-btn" data-review="${esc(o.id)}" type="button">★ Оставить отзыв</button>` : ''}
               <a class="btn-line" href="${supportUrl('order_' + o.id)}" target="_blank" rel="noopener">Поддержка</a>
@@ -1708,6 +1747,7 @@
         </div>
         <button class="btn-line" id="logout" type="button"><svg class="i" style="vertical-align:-4px;margin-right:6px"><use href="#i-logout"/></svg>Выйти</button>
       </div>
+      <div id="accBonus">${bonusHtml()}</div>
       ${bal ? `<section class="acc-bal">
         <div class="acc-bal-top">
           <div><span>Баланс</span><b>${rub(bal.balance)}</b></div>
@@ -1792,6 +1832,15 @@
     list.addEventListener('click', e => {
       const choice = e.target.closest('[data-choice]');
       if (choice) return answerAdjustment(orders.find(o => o.id === choice.dataset.order), choice);
+      const free = e.target.closest('[data-freebonus]');
+      if (free) {
+        const id = free.dataset.freebonus;
+        if (!confirm(`Отменить неоплаченный заказ ${id} и вернуть бонусы? Срок бонусов сохранится. Действующий счёт сначала должен истечь.`)) return;
+        free.disabled = true;
+        API.releaseBonus(id).then(() => { winterUI?.refresh(); renderAccount(); toast('Бонусы возвращены'); })
+          .catch(ex => { free.disabled=false; toast(ex.message); });
+        return;
+      }
       const b = e.target.closest('[data-pay],[data-reveal],[data-review],[data-copy],[data-act]');
       if (!b) return;
       const find = id => orders.find(o => o.id === id);
@@ -2230,7 +2279,10 @@
       openAuth('Войдите заново, и сразу откроется админка.', () => location.replace('admin.html'));
     }
     const m = h.match(/^#\/game\/([\w-]+)/);
-    const view = m && byId[m[1]] && !byId[m[1]].partner ? 'game' : h.startsWith('#/account') ? 'account' : h.startsWith('#/reviews') ? 'reviews' : h.startsWith('#/invite') ? 'invite' : 'home';
+    if (h === '#/winter' && !NY && window.createWinterUI) { location.replace('/new-year'); return; }
+    const showWinter = NY && (h === '#/winter' || (!h.startsWith('#/') && NY.contains(document.getElementById(h.slice(1)))));
+    const view = showWinter ? 'winter' : m && byId[m[1]] && !byId[m[1]].partner ? 'game' : h.startsWith('#/account') ? 'account' : h.startsWith('#/reviews') ? 'reviews' : h.startsWith('#/invite') ? 'invite' : 'home';
+    if (NY) NY.hidden = !showWinter;
     $('#view-home').hidden = view !== 'home';
     $('#view-game').hidden = view !== 'game';
     $('#view-account').hidden = view !== 'account';
@@ -2245,7 +2297,8 @@
     sug.hidden = true; q.blur();
     if (view !== 'home' || h === '#/') window.scrollTo(0, 0);
     // Страница, которую отдал сервер (главная или страница игры), — с её заголовком для поиска и блоком «как купить».
-    const own = (view === 'game' && !location.hash && m[1] === LAND) || (view === 'home' && !LAND);
+    winterUI?.route(view, h);
+    const own = view === 'winter' || (view === 'game' && !location.hash && m[1] === LAND) || (view === 'home' && !LAND && !NY);
     const seo = $('#seo');
     if (seo) seo.hidden = !(seo.dataset.for === 'game:' + LAND && view === 'game' && m[1] === LAND);
     document.title = own ? BOOT_TITLE : view === 'game' ? `${byId[m[1]].name}: ${byId[m[1]].cur} — купить в Vaigame` : view === 'account' ? 'Мои покупки — Vaigame' : view === 'reviews' ? 'Отзывы покупателей — Vaigame' : view === 'invite' ? 'Пригласи друга — Vaigame' : 'Vaigame — донат в игры: робуксы, UC, пополнение Steam';
