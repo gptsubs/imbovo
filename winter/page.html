@@ -2,8 +2,12 @@
   <div class="evh-tx">
     <div class="evh-date">{{start}} – 10 января<span id="stLeft"></span></div>
     <h1>Подарок за {{giftKeys}}&nbsp;снежинок</h1>
-    <p>За каждые 100&nbsp;₽ покупок даём снежинку и 50&nbsp;баллов. Пополнения Steam и баланса сайта не учитываются.</p>
-    <p id="nyUnlock">Открывать подарки и тратить баллы можно после покупок на {{rewardMin}}&nbsp;₽ в сумме.</p>
+    <ol class="evh-steps">
+      <li><span>За каждые <b>100&nbsp;₽</b> покупок получайте <b>1&nbsp;снежинку</b> и <b>50&nbsp;баллов</b>. Собирайте ещё в <button type="button" data-tabgo="cal">календаре</button> и <button type="button" data-tabgo="tasks">заданиях</button>.</span></li>
+      <li><span>Меняйте баллы на <button type="button" data-tabgo="shop">товары</button>, а снежинки — на <button type="button" data-tabgo="chest">подарки</button>.</span></li>
+    </ol>
+    <p id="nyUnlock">Обмен и открытие доступны после покупок на {{rewardMin}}&nbsp;₽ в сумме.</p>
+    <small class="evh-excludes">Пополнения Steam и баланса сайта не учитываются.</small>
     <div class="evh-stats" hidden>
       <span class="evh-stat" id="stPts"><svg viewBox="0 0 64 64" aria-hidden="true"><use href="#ic-pt"/></svg><span></span></span>
       <span class="evh-stat" id="stKeys"><svg viewBox="0 0 64 64" aria-hidden="true"><use href="#ic-flk"/></svg><span></span></span>
@@ -34,11 +38,11 @@
 
         <div id="tabBody">
           <section class="tp ny-card" id="tp-cal" role="tabpanel" aria-label="Новогодний календарь">
-            <div class="card-h"><div><h2>Новогодний календарь</h2><p>За каждое окошко вы получите 15&nbsp;баллов, а 31&nbsp;декабря и 7&nbsp;января — по 30.</p></div></div>
+            <div class="card-h"><h2>Новогодний календарь</h2></div>
+            <div class="streak" id="streak" role="group" aria-label="Награды календаря"></div>
             <div class="cal" id="cal"></div>
             <div class="cal-today" id="calToday"></div>
-            <div class="streak" id="streak"></div>
-            <div class="cal-leg"><span><i class="l1"></i>открыто</span><span id="legMiss"><i class="l2"></i>пропущено — можно вернуть за 1 снежинку</span><span><i class="l3"></i>двойные баллы</span></div>
+            <div class="cal-leg"><span><i class="l1"></i>открыто</span><span id="legMiss"><i class="l2"></i>пропущено — можно вернуть за 1 снежинку</span></div>
           </section>
 
           <section class="tp ny-card" id="tp-tasks" role="tabpanel" aria-label="Задания" hidden>
@@ -47,7 +51,7 @@
           </section>
 
           <section class="tp ny-card" id="tp-shop" role="tabpanel" aria-label="Награды за баллы" hidden>
-            <div class="card-h"><div><h2>Награды за баллы</h2><p>Баллы за покупки, задания и календарь можно обменять на товары или снежинки.</p></div><span class="mybal" data-pts><svg viewBox="0 0 64 64" aria-hidden="true"><use href="#ic-pt"/></svg><b></b></span></div>
+            <div class="card-h"><div><h2>Награды за баллы</h2><p>У товаров и подарков общий запас. Обмен на товар уменьшает остаток его уровня на один.</p></div><span class="mybal" data-pts><svg viewBox="0 0 64 64" aria-hidden="true"><use href="#ic-pt"/></svg><b></b></span></div>
             <p class="lock-note" id="shopLock" hidden></p>
             <div class="shop" id="shop"></div>
             <p class="shop-note">Не хватает баллов? <button type="button" class="lnk" data-tabgo="tasks">Посмотрите задания</button> и откройте окошко календаря.</p>
@@ -131,10 +135,10 @@ print(int(h[:8], 16) % 10000)  # число открытия</code></pre>
     <li>За каждые 100&nbsp;₽ после скидок без комиссии начисляются снежинка и 50 баллов. Пополнение Steam, денежного баланса, бесплатные призы и оплата бонусами не учитываются.</li>
     <li>Начисляем после выполнения заказа. При возврате пересчитываем. За первый заказ от 300&nbsp;₽ одним платежом заберите ещё две снежинки в заданиях.</li>
     <li>Для обмена баллов и открытия подарков нужно купить на {{rewardMin}}&nbsp;₽ в сумме за акцию. Можно в несколько заказов. Уровень подарка случайный, приз выбираете сами. Общий лимит призов на человека составляет 2&nbsp;500&nbsp;₽.</li>
-    <li>Счётчик подарков относится только к открытиям за снежинки. Товары за баллы и суперпризы выдаются отдельно. Количество доступных подарков может меняться. Текущие остатки и шансы показаны перед открытием. Организатор может приостановить акцию. Ранее открытые подарки сохраняются.</li>
-    <li>За 14 дней подряд и покупки от 1&nbsp;500&nbsp;₽ можно выбрать суперприз. С даты вступления за снежинки можно вернуть до трёх пропущенных дней.</li>
+    <li>У подарков и товаров за баллы общий фонд. Открытие подарка или обмен на товар занимает один приз соответствующего уровня. Обмен на снежинку запас не меняет. Текущие остатки и шансы видны до открытия. При паузе или изменении фонда открытые подарки сохраняются.</li>
+    <li>Откройте 7 окошек подряд и заберите 2 снежинки, за 14 подряд — ещё 3. Каждую награду можно забрать один раз. С даты вступления за снежинки можно вернуть до трёх пропущенных дней.</li>
     <li>Используйте баллы и снежинки по 10 января. Если не выберете приз в открытом подарке, получите бонусы в пределах лимита.</li>
-    <li>Товары появятся в «Моих покупках». Проверяем призы от 250&nbsp;₽, а также совпадения сети, браузера или получателя у разных участников. Обычная выдача занимает до трёх рабочих дней, по 24 января. Бонусы действуют по 31 января. В правилах описаны продления при сбоях и возвратах.</li>
+    <li>Товары появятся в «Моих покупках». Обычная выдача занимает до трёх рабочих дней, по 24 января. Бонусы действуют по 31 января. В правилах описаны продления при сбоях и возвратах.</li>
   </ul>
   <details class="rules-more" id="rules"><summary>Полные правила</summary>
     <div class="rules-doc">{{rules}}</div>

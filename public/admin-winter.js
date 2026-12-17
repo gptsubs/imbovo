@@ -14,7 +14,7 @@ window.renderWinterAdmin = async function({box,esc,rub,toast,STATUS,current,stat
   const styles = { classic:'Обычное', auto:'По датам ивента', holiday:'Новогоднее' };
   const label = {allowAccount:'Разрешить участие с ручной проверкой призов',pause:'Пауза',resume:'Возобновление',fund:'Остатки',approve:'Выдача',hold:'Уточнение',return:'Повторный выбор',freeze:'Проверка участия',unfreeze:'Снятие проверки',extend:'Продление',restore:'Восстановление дня',partial:'Коррекция возврата',resolve:'Проверка пополнения завершена'};
   const stateName = {review:'На проверке',hold:'Нужны уточнения',returned:'Возвращено',issued:'Оформлено'};
-  const origin = {gift:'Подарок',shop:'За баллы',super:'Суперприз'};
+  const origin = {gift:'Подарок',shop:'За баллы',super:'Календарь'};
   const btn = (act,title,id='',style='') => `<button type="button" data-ny-act="${act}" data-id="${esc(id)}" class="adm-btn adm-btn-sm ${style}">${title}</button>`;
   const metric = (title,n) => `<div><small>${title}</small><b>${n}</b></div>`;
   const table = (heads,rows) => `<div class="adm-table"><table><thead><tr>${heads.map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
@@ -47,7 +47,7 @@ window.renderWinterAdmin = async function({box,esc,rub,toast,STATUS,current,stat
       <div class="wa-line"><b>${free>=0 ? 'Свободно '+money(free) : 'Превышение '+money(-free)}</b>
       <span>Потрачено ${money(b.actual)} · В резерве ${money(b.reserved)}</span></div>
       <div class="wa-metrics">${metric('Товары из подарков',money(b.by.gift))}${metric('Товары за баллы',money(b.by.shop))}
-      ${metric('Товары за серию 14 дней',money(b.by.super))}${metric('Бонусы всех видов',money(b.by.bonus))}${metric('Ожидают выбора',money(b.by.open))}</div>
+      ${b.by.super ? metric('Ранее выдано за календарь',money(b.by.super)) : ''}${metric('Бонусы всех видов',money(b.by.bonus))}${metric('Ожидают выбора',money(b.by.open))}</div>
       <p>В расходах учтены подтверждённые закупки и списанные скидки. Резерв включает заявки на проверке, ещё не использованные бонусы и товары по оценке закупки. Без котировки используем номинал. До выбора приза берём самый дорогой доступный вариант уровня.</p>
       <div class="wa-line"><b>Telegram</b>${b.alerts.map(a=>`<span>${a.percent}% · ${money(a.threshold)} · ${a.sent ? 'отправлено '+time(a.sent) : a.created ? 'в очереди' : 'ожидается'}</span>`).join('')}</div>
       <p>${!b.configured?'Получатель Telegram не настроен. ':''}Уведомления не приостанавливают выдачу. Реклама и оплаченные товары покупателей в бюджет наград не входят.</p>
@@ -80,7 +80,7 @@ window.renderWinterAdmin = async function({box,esc,rub,toast,STATUS,current,stat
       ${Object.keys(d.warnings).length ? `<div class="wa-supply"><b>Проверить до выдачи</b>${Object.entries(d.warnings).map(([id,msg])=>`<p>${esc(d.items[id].t)} · ${esc(msg)}</p>`).join('')}</div>` : ''}
       <div class="wa-metrics">${metric('Участники',users.length)}${metric('Из них покупатели',users.filter(p=>p.paid>0).length)}
       ${metric('Учтено покупок',rub(sum(users.map(p=>p.paid))))}${metric('Открыли подарков',d.opened)}${metric('Выбирают приз',d.waiting)}
-      ${metric('Остаток подарков',number(sum(pool.left))+' из '+number(sum(pool.total)))}
+      ${metric('Товаров за баллы',number(sum(pool.exchanged)))}${metric('Свободно призов',number(sum(pool.left))+' из '+number(sum(pool.total)))}
       ${metric('Номинал оформленных призов',rub(sum(issued.map(a=>a.price))))}${metric('Ждут проверки',rub(sum(queue.map(a=>a.price))))}
       ${metric('Закуплено призов',rub(+d.giftCost.rub.toFixed(2))+(d.giftCost.usd?' + $'+number(d.giftCost.usd):''))}
       ${metric('Потрачено бонусов',rub(d.spent))}${metric('Бонусы на счетах',rub(sum(users.map(p=>p.wallet))))}
@@ -101,10 +101,10 @@ window.renderWinterAdmin = async function({box,esc,rub,toast,STATUS,current,stat
       <p>${d.style==='auto' ? `Автоматически с ${time(d.start)} до ${time(d.end)} МСК. Сейчас оформление ${d.festive?'новогоднее':'обычное'}.` : 'Выбранный вид сохранится до ручного переключения.'} Участие в ивенте и выдача призов от оформления не зависят.</p>
     </section>
     <section class="wa-card">
-      <div class="wa-line"><h3>Фонд подарков</h3><span>Стартовый запас — ${sum(d.initial)} шт.</span></div>
-      <p>Изменяйте только свободные подарки. Открытые подарки уже зарезервированы. Ноль закроет уровень для новых открытий. Шансы перераспределяются по правилам.</p>
-      ${table(['Уровень','Старт','В фонде','Занято','Свободно','Шанс сейчас','Новый остаток'], d.tiers.map((t,i)=>tr([
-        esc(t.name),d.initial[i],pool.total[i],totals[i],pool.left[i],number(pool.odds[i])+' %',
+      <div class="wa-line"><h3>Общий фонд подарков и наград за баллы</h3><span>Стартовый запас — ${sum(d.initial)} шт.</span></div>
+      <p>Открытый подарок и товар за баллы занимают по одному месту, включая заявки на проверке. Меняйте только свободный остаток. При нуле уровень закрыт для новых открытий и обменов. Снежинки запас не расходуют.</p>
+      ${table(['Уровень','Старт','В фонде','Подарки','За баллы','Свободно','Шанс сейчас','Новый остаток'], d.tiers.map((t,i)=>tr([
+        esc(t.name),d.initial[i],pool.total[i],totals[i]-pool.exchanged[i],pool.exchanged[i],pool.left[i],number(pool.odds[i])+' %',
         `<input class="adm-input" data-left="${i}" aria-label="Остаток · ${esc(t.name)}" type="number" step="1" min="0" max="100000" required value="${pool.left[i]}">`])).join(''))}
       <div class="wa-line"><span id="waTotal" role="status"></span>${btn('fund','Сохранить остатки','','adm-btn-accent')}</div>
     </section>
@@ -132,9 +132,12 @@ window.renderWinterAdmin = async function({box,esc,rub,toast,STATUS,current,stat
   function total() {
     const inputs=stockInputs(), ok=inputs.every(el=>el.validity.valid);
     const left=inputs.map(el=>el.valueAsNumber), free=sum(left);
-    const max = sum(left.map((x,i)=>x*Math.max(...data.tiers[i].items.map(k=>data.items[k].v))));
+    const max = sum(left.map((x,i)=>{
+      const options = [...data.tiers[i].items,...data.shop.filter(p=>p.tier===i).map(p=>p.id)];
+      return x*Math.max(...options.map(k=>data.items[k].v));
+    }));
     $('#waTotal').textContent = ok
-      ? `Свободно после сохранения — ${number(free)}. Максимальный номинал оставшихся подарков — ${rub(max)}. Обмен баллов и суперпризы считаются отдельно.`
+      ? `Свободно после сохранения — ${number(free)}. Максимальный номинал оставшихся призов — ${rub(max)}.`
       : 'Проверьте значения. Допускаются целые числа от 0 до 100 000.';
     $('[data-ny-act=fund]').disabled = !ok || left.every((n,i)=>n===data.pool.left[i]);
   }

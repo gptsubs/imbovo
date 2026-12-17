@@ -32,7 +32,7 @@ export function winterPage(html, s, direct = false) {
   html = html.replace('<a href="#/" data-scroll="games">', menu+'\n    <a href="#/" data-scroll="games">');
   if (s.now<s.end) {
     // Оставляем знакомую приложению карусель в DOM для бесшовного завершения акции.
-    const info = s.paused ? pause : s.remaining===0 ? 'Свободные подарки закончились. Ранее открытые подарки сохранены. Проверьте награды за баллы и состояние фонда.' : '';
+    const info = s.paused ? pause : s.remaining===0 ? 'Свободные подарки закончились. Обмен баллов закрыт. Ранее открытые подарки сохранены.' : '';
     let promo = info ? banner.replace(/(<p id="nyPitch">).*?<\/p>/, '$1'+info+'</p>') : banner;
     if (show) html = html.replace('<h1>', '<h2>').replace('</h1>', '</h2>');
     else promo = promo.replace('id="nyPromo"', 'id="nyPromo" hidden').replace('<h1>','<h2>').replace('</h1>','</h2>');

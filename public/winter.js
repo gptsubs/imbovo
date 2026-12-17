@@ -27,7 +27,6 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
   const CHEST_KEYS = Number($('#giftKeys')?.textContent) || 5; // На странице акции цену подставляет сервер из правил.
   const KEY_PRICE = 250;                             // снежинка в наградах за баллы
   const FIRST_MIN = 300;                             // первая покупка от 300 ₽ — 2 снежинки, после получения награды хватит на подарок
-  const SUPER_MIN = 1500;                            // суперприз за 14 дней подряд — при покупках за ивент от 1 500 ₽
   const CHECK_FROM = 250;                            // призы от 250 ₽ — после проверки
   const RESTORE_MAX = 3;                             // вернуть пропущенный день — не больше 3 раз и только после привязки Telegram
   const CAPT = {
@@ -73,18 +72,20 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
   const stamp = ms => new Date(ms).toLocaleString('ru-RU',{timeZone:'Europe/Moscow',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
   const until = ms => stamp(ms-1) + ' МСК';
   const empty = () => ({amount:0});
-  let st, IT, SHOP, TIERS, SUPER, START, DAYS, GIFTS, DEC_LAST, NY_FROM, NY_TO, CAP, MAXV;
+  let st, IT, SHOP, TIERS, START, DAYS, GIFTS, DEC_LAST, NY_FROM, NY_TO, CAP, MAXV;
   let boundaryTimer;
   let busy = false, tab = 'cal', currentUser, active = false, version = 0, pendingAnchor = '', lastView = '', sig = '';
-  let selected = null, special = null, previousGift = null;
+  let selected = null, previousGift = null;
   const later = (ms, fn) => setTimeout(fn, ms);
   const changes = () => st.changes.map(c => `<li><time>${stamp(c.at)}</time> · ${c.action === 'fund'
     ? 'Остатки с первого по шестой уровень — ' + c.left.join(' / ') + '. Всего в фонде ' + num(c.total.reduce((a,b) => a+b,0))
     : c.action === 'pause' ? 'Пауза' + (c.reason ? ' · ' + esc(c.reason) : '') : 'Акция возобновлена'}</li>`).join('');
   const chances = () => TIERS.map((t,i) => ({...t,cap:st.pool.total[i],left:st.pool.left[i],eff:st.pool.odds[i]}));
-  const hasStock = () => st.pool.left.some(n => n>0);
+  const remaining = () => st.pool.left.reduce((n,x)=>n+x,0);
+  const hasStock = () => remaining()>0;
+  const available = product => product.id==='key' ? hasStock() : st.pool.left[product.tier]>0;
   function hydrate(data, result = {}) {
-    ({items:IT,shop:SHOP,tiers:TIERS,super:SUPER,days:DAYS,cap:CAP} = data);
+    ({items:IT,shop:SHOP,tiers:TIERS,days:DAYS,cap:CAP} = data);
     for (const id of data.delayed || []) IT[id].slow = true;
     MAXV = Math.max(...TIERS.flatMap(t => t.items).map(i => IT[i].v));
     const begin = new Date(data.start+3*3600000);
@@ -93,14 +94,13 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
     NY_FROM = DEC_LAST; NY_TO = DEC_LAST+2;
     GIFTS = Array.from({length:DAYS}, (_,i) => [DEC_LAST,DEC_LAST+7].includes(i+1) ? {p:30,star:true} : {p:15});
     if (previousGift !== data.pending?.id) {
-      selected = null; special = null; previousGift = data.pending?.id;
+      selected = null; previousGift = data.pending?.id;
       if (previousGift) tab = 'chest';
     }
     st = { rewardMin:FIRST_MIN, wonV:0,pts:0,keys:0,paid:0,orders:[],games:[],won:[],opened:{},cl:{},wk:{},levels:{},freeDays:[],
       revCl:0,frCl:0,friends:0,reviews:0,rest:0, ...data, pop:result.day,
       mode:data.pending ? 'prize':'ready',tier:data.pending?.tier, roll:data.pending,openChance:data.pending?.chance,
-      s7:data.s7 ? 2 : data.best>=7 ? 1:0,s14:data.s14 ? 2 : data.best>=14 ? 1:0,
-      pick:selected,sPick:special && IT[special]?.v<=CAP-data.wonV ? special:null };
+      pick:selected };
   }
   const lockText = () => !st.canClaim ? st.paused ? 'Идёт пауза. Приём новых оплат для акции и обмен приостановлены.' : 'Сейчас обмен закрыт.'
     : st.admin ? 'Администраторам доступен только просмотр акции.'
@@ -206,31 +206,32 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
     st.pop = 0;
     const left = restoreLeft();
     $('#legMiss').innerHTML = `<i class="l2"></i>${left ? `пропущено — вернуть за 1 снежинку, ещё ${left}${NB}${dayW(left)} из ${RESTORE_MAX}` : `пропущено — все ${RESTORE_MAX} возврата уже использованы`}`;
-    const g = GIFTS[st.day - 1];
     const today = $('#calToday');
-    today.hidden = st.admin && st.active;
+    today.hidden = !st.tg && st.active;
     today.innerHTML = today.hidden ? '' : !st.canClaim || ended()
       ? `<p><b>${st.paused ? 'Календарь на паузе' : st.now<st.start ? 'Ивент скоро начнётся' : 'Календарь завершён'}</b><small>${st.canClaim ? 'Доступные награды можно получить по '+until(st.claimEnd) : 'Сроки участия указаны в правилах акции.'}</small></p>`
-      : !st.tg
-      ? `<p><b>Подтвердите участие, чтобы открывать окошки.</b><small>Один Telegram закрепляется за одним аккаунтом.</small></p><button type="button" class="ny-cta" data-taskgo="tg">Участвовать</button>`
       : st.opened[st.day]
-        ? `<p><b>Сегодня вы получили ${g.p}${NB}${ptsW(g.p)}.</b><small>${st.day < DAYS ? 'Следующее окошко откроется завтра.' : 'Это было последнее окошко.'}</small></p><button type="button" class="ny-cta" data-tabgo="shop">К наградам</button>`
-        : `<p><b>Сегодня ${dm(st.day)}.</b><small>За сегодняшнее окошко вы получите ${g.p}${NB}${ptsW(g.p)}.</small></p><button type="button" class="ny-cta" data-door>Открыть окошко</button>`;
+        ? `<p><b>Окошко за ${dm(st.day)} открыто</b><small>${st.day < DAYS ? 'Следующее откроется завтра.' : 'Это было последнее окошко.'}</small></p><button type="button" class="ny-cta" data-tabgo="shop">К наградам</button>`
+        : `<p><b>Сегодня ${dm(st.day)}</b><small>Откройте окошко до полуночи по Москве.</small></p><button type="button" class="ny-cta" data-door>Открыть окошко</button>`;
     renderStreak();
     if (st.admin || !st.canClaim || st.frozen) for (const b of $$('#cal button,#streak button,[data-door]')) b.disabled = true;
   }
   function renderStreak() {
-    const s = streak(), open = !!st.opened[st.day];
-    let act = '';
-    if (st.s7 === 1) act = `<div class="sk-act"><p><b>Вы открывали окошки 7 дней подряд.</b></p><button type="button" class="tbtn go" data-s7>Забрать 2 снежинки</button></div>`;
-    if (st.s14 === 1 && capLeft() <= 0) act += '<div class="sk-act"><p>Лимит призов исчерпан.</p></div>';
-    else if (st.s14 === 1 && st.mode !== 'ready') act += '<div class="sk-act"><p>Сначала заберите приз из открытого подарка.</p></div>';
-    else if (st.s14 === 1 && st.paid < SUPER_MIN) act += `<div class="sk-act"><p><b>Вы открывали окошки 14 дней подряд.</b> Для суперприза нужны покупки ещё на ${rub(SUPER_MIN - st.paid)} до 10 января.</p></div>`;
-    else if (st.s14 === 1) act += `<div class="sk-act col"><p><b>Выберите суперприз за 14 дней подряд</b></p><div class="pick streak-prize">${pickList(SUPER).map(i => optHtml(i, st.sPick === i)).join('')}</div>
-      <button type="button" class="ny-cta" data-super${st.sPick ? '' : ' disabled'}>${st.sPick ? 'Забрать: ' + IT[st.sPick].t : 'Выберите приз'}</button></div>`;
-    $('#streak').innerHTML = `<div class="sk-h">${ico('fire')}<div><b>${s ? `${s}${NB}${dayW(s)} подряд` : 'Серия дней'}</b><small>${!st.tg ? 'открывайте окошки каждый день после вступления' : open ? 'сегодняшнее окошко открыто' : s ? 'откройте окошко, чтобы продолжить серию' : 'открывайте окошки каждый день'}</small></div></div>
-      <div class="sk-bar"><u style="width:${Math.min(100, s / 14 * 100)}%"></u><i class="m7${s >= 7 || st.s7 ? ' on' : ''}"></i><i class="m14${s >= 14 || st.s14 ? ' on' : ''}"></i></div>
-      <div class="sk-ms"><span class="${st.s7 === 2 ? 'got' : ''}"><b>7 дней</b> — 2 снежинки${st.s7 === 2 ? ' ✓' : ''}</span><span class="${st.s14 === 2 ? 'got' : ''}"><b>14 дней</b> — суперприз при покупках от ${rub(SUPER_MIN)}${st.s14 === 2 ? ' ✓' : ''}</span></div>${act}`;
+    const current = streak();
+    const rewards = st.streakRewards.map(({days,keys}) => {
+      const task = 's'+days, received = !!st.cl[task], ready = !!st.levels[task];
+      const status = received ? `<span class="sk-got">${ico('check')}Получено</span>`
+        : ready ? `<button type="button" class="tbtn go" data-claim="${task}" aria-label="Забрать ${keys} ${keyW(keys)} за ${days} дней подряд">Забрать</button>`
+        : st.tg ? `<div class="sk-progress"><progress value="${current}" max="${days}" aria-label="Дней подряд из ${days}"></progress><span>${current} из ${days}</span></div>` : '';
+      return `<div class="sk-reward${ready ? ' reached' : ''}">
+        <span>${days} дней подряд</span>
+        <b>${use('ic-flk')}+${keys} ${keyW(keys)}</b>${status}
+      </div>`;
+    });
+    $('#streak').innerHTML = `<div class="sk-reward sk-points"><span>За каждое окошко</span>
+      <b>${use('ic-pt')}+15 баллов</b>
+      <small>${use('ic-star')}31 декабря и 7 января — по 30</small>
+    </div>${rewards.join('')}`;
   }
   function renderTasks() {
     $('#tlist').innerHTML = tasks().map(t => {
@@ -248,25 +249,25 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
     }).join('');
   }
   function renderShop() {
-    const lock = lockText() || (!st.tg ? `Подтвердите участие и наберите ${rub(st.rewardMin)} покупками за время акции.`
+    const lock = lockText() || (!hasStock() ? 'Свободных призов не осталось. Обмен баллов закрыт.' : !st.tg ? `Подтвердите участие и наберите ${rub(st.rewardMin)} покупками за время акции.`
       : toUnlock() ? unlockText()
       : st.mode !== 'ready' ? 'Сначала выберите приз в открытом подарке.' : '');
     $('#shopLock').hidden = !lock;
     $('#shopLock').textContent = lock;
     $('#shop').innerHTML = SHOP.map(r => {
       const it = IT[r.id], over = it ? st.wonV + it.v > CAP : st.wonV >= CAP;   // снежинка после лимита не нужна: подарки закрыты
-      const out = !it && !hasStock();
-      const can = !out && !lock && st.pts >= r.price && !over, ok = st.shopOk === r.id;
-      const btn = ok ? `<span class="rbtn okk">${ico('check')}Получено</span>`
-        : can ? `<button type="button" class="rbtn go" data-buy="${r.id}" aria-label="Забрать ${esc(it ? it.t : r.t)} за ${num(r.price)} ${ptsW(r.price)}">Забрать</button>`
-        : out ? '<span class="rbtn no">Подарки закончились</span>'
+      const out = !available(r);
+      const can = !out && !lock && st.pts >= r.price && !over;
+      const btn = can ? `<button type="button" class="rbtn go" data-buy="${r.id}" aria-label="Забрать ${esc(it ? it.t : r.t)} за ${num(r.price)} ${ptsW(r.price)}">Забрать</button>`
+        : out ? '<span class="rbtn no">Закончились</span>'
         : lock ? ''
         : over ? '<span class="rbtn no">Лимит призов</span>'
         : `<span class="rbtn no">Не хватает ${num(r.price - st.pts)}</span>`;
-      return `<div class="rwd">
+      return `<div class="rwd${out ? ' sold-out' : ''}" data-reward="${r.id}">
         <div class="pic">${it ? gimg(it.g) : use(r.pic)}</div>
         <b>${it ? it.t : r.t}</b><small>${it ? itSub(it) : r.sub}</small>
         <span class="price">${use('ic-pt')}${num(r.price)}</span>
+        ${it ? `<small class="r-stock">Уровень ${r.tier+1} · осталось ${num(st.pool.left[r.tier])} из ${num(st.pool.total[r.tier])}</small>` : ''}
         ${btn}
       </div>`;
     }).join('');
@@ -318,7 +319,7 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
     $('#keysW').textContent = keyW(st.keys);
     $('#keysNext').textContent = `Ещё ${rub(KEY_RUB - rem)} до следующей снежинки`;
     $('#keysBar').style.width = rem / KEY_RUB * 100 + '%';
-    const odds = `<h3>Что внутри подарка</h3><ul>${chances().map(t => {
+    const odds = `<h3>Что внутри подарка</h3><p class="pool-left">Общий запас с наградами за баллы · осталось ${num(remaining())} из ${num(st.pool.total.reduce((n,x)=>n+x,0))}</p><ul>${chances().map(t => {
       const capTxt = `<em><span class="ot-w">осталось </span>${num(t.left)} из ${num(t.cap)}</em>`;
       const ch = t.eff ? `${dec(t.eff)}${NB}%${t.eff < 20 ? `<small>≈ 1 из ${num(100 / t.eff)}</small>` : ''}` : '—';
       const cells = t.items.map(i => { const [a, b] = capt(i); return `<div class="oi" title="${esc(prizeName(IT[i]))}">${gimg(IT[i].g)}<span><b>${a}</b>${b}</span></div>`; }).join('');
@@ -360,7 +361,7 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
       const remaining = data.remaining ?? data.pool?.left.reduce((n,x)=>n+x,0);
       $('#nyPitch').textContent = data.paused
         ? 'Акция приостановлена. Новые оплаты не участвуют. Ранее открытые подарки и полученные призы сохранены.'
-        : remaining===0 ? 'Свободные подарки закончились. Ранее открытые подарки сохранены. Проверьте награды за баллы и состояние фонда.'
+        : remaining===0 ? 'Свободные подарки закончились. Обмен баллов закрыт. Ранее открытые подарки сохранены.'
         : `Получайте снежинку за каждые ${rub(KEY_RUB)} покупок. Для подарка нужны ${CHEST_KEYS} снежинок и покупки на ${rub(data.rewardMin)} в сумме. Уровень случайный, приз выбираете вы.`;
     }
   }
@@ -386,7 +387,7 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
     const status = {paid:'ожидает выдачи',processing:'в обработке',done:'выдан',canceled:'отменён',refunded:'возвращён'};
     const won = st.won.map(a => {
       const itemName = a.item === 'key' ? '1 снежинка' : a.item === 'rest' ? rub(a.price)+' бонусами' : prizeName(IT[a.item]);
-      const origin = a.origin === 'shop' ? num(a.points)+' баллов' : a.origin === 'super' ? 'Суперприз' : 'Подарок №'+a.gift_id;
+      const origin = a.origin === 'shop' ? num(a.points)+' баллов' : a.origin === 'gift' ? 'Подарок №'+a.gift_id : 'Календарь';
       const details = a.orders.map(o => `<a href="#/account">${esc(o.id)} · ${status[o.status]||'проверяем'}</a>`).join(' · ');
       return `<li><div><b>${itemName}</b> · ${a.price ? rub(a.price)+' · ' : ''}${details && a.state==='issued' ? 'Заказ создан' : label[a.state]}</div><small>№${a.id} · ${stamp(a.created)} · ${origin}</small>${details ? '<div>'+details+'</div>' : ''}${a.note ? '<p>'+esc(a.note)+'</p>' : ''}</li>`;
     });
@@ -451,8 +452,9 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
     $('#nyPanels').hidden = st.blocked;
     $('#nyBlocked').hidden = !st.blocked;
     $('.evh').hidden = st.blocked;
-    $('#nyUnlock').textContent = !st.tg ? `Открывать подарки и тратить баллы можно после покупок на ${rub(st.rewardMin)} в сумме.`
-      : toUnlock() ? unlockText() : `Учтено покупок на ${rub(st.paid)}. Условие для обмена баллов и открытия подарков выполнено.`;
+    $('#nyUnlock').textContent = !st.tg ? `Обмен и открытие доступны после покупок на ${rub(st.rewardMin)} в сумме.`
+      : toUnlock() ? `До обмена и открытия осталось купить на ${rub(toUnlock())}. Учтено ${rub(st.paid)} из ${rub(st.rewardMin)}.`
+      : `Учтено покупок на ${rub(st.paid)}. Порог ${rub(st.rewardMin)} достигнут.`;
     const left = DAYS-st.day+1, n = streak(), ok = st.tg && !st.admin && st.canClaim && !st.frozen;
     const points = `${num(st.pts)}${NB}${ptsW(Math.abs(st.pts))}`;
     for (const balance of $$('[data-pts]')) {
@@ -470,15 +472,15 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
       st.paused && `${st.pauseReason || 'Акция приостановлена.'} Новые оплаты в этот период не участвуют. Можно забрать уже открытый подарок и потратить бонусы.`,
       ended() && !st.paused && (st.canClaim ? 'Обмен ранее начисленных наград доступен по '+until(st.claimEnd) : 'Акция завершена. Статус выдачи смотрите в своих наградах.'),
       !st.paused && st.now<st.start && 'Начало акции '+stamp(st.start)+' МСК.',
-      !hasStock() && 'Подарки закончились. Обмен баллов на товары остаётся в рамках правил.',
+      !hasStock() && 'Свободных призов не осталось. Обмен баллов закрыт. Открытые подарки сохранены.',
       st.frozen && 'Проверка участия. '+(st.frozen||'')+' Обратитесь в поддержку по номеру заказа.',
       st.debt && 'После возврата получился отрицательный остаток. Дальнейшие начисления восполнят его.',
     ].filter(Boolean);
     if (st.manualReview && !st.blocked) info.push('Обнаружено совпадение сети или браузера. Вы можете участвовать. Выдачу призов проверит поддержка.');
     notice.textContent = info.join(' '); notice.hidden = st.blocked || !info.length;
-    $('#bdCal').hidden = !(ok && (!st.opened[st.day] && !ended() || st.s7===1 || st.s14===1 && st.paid>=SUPER_MIN && capLeft()>0));
+    $('#bdCal').hidden = !(ok && (!st.opened[st.day] && !ended() || st.streakRewards.some(r=>st.levels['s'+r.days] && !st.cl['s'+r.days])));
     $('#bdTasks').textContent = ok && canCount() || '';
-    $('#bdShop').textContent = ok && !toUnlock() && !st.pending && SHOP.filter(r=>st.pts>=r.price && IT[r.id] && IT[r.id].v<=capLeft()).length || '';
+    $('#bdShop').textContent = ok && !st.debt && !toUnlock() && !st.pending && SHOP.filter(r=>available(r) && st.pts>=r.price && IT[r.id] && IT[r.id].v<=capLeft()).length || '';
     $('#bdKeys').textContent = st.keys ? num(st.keys) : '';
     gate(); history(); renderCal(); renderTasks(); renderShop(); renderStage(); renderKeys(); renderFair();
     for (const b of $$('[data-claim]')) b.disabled = !ok;
@@ -551,7 +553,6 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
         feedback(tier ? 'Подарок открыт. Выберите приз на уровне «'+tier.name+'».' : 'Состояние подарков обновлено.');
       } else if (result.award) {
         const item = result.item;
-        if (action==='super') special = null;
         const text = result.review ? 'Заявка №'+result.award+' на проверке. Статус появится в «Моих наградах».'
           : item==='key' ? 'Получена одна снежинка' : item==='rest' || IT[item]?.g==='bal' ? 'На бонусный баланс зачислено '+rub(result.price) : 'Приз оформлен. Статус выдачи — в «Моих покупках».';
         feedback(text);
@@ -633,7 +634,7 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
       : `<input required name="${name}" maxlength="120" type="${f.format==='email'?'email':'text'}" placeholder="${esc(f.placeholder||'')}" autocomplete="off" spellcheck="false">`}</label>`;
     const contact = g ? `<p>Проверьте регион и данные. Никому не передавайте пароль или коды входа. Если получатель совпадёт с получателем у другого участника, выдачу проверит поддержка.</p>${field('account',g.field)}${extra.map((f,i)=>field('extra'+i,f)).join('')}` : '';
     confirmBox(product ? 'Обменять баллы?' : 'Подтвердите выбор',`<div class="ny-prize-item">${gimg(it.g)}<span><b>${it.t}</b><small>${itSub(it)}${it.region ? ' · '+it.region : ''}</small></span></div>
-      ${product ? `<p>Спишем ${num(product.price)} баллов из ${num(st.pts)}.</p>` : ''}
+      ${product ? `<p>Спишем ${num(product.price)} баллов из ${num(st.pts)} и зарезервируем один приз уровня ${product.tier+1}.</p>` : ''}
       <p>Из лимита призов вычтем <b>${rub(it.v)}</b>. Останется ${rub(capLeft()-it.v)}.</p>
       ${it.slow ? '<p class="ny-warning">Выдача может занять больше времени. Поддержка проверит доступность. Если товар недоступен, вы сможете снова выбрать награду по правилам акции.</p>' : it.v>=CHECK_FROM || st.manualReview || st.frozen || st.debt ? '<p>Заявка пройдёт проверку перед выдачей.</p>' : ''}
       ${contact || '<p>Бонусами можно оплатить товары сайта. Они действуют по 31 января 2027 года или не менее 7 полных дней с выдачи. Вывод деньгами недоступен.</p>'}
@@ -674,14 +675,13 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
       if (st.keys<1) return feedback('Для восстановления нужна одна снежинка.');
       return confirmBox('Вернуть '+dm(day)+'?',`<p>Спишем 1 снежинку и начислим ${GIFTS[day-1].p} баллов. Доступно восстановлений — ${restoreLeft()} из ${RESTORE_MAX}.</p>`,'Вернуть день',()=>act('day',{day}));
     }
-    if (d.claim || 's7' in d) return act('task',{task:d.claim || 's7'});
+    if (d.claim) return act('task',{task:d.claim});
     if (d.buy) return choose('shop', d.buy);
     if (d.pick) {
-      if (b.closest('#streak')) { st.sPick = special = d.pick; renderStreak(); }
-      else { st.pick = selected = d.pick; renderStage(); }
+      st.pick = selected = d.pick;
+      renderStage();
       return;
     }
-    if ('super' in d) return choose('super',st.sPick);
     if (b.id==='mainBtn') return st.pending ? choose('choose',st.pick) : openGift();
     if ('fair' in d) {
       $('#fair').hidden = false; $('#fair').scrollIntoView({block:'start',behavior:RM?'instant':'smooth'});
@@ -705,7 +705,7 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
     if (id!==currentUser) {
       currentUser = id;
       ++version;
-      busy=false; sig=''; st=null; selected=special=previousGift=null; tab='cal';
+      busy=false; sig=''; st=null; selected=previousGift=null; tab='cal';
       chip.hidden=true; chip.querySelector('b').textContent='';
       if ($('#nyBonus')) { $('#nyBonus').hidden=true; $('#nyBonus').textContent=''; }
       wallet(empty());

@@ -5,7 +5,8 @@ export const DAY = 86_400_000, MSK = 3 * 3600_000;
 export const END = Date.parse('2027-01-11T00:00:00+03:00');
 export const BONUS_END = Date.parse('2027-02-01T00:00:00+03:00');
 export const CAP = 2500, CHECK = 250, KEYS = 5, RESTORES = 3;
-export const RULES = 'ny-2027.2', REWARD_MIN = 300;
+export const RULES = 'ny-2027.3', REWARD_MIN = 300;
+export const STREAK = [{ days:7, keys:2 }, { days:14, keys:3 }];
 export const midnight = ms => Math.floor((ms + MSK) / DAY) * DAY - MSK;
 export const day = (ms, start) => Math.floor((midnight(ms) - midnight(start)) / DAY) + 1;
 export const doorPoints = ms => ['2026-12-31','2027-01-07'].includes(new Date(ms + MSK).toISOString().slice(0,10)) ? 30 : 15;
@@ -52,14 +53,21 @@ export const TIERS = [
   { id: 'd5', name: 'Крупный приз', p: 1.6, lvl: 3, cap: 10, items: ['r500', 'welkin', 'u325', 'st500', 'b400'] },
   { id: 'd6', name: 'Джекпот', p: 0.4, lvl: 3, cap: 3, items: ['mc', 'tgp', 'st1000', 'b1000'] },
 ];
-export const SUPER = ['crew', 'r300', 'ff341', 'st250', 'b200'];
+// Для одинаковых товаров берём уровень из подарка. Три позиции есть только
+// за баллы, они расходуют запас сопоставимой стоимости (индексы с нуля).
+const exchangeOnly = { st100:1, ffw:2, wdp:2 };
 export const SHOP = [
   { id: 'key', t: '1 снежинка', sub: 'для подарка', price: KEY_PRICE, pic: 'ic-flk', keys: 1 },
   { id: 'ml35', price: 600 }, { id: 'r50', price: 700 }, { id: 'ff110', price: 800 }, { id: 'u60', price: 850 },
   { id: 'prime', price: 950 }, { id: 'c60', price: 1000 }, { id: 'st100', price: 1200 }, { id: 'r100', price: 1300 },
   { id: 'ffw', price: 1550 }, { id: 'wdp', price: 1700 }, { id: 'crew', price: 2700 }, { id: 'st250', price: 3000 },
   { id: 'r300', price: 3700 }, { id: 'u325', price: 4200 }, { id: 'welkin', price: 4900 }, { id: 'r500', price: 5200 },
-];
+].map(product => {
+  if (product.id==='key') return product;
+  const tier = exchangeOnly[product.id] ?? TIERS.findIndex(t=>t.items.includes(product.id));
+  if (!TIERS[tier]) throw new Error('Не указан уровень фонда для '+product.id);
+  return { ...product, tier };
+});
 
 // Истощённый старший уровень переходит к четвёртому. Дальше берём
 // ближайший младший из доступных, а если таких нет — ближайший старший.

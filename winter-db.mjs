@@ -56,7 +56,6 @@ export function setupWinter(db, inTx, start, now) {
         state TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, updated INTEGER NOT NULL, reviewer INTEGER
       );
       CREATE INDEX IF NOT EXISTS ny_my_awards ON ny_awards(user_id,id);
-      CREATE UNIQUE INDEX IF NOT EXISTS ny_one_super ON ny_awards(user_id) WHERE origin='super' AND state<>'returned';
       CREATE UNIQUE INDEX IF NOT EXISTS ny_one_choice ON ny_awards(gift_id) WHERE gift_id IS NOT NULL AND state<>'returned';
       CREATE TABLE IF NOT EXISTS ny_recipients(
         award_id INTEGER PRIMARY KEY REFERENCES ny_awards(id), recipient TEXT NOT NULL, earlier INTEGER
@@ -153,6 +152,12 @@ export function setupWinter(db, inTx, start, now) {
         AND NEW.status NOT IN ('canceled','refunded')
       BEGIN SELECT RAISE(ABORT,'NY_ORDER_CLOSED'); END;
     `);
+    // Уровень фиксируется в момент обмена. Прежние выдачи не уменьшают фонд повторно.
+    if (!db.prepare('PRAGMA table_info(ny_awards)').all().some(col=>col.name==='stock_tier')) {
+      db.exec('ALTER TABLE ny_awards ADD COLUMN stock_tier INTEGER');
+    }
+    db.exec(`CREATE INDEX IF NOT EXISTS ny_stock_shop ON ny_awards(stock_tier)
+      WHERE stock_tier IS NOT NULL AND state<>'returned'`);
     if (start && !db.prepare('SELECT 1 FROM ny_config').get()) {
       const ms = start === 'now' ? now : Date.parse(start);
       if (!(ms >= Date.parse('2026-12-16T00:00:00+03:00') && ms < END)) throw new Error('Проверьте NY_EVENT_START');

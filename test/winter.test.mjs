@@ -5,7 +5,7 @@ import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { winterPage } from '../winter-page.mjs';
 import { createWinter } from '../winter.mjs';
-import { IT, CAP, KEYS, DAY, END, BONUS_END, RULES, INITIAL, TIERS, distribution, roll } from '../winter-rules.mjs';
+import { IT, SHOP, CAP, KEYS, DAY, END, BONUS_END, RULES, INITIAL, TIERS, distribution, roll } from '../winter-rules.mjs';
 import { planPurchase } from '../supplier-history.mjs';
 
 const games = JSON.parse(readFileSync(new URL('../public/catalog.json',import.meta.url))).games;
@@ -93,7 +93,7 @@ test('Суммируются полные сотни без комиссии, St
   assert.deepEqual([state().keys,state().pts],[3,200]);
 });
 
-test('Календарь по Москве, восстановление пропусков, серии и суперприз только один раз',()=>{
+test('Календарь по Москве, восстановление пропусков, серии на 7 и 14 дней по одному разу',()=>{
   const {join,buy,state,act,set}=fixture();
   set(origin+DAY);join();buy(1500);
   assert.throws(()=>act({action:'day',day:1}));
@@ -109,7 +109,10 @@ test('Календарь по Москве, восстановление про�
   assert.equal(state().best,14);assert.equal(state().rest,3);
   assert.equal(state().pts,750+13*15+30);
   act({action:'task',task:'s7'}); assert.equal(state().keys,14);
-  act({action:'super',item:'b200'});assert.equal(state().wallet.amount,200);
+  act({action:'task',task:'s14'});assert.equal(state().keys,17);
+  assert.throws(()=>act({action:'task',task:'s14'}),/уже получена/);
+  assert.throws(()=>act({action:'task',task:'s7'}),/уже получена/);
+  assert.equal(state().wallet.amount,0);
   assert.throws(()=>act({action:'super',item:'b200'}));
 });
 
@@ -303,6 +306,12 @@ test('Публичная страница и баннер зависят от д
   assert.ok(gifts.includes(`id="giftKeys">${KEYS}</span>&nbsp;снежинок`));
   assert.ok(page().includes(`Подарок за ${KEYS}&nbsp;снежинок`));
   assert.equal(state().days,25);
+  assert.match(page(),/У подарков и товаров за баллы общий фонд/);
+  assert.match(page(),/За 14 дней подряд получите ещё 3 снежинки/);
+  assert.doesNotMatch(page(),/суперприз|Проверяем призы от|1(?:&nbsp;|\s)500(?:&nbsp;|\s)₽/i);
+  const steps=page().split('class="evh-steps"')[1].split('</ol>')[0];
+  assert.equal(steps.match(/<li>/g).length,2);
+  for (const section of ['cal','tasks','shop','chest']) assert(steps.includes('data-tabgo="'+section+'"'));
   assert.match(page(),/17 декабря 2026 года, 00:00:00/);
   assert.match(page(),/17\.12–23\.12, 24\.12–30\.12, 31\.12–06\.01, 07\.01–10\.01/);
   assert.doesNotMatch(page(),/\{\{|демо-режим ивента|пример участника|сбросить ивент/i);
@@ -538,13 +547,13 @@ test('Праздничная корзина на 300 ₽ без приглаше
   }
   for (const [task,n] of Object.entries(state().levels)) if (n) act({action:'task',task});
   const p=state();
-  assert.deepEqual([p.paid,p.friends,p.pts,p.keys],[300,0,905,9]);
+  assert.deepEqual([p.paid,p.friends,p.pts,p.keys],[300,0,905,12]);
   fund([4,0,0,0,0,0]);
   act({action:'shop',item:'key'});
   act({action:'shop',item:'ml35',contact:{account:'123456789',extra:{zone:'1234'}}});
   for (let i=0;i<2;i++) {open();choose('b50');}
-  assert.equal(state().pts,55);assert.equal(state().keys,0);
-  assert.equal(state().pool.left[0],2);assert.throws(open,/снежин/);
+  assert.equal(state().pts,55);assert.equal(state().keys,3);
+  assert.equal(state().pool.left[0],1);assert.throws(open,/снежин/);
 });
 
 test('Одно совпадение переводит на проверку приз, двойное закрывает второй аккаунт, первый сохраняет доступ',()=>{
@@ -639,18 +648,19 @@ test('Бюджет считает резерв открытия, оба зака
   assert.equal(check().total,178.92);assert.equal(check().actual,90.21);assert.equal(check().reserved,88.71);
   db.prepare("UPDATE orders SET status='done',sup_status='completed',sup_cost_usd=1 WHERE id=?").run(id2);
   assert.equal(check().total,170.21);assert.equal(check().reserved,0);
+  fund([1,0,0,0,0,0]);
   act({action:'shop',item:'r50',contact:{account:'hello@example.com'}});
   assert.equal(check().by.shop,46.49);assert.equal(check().total,216.7);
   assert.equal(check().actual,170.21);
 });
 
-test('Выданные бонусы учитываются один раз, включая резерв платежа, отмену, возврат, истечение и суперприз',()=>{
+test('Выданные бонусы учитываются один раз, включая резерв платежа, отмену, возврат, истечение и два уровня подарков',()=>{
   const {db,w,join,buy,fund,open,choose,act,inTx,set}=fixture();
   join();buy(1500);fund([1,0,0,0,0,0]);open();choose('b50');
   const budget=()=>w.dashboard().budget;
   assert.equal(budget().total,50);assert.equal(budget().by.open,0);
-  for(let d=1;d<=14;d++){set(origin+(d-1)*DAY);act({action:'day',day:d});}
-  act({action:'super',item:'b200'});assert.equal(budget().by.bonus,250);
+  fund([0,0,0,1,0,0]);open();choose('b200');
+  assert.equal(budget().by.bonus,250);
   const o=buy(10,{bonus:50,status:'pending'});
   inTx(()=>w.bonus.spend(1,o,50));
   assert.equal(budget().total,250);assert.equal(budget().reserved,250);
@@ -664,15 +674,103 @@ test('Выданные бонусы учитываются один раз, вк
   set(BONUS_END+10*DAY);assert.equal(budget().total,0);
 });
 
-test('Предмет за серию не уменьшает фонд. Отмена неподтверждённой выдачи снимает резерв',()=>{
-  const {w,join,buy,act,set,state}=fixture({quote:()=>260.1});
-  join();buy(1500);
-  for(let d=1;d<=14;d++){set(origin+(d-1)*DAY);act({action:'day',day:d});}
-  act({action:'super',item:'r300',contact:{account:'test@example.com'}});
-  assert.deepEqual(state().pool.left,INITIAL);
-  const a=w.dashboard().prizes[0];assert.equal(w.dashboard().budget.by.super,260.1);
-  w.manage(admin,{action:'return',id:a.id,updated:a.updated,note:'Замена'});
+test('Баллы и открытие используют один запас. Повтор, проверка, отмена и повторная выдача',()=>{
+  const {w,join,buy,act,make,fund,state}=fixture({quote:()=>260.1});
+  join();buy(8000);fund([0,0,0,1,0,0]);
+  const req={action:'shop',item:'r300',contact:{account:'test@example.com'},token:randomUUID()};
+  const result=act(req);
+  assert(result.review);
+  assert.equal(w.summary(buyer).remaining,0);
+  assert.equal(make().state(buyer).pool.exchanged[3],1);
+  assert.equal(act(req).repeat,true);
+  assert.equal(state().pts,300);
+  const a=w.dashboard().prizes[0];assert.equal(w.dashboard().budget.by.shop,260.1);
+  w.manage(admin,{action:'hold',id:a.id,updated:a.updated,note:'Проверяем'});
+  assert.equal(w.summary(buyer).remaining,0);
+  const held=w.dashboard().prizes[0];
+  const cancel={action:'return',id:a.id,updated:held.updated,note:'Замена'};
+  w.manage(admin,cancel);assert.throws(()=>w.manage(admin,cancel));
   assert.equal(w.dashboard().budget.total,0);
+  assert.equal(state().pts,4000);assert.equal(state().pool.left[3],1);
+  act({...req,token:randomUUID()});
+  const next=w.dashboard().prizes[0];
+  w.manage(admin,{action:'approve',id:next.id,updated:next.updated});
+  assert.equal(w.summary(buyer).remaining,0);
+  assert.equal(state().pool.exchanged[3],1);
+});
+
+test('14 дней без покупок дают пять снежинок. Открытие требует 300 ₽. Старый приз недоступен',()=>{
+  const {w,join,buy,open,act,set,state,make}=fixture();join();
+  const claim=task=>act({action:'task',task});
+  for(let d=1;d<=14;d++){
+    set(origin+(d-1)*DAY);
+    act({action:'day',day:d});
+    if (d===6) assert.throws(()=>claim('s7'));
+    if (d===7) {claim('s7');assert.equal(state().keys,2);}
+    if (d===13) assert.throws(()=>claim('s14'));
+  }
+  const body={action:'task',task:'s14',token:randomUUID()};
+  act(body);assert(act(body).repeat);
+  assert.throws(()=>claim('s14'));
+  const current=make().state(buyer);
+  assert.equal(current.keys,5);assert(current.s14 && current.s7);
+  assert.deepEqual(current.pool.left,INITIAL);assert.equal(w.dashboard().budget.total,0);
+  assert(!('super' in current));assert.throws(open,/300 ₽/);
+  buy(300);open();assert.equal(state().keys,3);
+  assert.equal(w.summary(buyer).remaining,272);
+});
+
+test('Соответствие магазину есть у всех 16 товаров. Снежинка сама по себе не занимает приз',()=>{
+  const {join,act,buy,state}=fixture();join();buy(500);
+  assert.equal(SHOP.length,17);
+  for(const p of SHOP){
+    if (p.id==='key') {assert.equal(p.tier,undefined);continue;}
+    const match=TIERS.findIndex(t=>t.items.includes(p.id));
+    assert.equal(p.tier,match<0 ? {st100:1,ffw:2,wdp:2}[p.id] : match);
+    assert.ok(TIERS[p.tier]);
+  }
+  act({action:'shop',item:'key'});assert.equal(state().keys,6);
+  assert.deepEqual(state().pool.left,INITIAL);
+});
+
+test('Каждый из 16 обменов списывает ровно одно место своего уровня и не меняет историю открытий',()=>{
+  for (const item of SHOP.filter(p=>p.id!=='key')) {
+    const {w,join,act,buy,state}=fixture();
+    join();buy(11000);
+    const email=['roblox','fortnite'].includes(IT[item.id].gameId);
+    const contact={account:email?'qa@example.org':'123456789',extra:{zone:'1234',server:'europe'}};
+    assert.throws(()=>act({action:'shop',item:item.id,contact:{account:''}}));
+    assert.deepEqual(state().pool.left,INITIAL);
+    act({action:'shop',item:item.id,contact});
+    const after=state();
+    assert.equal(after.pts,5500-item.price);
+    assert.deepEqual(after.pool.left,INITIAL.map((v,i)=>v-Number(i===item.tier)),item.id);
+    assert.equal(after.fair.n,0);
+    assert.equal(w.dashboard().opened,0);assert.equal(w.summary(buyer).remaining,272);
+  }
+});
+
+test('Последний код за баллы меняет шансы. Устаревший запрос не списывает снежинки и баллы',()=>{
+  const {db,w,join,act,fund,buy,state,open,choose}=fixture();
+  const u=otherBuyer(db);join();join(u);buy(3000);buy(4000,{user:u.id});
+  fund([1,1,0,0,0,0]);
+  const before=state(),gift={action:'open',hash:before.fair.hash,nonce:before.fair.n+1,odds:before.pool.odds,revision:before.revision};
+  const item={action:'shop',item:'r50',contact:{account:'a@example.org'}};
+  act(item,u);assert.equal(w.summary(u).remaining,1);
+  assert.deepEqual(state().pool.odds,[0,100,0,0,0,0]);
+  assert.throws(()=>act(gift),/Условия/);
+  assert.throws(()=>act({...item,tier:1}),e=>e.code==='WINTER_SOLD_OUT');
+  assert.equal(state().pts,before.pts);assert.equal(state().keys,before.keys);
+  assert.throws(()=>w.manage(admin,{action:'fund',revision:before.revision,before:before.pool.left,left:INITIAL}),/остатки изменились/);
+  open();assert.equal(state().pending.tier,'d2');
+  assert.equal(w.summary(buyer).remaining,0);
+  assert.throws(()=>act({action:'shop',item:'c60'},u),/закончились/);
+  assert.throws(()=>act({action:'shop',item:'key'},u),/закончились/);
+  choose('b80');assert.equal(state().wallet.amount,80);
+  assert.deepEqual(state().pool.left,[0,0,0,0,0,0]);
+  fund([2,0,0,0,0,0]);
+  assert.deepEqual(state().pool.total,[3,1,0,0,0,0]);
+  act(item);assert.equal(state().pool.left[0],1);
 });
 
 test('Сигналы 50/75/90% переживают рестарт, не дублируются и не раскрывают данные покупателей',async()=>{

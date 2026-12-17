@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { setupWinter, createBonusWallet } from './winter-db.mjs';
 import { createWinterBudget } from './winter-budget.mjs';
 import { createWinterAccess } from './winter-access.mjs';
-import { REWARD_MIN, IT, SHOP, SUPER, TIERS, CAP, CHECK, KEYS, RESTORES, DAY, MSK, END, BONUS_END, RULES, INITIAL,
+import { REWARD_MIN, IT, SHOP, STREAK, TIERS, CAP, CHECK, KEYS, RESTORES, DAY, MSK, END, BONUS_END, RULES, INITIAL,
   day, doorPoints, midnight, distribution, digest, roll, recipient } from './winter-rules.mjs';
 
 const sum = (rows, key) => rows.reduce((v, r) => v + r[key], 0);
@@ -13,7 +13,7 @@ const week = d => Math.ceil(d / 7);
 const HOUR = 3600_000;
 const NY = Date.parse('2027-01-01T00:00:00+03:00');
 const taskRates = { tg:100, c500:100, c2500:400, games:150, trees:150, review:100 };
-const keyRates = { first:2, ny:2, friend:2, s7:2 };
+const keyRates = { first:2, ny:2, friend:2, ...Object.fromEntries(STREAK.map(r=>['s'+r.days,r.keys])) };
 const getTier = i => TIERS[i]?.id;
 const own = (obj, key) => typeof key === 'string' && Object.hasOwn(obj, key);
 
@@ -37,10 +37,17 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
   const active = (c, now) => c && now >= c.starts && now < END && !c.paused;
   const allowUntil = (c, m) => Math.max(c.claim_end, m?.extra_until || 0);
   const updated = (old, now) => Math.max(now, old + 1);
+  const openings = db.prepare('SELECT tier,count(*) n FROM ny_gifts WHERE released=0 GROUP BY tier');
+  const exchanges = db.prepare(`SELECT stock_tier tier,count(*) n FROM ny_awards
+    WHERE stock_tier IS NOT NULL AND state<>'returned' GROUP BY stock_tier`);
   function stock(c) {
-    const total = parse(c.fund), left = total.slice();
-    for (const r of db.prepare('SELECT tier,count(*) n FROM ny_gifts WHERE released=0 GROUP BY tier').all()) left[r.tier] -= r.n;
-    return { total, left, ...distribution(left) };
+    const total = parse(c.fund), left = total.slice(), exchanged = total.map(()=>0);
+    for (const r of openings.all()) left[r.tier] -= r.n;
+    for (const r of exchanges.all()) {
+      exchanged[r.tier] = r.n;
+      left[r.tier] -= r.n;
+    }
+    return { total, left, exchanged, ...distribution(left) };
   }
   function schedule(c, m, now) {
     const until = allowUntil(c, m);
@@ -119,10 +126,11 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
       last = v.day;
     }
     const reviews = orders.filter(o => o.reviewed).length, invited = friends(uid,c);
-    const levels = { tg:1, ...thresholds, games:+(games.length >= 3), s7:+(best >= 7),
+    const levels = { tg:1, ...thresholds, games:+(games.length >= 3),
       ny:+rows.some(o => o.ny_paid_at >= NY-DAY && o.ny_paid_at < NY+2*DAY),
       trees:+(rows.some(o => o.ny_paid_at < NY) && rows.some(o => o.ny_paid_at >= NY)),
       friend:Math.min(invited,5), review:Math.min(reviews,3) };
+    for (const r of STREAK) levels['s'+r.days] = +(best >= r.days);
     for (const o of orders) levels['week'+week(o.day)] = 1;
     let pts = units * 50 + calendar, keys = units - sum(visits,'restored');
     const cl = {}, wk = {};
@@ -132,12 +140,12 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
       else { cl[r.task] = n; pts += (taskRates[r.task] || 0)*n; keys += (keyRates[r.task] || 0)*n; }
     }
     const wins = db.prepare(`SELECT coalesce(sum(price),0) used,coalesce(sum(points),0) spent,
-      sum(item='key') exchanges,sum(origin='super') super FROM ny_awards WHERE user_id=? AND state<>'returned'`).get(uid);
+      sum(item='key') exchanges FROM ny_awards WHERE user_id=? AND state<>'returned'`).get(uid);
     const gifts = db.prepare('SELECT count(*) n FROM ny_gifts WHERE user_id=?').get(uid).n;
     pts -= wins.spent;
     keys += (wins.exchanges || 0) - KEYS * gifts;
     return { pts, keys, paid, orders, games, opened, best, rest:sum(visits,'restored'), freeDays:pausedDays(c,now),
-      cl, wk, levels, s7:!!cl.s7, s14:!!wins.super, reviews, friends:invited, revCl:cl.review||0, frCl:cl.friend||0,
+      cl, wk, levels, s7:!!cl.s7, s14:!!cl.s14, reviews, friends:invited, revCl:cl.review||0, frCl:cl.friend||0,
       wonV:wins.used, join:day(m.joined,c.starts), debt:keys<0 || pts<0, frozen:m.frozen || hasIssue(uid) || null };
   }
 
@@ -182,7 +190,7 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
     const open = m && pending(uid);
     const changes = db.prepare(`SELECT at,action,details FROM ny_changes WHERE action IN ('fund','pause','resume') ORDER BY id DESC`)
       .all().map(r => ({ action:r.action, at:r.at, ...parse(r.details) }));
-    return { ...schedule(c,m,now), pool, changes, initial:INITIAL, items:IT, shop:SHOP, tiers:TIERS, super:SUPER, delayed:Object.keys(delays(now)),
+    return { ...schedule(c,m,now), pool, changes, initial:INITIAL, items:IT, shop:SHOP, tiers:TIERS, streakRewards:STREAK, delayed:Object.keys(delays(now)),
       blocked:access.blocked(check), manualReview:!!check,
       signedIn:!!uid, admin:!!user?.isAdmin, linked:!!uid && !!telegram(uid), tg:!!m, cap:CAP,
       wallet:uid ? bonus.balance(uid) : { amount:0 }, ...(m ? { ...progress(uid,c,m,now), fair:proof(uid),
@@ -284,13 +292,19 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
   function award(uid, p, origin, item, contact, gift, now, auto = false) {
     const left = CAP - p.wonV;
     if (left<=0) fail('Личный лимит призов исчерпан.');
-    const list = gift ? TIERS[gift.tier].items : SUPER;
+    const list = gift && TIERS[gift.tier].items;
     const product = origin === 'shop' && SHOP.find(x => x.id===item);
     const it = own(IT,item) ? IT[item] : null;
     let price, points = 0, release = false, details = null;
     if (origin === 'shop') {
       if (!product || p.pts < product.price) fail('Проверьте награду и остаток баллов.');
-      if (item === 'key' && !stock(config()).left.some(x => x>0)) fail('Подарки закончились. Обмен баллов на снежинки закрыт.');
+      // Проверка и запись резерва выполняются в одной транзакции с расходом баллов.
+      const { left } = stock(config());
+      if (item === 'key') {
+        if (!left.some(x => x>0)) fail('Подарки закончились. Обмен баллов на снежинки закрыт.');
+      } else if (!(left[product.tier]>0)) {
+        fail('Призы этого уровня закончились. Баллы сохранены. Выберите другую награду.', 'WINTER_SOLD_OUT');
+      }
       points = product.price;
       price = item === 'key' ? 0 : it.v;
     } else if (item === 'rest') {
@@ -311,8 +325,8 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
     // бонусы и автоматический выбор при истечении срока.
     const review = price>=CHECK || !!p.frozen || !!p.debt || !!delays(now)[item]
       || (item!=='key' && (!!access.get(uid) || !!target?.earlier || p.paid<minimum(member(uid))));
-    const row = db.prepare(`INSERT INTO ny_awards(user_id,origin,gift_id,item,price,points,contact,state,created,updated)
-      VALUES(?,?,?,?,?,?,?,?,?,?) RETURNING *`).get(uid,origin,gift?.id || null,item,price,points,details ? JSON.stringify(details) : null,
+    const row = db.prepare(`INSERT INTO ny_awards(user_id,origin,gift_id,stock_tier,item,price,points,contact,state,created,updated)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?) RETURNING *`).get(uid,origin,gift?.id || null,product?.tier ?? null,item,price,points,details ? JSON.stringify(details) : null,
         review ? 'review' : 'ready',now,now);
     if (target) db.prepare('INSERT INTO ny_recipients(award_id,recipient,earlier) VALUES(?,?,?)').run(row.id,target.key,target.earlier);
     if (gift) {
@@ -356,10 +370,6 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
     if (p.wonV>=CAP) fail('Лимит призов исчерпан.');
     if (b.action === 'open') return open(uid,c,p,b,now);
     if (b.action === 'shop') return award(uid,p,'shop',b.item,b.contact,null,now);
-    if (b.action === 'super') {
-      if (p.s14 || p.best<14 || p.paid<1500) fail('Суперприз сейчас недоступен.');
-      return award(uid,p,'super',b.item,b.contact,null,now);
-    }
     fail('Неизвестное действие.');
   }
 
@@ -427,7 +437,7 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
     const spent = db.prepare(`SELECT coalesce(sum(ny_bonus),0) n FROM orders WHERE ny_bonus>0 AND status IN ('paid','processing','done')`).get().n;
     const duplicates = db.prepare("SELECT user_id,earlier FROM ny_matches WHERE reason='both' AND allowed=0 ORDER BY at DESC").all();
     return { ...schedule(c,null,now), pool, people, prizes, history, incidents, duplicates, budget:budget.snapshot(), giftCost, spent, warnings:delays(now),
-      tiers:TIERS, items:IT, initial:INITIAL, reviewCount:reviewCount(),
+      tiers:TIERS, items:IT, shop:SHOP, initial:INITIAL, reviewCount:reviewCount(),
       opened:db.prepare('SELECT count(*) n FROM ny_gifts').get().n,
       waiting:db.prepare('SELECT count(*) n FROM ny_gifts WHERE chosen IS NULL').get().n };
   }
