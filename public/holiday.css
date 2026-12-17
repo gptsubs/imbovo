@@ -194,6 +194,31 @@ body:not(.adm)::after {
 .ny-wrap .evh-stats {gap:6px 12px}
 .ny-wrap .evh-stat {border:1px solid #c8d4ff45; background:#121641a8; border-radius:10px; padding:6px 9px}
 
+/* Украшения только на странице акции. Под веткой оставляем место над сеткой. */
+#view-winter .ny-tabs {position:relative}
+#view-winter .ny-tabs::before {
+  content:""; position:absolute; z-index:1; top:-7px; left:14px; width:76px; height:18px;
+  background:url('assets/holiday/snowcap.svg') left top / contain no-repeat;
+  pointer-events:none;
+}
+#view-winter .tp.ny-card {
+  --sprig:clamp(116px,14cqw,168px);
+  background:url('assets/holiday/baubles.webp') right top / var(--sprig) auto no-repeat, var(--surface);
+}
+#view-winter .card-h {padding-right:calc(var(--sprig) - 16px); min-height:calc(var(--sprig) * .5 - 20px)}
+#view-winter .card-h p {text-wrap:pretty}
+@container (max-width:760px) {
+  #view-winter .tp.ny-card {--sprig:104px}
+}
+@container (max-width:480px) {
+  #view-winter .tp.ny-card {--sprig:clamp(70px,21cqw,92px)}
+  #view-winter .card-h {padding-right:0}
+  #view-winter .card-h h2 {
+    font-size:clamp(16px,4.85cqw,19px); text-wrap:balance;
+    padding-right:calc(var(--sprig) - 12px); min-height:calc(var(--sprig) * .5 - 18px);
+  }
+}
+
 @container (max-width:820px) {
   .ny-wrap .ny-hero {min-height:300px; padding-block:39px 28px}
   .ny-wrap .ny-slide :is(h1,h2) {font-size:clamp(23px,3.65cqw,29px)}

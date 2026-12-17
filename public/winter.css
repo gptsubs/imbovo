@@ -79,18 +79,44 @@
 .ny-wrap .card-h{display:flex;align-items:flex-start;justify-content:space-between;gap:10px 16px}
 .ny-wrap .card-h h2{font:700 21px/1.1 var(--display);letter-spacing:-.03em}
 .ny-wrap .card-h p{color:var(--mut);font-size:14px;margin-top:6px}
-.ny-wrap .mybal{display:inline-flex;align-items:center;gap:7px;height:38px;padding:0 13px 0 10px;border-radius:12px;background:var(--field);border:1px solid var(--line);font-weight:700;font-size:15px;font-variant-numeric:tabular-nums;white-space:nowrap;flex:none}
-.ny-wrap .mybal svg{width:22px;height:22px;display:block}
-.ny-wrap .mybal small{font-weight:500;color:var(--mut);font-size:13px}
+.ny-wrap .mybal{display:inline-flex;align-items:center;gap:7px;min-height:42px;padding:0 13px 0 10px;border-radius:12px;background:#ffca5010;border:1px solid #ffca5038;color:#ffdf92;font-weight:700;font-size:15px;font-variant-numeric:tabular-nums;white-space:nowrap;flex:none}
+.ny-wrap .mybal svg:not(.i){width:24px;height:24px;display:block}
+.ny-wrap .mybal svg.i{width:16px;height:16px}
+.ny-wrap button.mybal:hover{background:#ffca5024;border-color:#ffca5080}
+.ny-wrap #stPts{color:#ffdf92}
+.ny-wrap .gate-ic svg{display:block;width:40px;height:40px}
+@container (max-width:760px){
+  .ny-wrap .card-h{flex-wrap:wrap}
+  .ny-wrap .mybal{font-size:14px}
+}
 /* Календарь */
 .ny-wrap .cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));grid-auto-rows:minmax(72px,1fr);gap:8px;margin-top:16px;flex:1 1 auto}
 .ny-wrap .door{position:relative;background:var(--field);border-radius:12px;display:grid;place-items:center;align-content:center;gap:3px;color:var(--ink-2);overflow:hidden;isolation:isolate;min-width:0;cursor:default}
 .ny-wrap .door b{font:600 clamp(15px,2.4vw,20px)/1 var(--display);letter-spacing:-.03em}
-.ny-wrap .door small{font:600 11px/1 var(--body);opacity:.85}
-.ny-wrap .door.double,.ny-wrap .cal-leg .l3{background:#393024;color:#ffd787;border:1px solid #6c5232}
-.ny-wrap .door.today{background:var(--vg);color:white;cursor:pointer}
-.ny-wrap .door.today.double{border:2px solid #ffd787}
-.ny-wrap .door.today:hover:not(:disabled){background:var(--lime-hover)}
+.ny-wrap .door small{font:600 11px/1.1 var(--body)}
+/* Узор идёт по порядку дат. Открытые и пропущенные дни уже без обёртки. */
+.ny-wrap .door:nth-child(3n+1){--paper:linear-gradient(155deg,#2479e2,#174bab)}
+.ny-wrap .door:nth-child(3n+2){--paper:linear-gradient(155deg,#109675,#08604f)}
+.ny-wrap .door:nth-child(3n){--paper:linear-gradient(155deg,#8852fa,#5030bb)}
+.ny-wrap .door:not(.gone,.miss,.open){
+  background:var(--paper);color:#fff;text-shadow:0 1px 3px #10102e55;
+  box-shadow:inset 0 1px 0 #ffffff38,inset 0 -2px 0 #10102e1a;
+}
+.ny-wrap .door:not(.gone,.miss,.open)::before{
+  content:"";position:absolute;inset:0;pointer-events:none;z-index:-1;
+  background:repeating-linear-gradient(135deg,#fff 0 6px,transparent 6px 15px);
+  opacity:.14;mask-image:linear-gradient(90deg,black 10%,#0006 44% 56%,black 90%);
+}
+.ny-wrap .door.double:not(.gone,.miss,.open),.ny-wrap .cal-leg .l3{
+  background:linear-gradient(155deg,#ffdf81,#f3a332);color:#553203;text-shadow:none;
+}
+.ny-wrap button.door.today{
+  outline:2px solid #cab4ff;outline-offset:2px;
+}
+.ny-wrap button.door.today:not(:disabled){cursor:pointer}
+.ny-wrap button.door.today:not(:disabled):hover{filter:brightness(1.09)}
+.ny-wrap button.door.today:focus-visible{outline:3px solid white}
+.ny-wrap button.door.today.double{outline-color:#ffda80}
 .ny-wrap .door .bonus-star{position:absolute;right:6px;top:6px;width:13px;height:13px;fill:currentColor;opacity:.9}
 .ny-wrap .door.miss{background:none;border:1.5px dashed color-mix(in srgb,var(--mut) 50%,var(--line));color:var(--mut)}
 .ny-wrap .door.open{background:color-mix(in srgb,var(--vg) 8%,var(--surface));border:1px solid color-mix(in srgb,var(--vg) 30%,var(--line));color:var(--ink);align-content:center;gap:1px}
@@ -422,10 +448,14 @@
 .ny-wrap .tab .bdg.dot{min-width:8px;width:8px;height:8px;top:7px;left:calc(50% + 8px)}
 .ny-wrap .ny-card,.ny-wrap .chb{padding:16px 14px;border-radius:20px}
 .ny-wrap .card-h h2,.ny-wrap .chb-stage h2{font-size:clamp(16px,5.3cqw,19px)}
-.ny-wrap .cal{gap:5px;grid-auto-rows:56px;flex:none}
+.ny-wrap .cal{gap:7px;grid-template-columns:repeat(5,minmax(0,1fr));grid-auto-rows:58px;flex:none}
 .ny-wrap .door{border-radius:11px;gap:2px}
-.ny-wrap .door b{font-size:14px}
-.ny-wrap .door small,.ny-wrap .door.open i{display:none}
+.ny-wrap .door b{font-size:16px}
+.ny-wrap .door small{font-size:clamp(9px,2.7cqw,11px)}
+.ny-wrap .door.gone small{display:none}
+.ny-wrap .door.open i{left:4px;top:3px;font-size:9px}
+.ny-wrap .door.open{padding-top:8px}
+.ny-wrap button.door.today{outline-offset:1px}
 .ny-wrap .door .bonus-star{right:3px;top:3px;width:9px;height:9px}
 .ny-wrap .door.open svg{width:19px;height:19px}
 .ny-wrap .door.open b{font-size:11px}
@@ -453,7 +483,7 @@
 .ny-wrap .streak{padding:12px}
 .ny-wrap .pick{grid-template-columns:minmax(0,1fr)}
 .ny-wrap .door .rk{display:none!important}
-.ny-wrap button.door.miss:hover small{display:none}
+.ny-wrap button.door.miss:hover small{display:block}
 .ny-wrap .sk-act .tbtn{max-width:none;width:100%}
 }
 @media (prefers-reduced-motion:reduce){
