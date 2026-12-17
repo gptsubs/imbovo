@@ -19,9 +19,10 @@ body:not(.adm)::after {
 
 /* Боковое меню и шапка */
 .side-head {overflow:visible}
+/* Если под списком нет места для всего пейзажа, его высота округляется до нуля. */
 .recent::after {
-  content:""; flex:0 1 124px; min-height:0; margin-top:auto;
-  background:url('assets/holiday/woods.svg') center bottom/contain no-repeat; pointer-events:none;
+  content:""; flex:0 1 96px; min-height:0; margin-top:auto; pointer-events:none;
+  background:url('assets/holiday/woods.svg') center bottom / auto round(down, 100%, 96px) no-repeat;
 }
 .side-head .brand {position:relative}
 .side-head .brand::after,.mobile-menu::after {
@@ -68,16 +69,12 @@ body:not(.adm)::after {
 @media(min-width:901px) {
   body.collapsed .side-promo .sp-icons::after {display:none}
 }
-@media(min-width:901px) and (min-height:820px) and (max-height:900px) {
-  .recent a {padding-block:4px}
+@media(min-height:701px) and (max-height:900px) {
+  .recent {--row:31px}
   .side-label {padding-top:12px}
 }
-@media(max-height:819px) {
+@media(max-height:700px) {
   .recent::after {display:none}
-}
-@media(max-height:680px) {
-  .side {overflow-y:auto}
-  .recent {min-height:44px}
 }
 
 .catalog-btn,.po-g .po-gi {position:relative}
@@ -95,20 +92,6 @@ body:not(.adm)::after {
 :is(.po-fh,.sec-head)>.h2::after,.rv-page .page-h1::after,.summary>h3::after {
   content:""; display:inline-block; width:.9em; height:.9em; vertical-align:baseline;
   margin-left:.4em; background:var(--mist) 85.6% 12.9%/2200% auto no-repeat;
-}
-/* Оставляем место для снежинки рядом с фильтрами и для подписей под иконками. */
-@media(min-width:1241px) and (max-width:1380px) {
-  .po-games {column-gap:4px}
-  .po-g {padding-inline:0; font-size:clamp(11.5px,.9vw,12.5px)}
-}
-@media(min-width:1181px) and (max-width:1340px) {
-  .po-fh .h2 {font-size:22px}
-  .po-fh .chip {font-size:13px; padding-inline:9px}
-}
-@media(min-width:1181px) and (max-width:1240px) {
-  .po-fh .h2 {font-size:20px}
-  .po-fh .h2::after {display:none}
-  .po-fh .chip {font-size:12.5px; padding-inline:7px}
 }
 @media(max-width:900px) {
   .catalog-btn::before {top:-8px; width:44px; height:12px}
@@ -157,11 +140,11 @@ body:not(.adm)::after {
 
 /* Витрина */
 .ny-wrap .ny-hero {
-  display:flex; align-items:center; min-height:340px; padding:44px 4% 40px;
+  display:flex; align-items:center; min-height:clamp(340px,23cqw,440px); padding:44px 4% 40px;
 }
 .ny-wrap .ny-slide {width:51%; max-width:none}
 .ny-wrap .ny-slide :is(h1,h2) {
-  color:white; font-size:clamp(25px,3.55cqw,43px); font-weight:800;
+  color:white; font-size:clamp(25px,3.55cqw,54px); font-weight:800;
   line-height:1.08; letter-spacing:-.035em; text-transform:uppercase;
 }
 .ny-wrap .ny-slide :is(h1,h2) span {
@@ -170,8 +153,8 @@ body:not(.adm)::after {
   background-clip:text; -webkit-text-fill-color:transparent;
 }
 .ny-wrap .ny-slide p {
-  margin-top:14px; max-width:475px; color:#e0dfe5;
-  font-size:clamp(14px,1.39cqw,17px); line-height:1.5; text-wrap:wrap;
+  margin-top:14px; max-width:28em; color:#e0dfe5;
+  font-size:clamp(14px,1.39cqw,18px); line-height:1.5; text-wrap:wrap;
 }
 .ny-wrap .ny-actions {margin-top:22px}
 .ny-wrap .ny-actions .ny-cta {
@@ -186,8 +169,15 @@ body:not(.adm)::after {
 }
 .ny-wrap .hero-date svg.i {display:block; width:15px; height:15px}
 
+@container (min-width:2000px) {
+  .ny-wrap .ny-hero {padding-inline:max(4%, 20% - 320px)}
+  .ny-wrap .ny-slide :is(h1,h2) {font-size:clamp(54px,2.65cqw,76px)}
+  .ny-wrap .ny-slide :is(h1,h2) span {display:inline}
+  .ny-wrap .ny-slide p {font-size:clamp(18px,.92cqw,22px); max-width:35em}
+}
+
 /* Страница акции */
-.ny-wrap .evh {min-height:300px; padding:46px 4% 32px; display:flex; align-items:center}
+.ny-wrap .evh {min-height:clamp(300px,21cqw,390px); padding:46px 4% 32px; display:flex; align-items:center}
 .ny-wrap .evh-tx {max-width:51%}
 .ny-wrap .evh-date {color:#d8d1ff}
 .ny-wrap .evh-tx p {color:#eceaf5}
