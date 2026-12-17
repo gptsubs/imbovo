@@ -70,7 +70,26 @@
   let supportBot = 'vaigame_bot';
   const supportUrl = start => `https://t.me/${supportBot}?start=${encodeURIComponent(start || 'support')}`;
 
-  if (await API.isDemo()) $('#demoBar').hidden = false;
+  const demo = await API.isDemo();
+  if (demo) $('#demoBar').hidden = false;
+  const cart = demo ? null : window.createStoreCart({
+    byId,icon,rub,esc,toast,newReqKey,getUser:()=>user,
+    login:()=>openAuth('Войдите, чтобы оплатить корзину. Товары сохранятся.'),
+    complete(r) {
+      setBalance(r.balance);
+      loadRefOffer(); winterUI?.refresh(); refreshOrdersDot();
+      const products=r.orders.filter(o=>o.amount>0).map(ymProduct);
+      if (!r.repeat && products.length) {
+        ymGoal('order_create',{ order_price:products.reduce((v,p)=>v+p.price,0),currency:'RUB' });
+        ymEcom({ add:{ products } });
+      }
+      if (r.confirmationUrl) { location.href=r.confirmationUrl; return; }
+      ymPurchase(r.orders.find(o=>o.amount>0),r.orders);
+      toast(r.status==='paid' ? 'Корзина оплачена. Статус каждого товара есть в «Моих покупках».' :
+        'Проверяем общий счёт. Следите за статусом в «Моих покупках».');
+      location.hash='#/account';
+    },
+  });
   // Способы оплаты, которые сейчас реально включены в платёжке (сервер берёт их из cisPay).
   let payMethods = null;
   const PAY_BADGES = { SBP: ['СБП'], CARD: ['Мир', 'Visa', 'Mastercard'], CRYPTO: ['USDT'] };
@@ -144,12 +163,15 @@
   const ymEcom = data => { if (!user?.isAdmin) window.VGTrack?.ecom(data); };
   // Один id товара на всех шагах: у пополнения на свою сумму (Steam) — «topup».
   const ymProduct = o => ({ id: `${o.gameId}/${o.packageId || 'topup'}`, name: o.title, brand: byId[o.gameId]?.name || o.gameId, price: o.amount - (o.fee || 0), quantity: 1 });
-  function ymPurchase(o) {
+  function ymPurchase(o,orders) {
     if (!o || !o.amount || !['paid', 'processing', 'done'].includes(o.status) || user?.isAdmin || !window.VGTrack?.on()) return;
     const seen = store.get('vaigame-ym-paid', []);
-    if (!Array.isArray(seen) || seen.includes(o.id)) return;
-    store.set('vaigame-ym-paid', [...seen, o.id].slice(-50));
-    ymEcom({ purchase: { actionField: { id: o.id }, products: [ymProduct(o)] } });
+    const id=o.cartId || o.id;
+    if (!Array.isArray(seen) || seen.includes(id)) return;
+    const items=o.cartId ? orders?.filter(l=>l.cartId===id && l.amount>0) : [o];
+    if (!items?.length) return;
+    store.set('vaigame-ym-paid', [...seen, id].slice(-50));
+    ymEcom({ purchase: { actionField: { id }, products: items.map(ymProduct) } });
   }
   window.addEventListener('storage', e => { if (e.key === 'vaigame-cookies' && e.newValue) $('#cookie').hidden = true; });
   // Высота баннера — в --cookie-h: нижняя панель «Оформить» на телефоне поднимается над ним, а не прячется под него.
@@ -442,6 +464,7 @@
   const avaHtml = u => u?.avatar ? `<img src="${esc(u.avatar)}" alt="">` : esc((u?.name || '?').trim()[0]?.toUpperCase() || '?');
   function renderUser() {
     winterUI?.user(user?.id || null);
+    cart?.syncUser();
     $('#meAva').innerHTML = avaHtml(user);
     $('#meName').textContent = user ? user.name : 'Гость';
     $('#meSub').textContent = user ? (user.email || 'Аккаунт Vaigame') : 'Войти или создать аккаунт';
@@ -734,7 +757,8 @@
     : m === 'CRYPTO' ? 'Откроется защищённая страница платёжного сервиса cisPay с адресом для оплаты в USDT.'
     : `Откроется защищённая страница платёжного сервиса cisPay, там выберете способ: ${esc(payList(payMethods).map(s => s.split(' — ')[0]).join(', '))}.`;
 
-  function showPay(order) {
+  function showPay(order, orders=[]) {
+    if (order.cartId) return cart.resume(order,orders);
     const g = byId[order.gameId];
     $('#payBody').innerHTML = `
       <button type="button" class="icon-btn x" data-close aria-label="Закрыть"><svg class="i"><use href="#i-x"/></svg></button>
@@ -1169,13 +1193,14 @@
           <p class="note bal-note" id="gBalNote" hidden></p>
           <p class="err" id="gErr" hidden></p>
           <button type="button" class="btn-line" id="gNoDiscount" hidden>Посмотреть сумму без скидки</button>
+          ${cart ? '<button class="cart-add" id="gCart" type="button"><svg class="i"><use href="#i-cart"/></svg>В корзину</button>' : ''}
           <button class="cta" id="gBuy" type="button" style="width:100%;margin-top:18px">Перейти к оплате <svg class="i"><use href="#i-arrow"/></svg></button>
           ${g.recordWarning ? `<p class="rec-note" id="gRecNote"><svg class="i"><use href="#i-rec"/></svg><span>Код выдаётся в «Моих покупках». Перед открытием кода обязательно включите запись экрана — без видеозаписи претензии «код уже активирован» не принимаются. После открытия кода возврат невозможен.</span></p>` : ''}
           <p class="note"><span id="gPayNote">Оплата: ${payMethods ? esc(payMethods.map(m => ({ SBP: 'СБП', CARD: 'карты РФ', CRYPTO: 'криптовалюта' })[m]).filter(Boolean).join(', ')) : 'СБП, карты РФ, криптовалюта'}.</span> Нажимая кнопку, вы принимаете <a class="legal-link" href="legal.html#offer" target="_blank">оферту</a>.</p>
         </aside>
       </div>
       <section class="sec" id="gReviews"></section>
-      <div class="m-buy off" id="mBuy"><span><small id="mBuyT">—</small><b id="mBuyP">—</b></span><button type="button" class="cta" id="mBuyGo">Оформить <svg class="i"><use href="#i-arrow"/></svg></button></div>`;
+      <div class="m-buy off" id="mBuy"><span><small id="mBuyT">—</small><b id="mBuyP">—</b></span>${cart ? '<button class="cart-add" id="mCart" type="button" aria-label="В корзину"><svg class="i"><use href="#i-cart"/></svg></button>' : ''}<button type="button" class="cta" id="mBuyGo">Оформить <svg class="i"><use href="#i-arrow"/></svg></button></div>`;
     loadGameReviews(g);
     const accNoteText = $('#gAccNote')?.textContent || '';
 
@@ -1323,6 +1348,7 @@
       // Нет ни у одного поставщика — купить нельзя (сервер тоже не примет заказ).
       const soldOut = !custom && !!pkg?.soldOut;
       if (soldOut) note.hidden = true;
+      if (cart) $('#gCart').disabled = $('#mCart').disabled = busy || soldOut;
       buyBtn.disabled = busy || soldOut || (fromBal && lastShort > 0 && !topupLimits);
       $('#mBuyT').textContent = $('#sItem').textContent;
       $('#mBuyP').textContent = $('#sTotal').textContent;
@@ -1518,6 +1544,16 @@
     } catch (e) {}
     update();
     $('#gBuy').onclick = buy;
+    if (cart) $('#gCart').onclick = $('#mCart').onclick = () => {
+      if (busy || (!custom && (!pkg || pkg.soldOut))) return;
+      if (custom && amtCheck()) return amtFail(amtCheck());
+      cart.add({
+        gameId:g.id, packageId:pkg?.id, account:accInput.value.trim(),
+        extra:Object.fromEntries(extraEls.map(el=>[el.dataset.extra,el.value.trim()])),
+        ...(custom ? { amount:amountVal(),region:region.cur } : {}),
+        title:custom ? money(amountVal(),region) : pkg.title, price:baseTotal(),
+      },appliedPromo?.code, payChosen ? payPick : null);
+    };
     // Данные, введённые в виджете на главной.
     PO.fill(g);
   }
@@ -1677,14 +1713,35 @@
               : `<div class="code-box locked"><span>Код готов</span><button class="cta" data-reveal="${esc(o.id)}" type="button">Получить код</button><small>Пока код не открыт, деньги можно вернуть через поддержку.</small></div>`) : ''}
             ${o.review ? `<div class="my-rv">${starsHtml(o.review.rating)}<span>${o.review.hidden ? 'Ваш отзыв скрыт модератором' : o.review.text ? esc(o.review.text.length > 90 ? o.review.text.slice(0, 90) + '…' : o.review.text) : 'Ваша оценка'}</span><button type="button" data-review="${esc(o.id)}">Изменить</button></div>${o.review.reply && !o.review.hidden ? rvReplyHtml(o.review.reply, 'my-rv-reply') : ''}` : ''}
             <div class="act">
-              ${o.status==='pending' && o.bonus ? `<button type="button" class="btn-line" data-freebonus="${esc(o.id)}">Отменить и вернуть бонусы</button>` : ''}
-              ${o.status === 'pending' && !payingSince(o) ? `<button class="btn-line" data-pay="${esc(o.id)}" type="button">Оплатить</button>` : ''}
+              ${o.status==='pending' && !o.cartId && o.bonus ? `<button type="button" class="btn-line" data-freebonus="${esc(o.id)}">Отменить и вернуть бонусы</button>` : ''}
+              ${o.status === 'pending' && !o.cartId && !payingSince(o) ? `<button class="btn-line" data-pay="${esc(o.id)}" type="button">Оплатить</button>` : ''}
               ${o.status === 'done' && !o.review ? `<button class="btn-line rv-btn" data-review="${esc(o.id)}" type="button">★ Оставить отзыв</button>` : ''}
               <a class="btn-line" href="${supportUrl('order_' + o.id)}" target="_blank" rel="noopener">Поддержка</a>
             </div>
           </div>`;
   }
-  const ordersHtml = orders => orders.length ? orders.map(orderHtml).join('') : `<div class="blank">Заказов пока нет.<br><a class="cta" href="#/">Выбрать игру</a></div>`;
+  function ordersHtml(orders) {
+    if (!orders.length) return `<div class="blank">Заказов пока нет.<br><a class="cta" href="#/">Выбрать игру</a></div>`;
+    const groups = new Map();
+    for (const o of orders) {
+      const key=o.cartId || o.id;
+      if (!groups.has(key)) groups.set(key,[]);
+      groups.get(key).push(o);
+    }
+    return [...groups.values()].map(group=>{
+      const o=group[0];
+      if (!o.cartId) return orderHtml(o);
+      const waiting=group.every(l=>l.status==='pending') && !group.some(payingSince);
+      return `<section class="cart-orders">
+        <div class="cart-order">
+          <div><b>Корзина · ${o.cartCount} шт.</b><small>${esc(o.cartId)}</small></div>
+          <strong>${rub(o.cartTotal)}</strong>
+          ${waiting ? `<button type="button" class="btn-line" data-pay="${esc(o.id)}">Оплатить корзину</button>` : ''}
+        </div>
+        ${group.map(orderHtml).join('')}
+      </section>`;
+    }).join('');
+  }
   let accPoll;
   let autoAct = null; // заказ с активацией на сайте, с оплаты которого вернулся покупатель: окно активации откроем само
   let openAct = null;
@@ -1731,6 +1788,8 @@
     // Пока грузили, сеанс оказался завершён (401): страницу уже перерисовал обработчик выхода.
     if (!user) return;
     if (ro.status === 'fulfilled') orders = ro.value.orders; else toast(ro.reason.message);
+    const paidCart = paidId && orders.find(o=>o.id===paidId)?.cartId;
+    if (paidCart) ymPurchase(orders.find(o=>o.cartId===paidCart && o.amount>0),orders);
     if (rp.status === 'fulfilled') profile = rp.value;
     if (rv.status === 'fulfilled') provs = rv.value;
     if (rb.status === 'fulfilled') { bal = rb.value; setBalance(bal.balance); }
@@ -1848,7 +1907,7 @@
       if (!b) return;
       const find = id => orders.find(o => o.id === id);
       if (b.dataset.act) showAct(find(b.dataset.act));
-      else if (b.dataset.pay) showPay(find(b.dataset.pay));
+      else if (b.dataset.pay) showPay(find(b.dataset.pay),orders);
       else if (b.dataset.reveal) showReveal(find(b.dataset.reveal));
       else if (b.dataset.review) showReviewForm(find(b.dataset.review));
       else if (b.dataset.copy) navigator.clipboard?.writeText(find(b.dataset.copy).code).then(() => toast('Код скопирован'), () => toast('Не удалось скопировать — выделите код вручную'));
@@ -1877,7 +1936,7 @@
           for (const o of fresh) {
             const before = was.get(o.id);
             if (o.status !== 'pending') markPaying(o.id, false);
-            if (before === 'pending') ymPurchase(o);
+            if (before === 'pending') ymPurchase(o,fresh);
             // Активация на сайте: покупателю, вернувшемуся с оплаты, как только платёж прошёл, открываем окно активации
             // (там «обработка платежа», пока покупаем код, потом — вход в аккаунт). Остальным — подсказка, что можно активировать.
             if (actOpen(o) && autoAct === o.id) { autoAct = null; showAct(o); continue; }
@@ -2283,10 +2342,12 @@
     const m = h.match(/^#\/game\/([\w-]+)/);
     if (h === '#/winter' && !NY && window.createWinterUI) { location.replace('/new-year'); return; }
     const showWinter = NY && (h === '#/winter' || (!h.startsWith('#/') && NY.contains(document.getElementById(h.slice(1)))));
-    const view = showWinter ? 'winter' : m && byId[m[1]] && !byId[m[1]].partner ? 'game' : h.startsWith('#/account') ? 'account' : h.startsWith('#/reviews') ? 'reviews' : h.startsWith('#/invite') ? 'invite' : 'home';
+    const view = showWinter ? 'winter' : h === '#/cart' && cart ? 'cart' : m && byId[m[1]] && !byId[m[1]].partner ? 'game' : h.startsWith('#/account') ? 'account' : h.startsWith('#/reviews') ? 'reviews' : h.startsWith('#/invite') ? 'invite' : 'home';
     if (NY) NY.hidden = !showWinter;
     $('#view-home').hidden = view !== 'home';
     $('#view-game').hidden = view !== 'game';
+    $('#view-cart').hidden = view !== 'cart';
+    cart?.route(view);
     $('#view-account').hidden = view !== 'account';
     $('#view-reviews').hidden = view !== 'reviews';
     $('#view-invite').hidden = view !== 'invite';
@@ -2303,7 +2364,7 @@
     const own = view === 'winter' || (view === 'game' && !location.hash && m[1] === LAND) || (view === 'home' && !LAND && !NY);
     const seo = $('#seo');
     if (seo) seo.hidden = !(seo.dataset.for === 'game:' + LAND && view === 'game' && m[1] === LAND);
-    document.title = own ? BOOT_TITLE : view === 'game' ? `${byId[m[1]].name}: ${byId[m[1]].cur} — купить в Vaigame` : view === 'account' ? 'Мои покупки — Vaigame' : view === 'reviews' ? 'Отзывы покупателей — Vaigame' : view === 'invite' ? 'Пригласи друга — Vaigame' : 'Vaigame — донат в игры: робуксы, UC, пополнение Steam';
+    document.title = own ? BOOT_TITLE : view === 'cart' ? 'Корзина — Vaigame' : view === 'game' ? `${byId[m[1]].name}: ${byId[m[1]].cur} — купить в Vaigame` : view === 'account' ? 'Мои покупки — Vaigame' : view === 'reviews' ? 'Отзывы покупателей — Vaigame' : view === 'invite' ? 'Пригласи друга — Vaigame' : 'Vaigame — донат в игры: робуксы, UC, пополнение Steam';
   }
   // Смена имени в профиле — своё окно вместо системного prompt().
   function showNameEdit() {

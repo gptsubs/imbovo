@@ -426,3 +426,45 @@ test('Оформление переключается независимо от 
   assert.equal(state().active,false);
   style('auto'); assert.equal(state().festive,false);
 });
+
+test('Пороги одной оплаты складывают только выданные позиции этой корзины и отзываются за возвраты',()=>{
+  const {db,join,buy,act,state}=fixture(); join();
+  const add=(price,opts={},cart='VC-1')=>{
+    const id=buy(price,opts);
+    db.prepare('UPDATE orders SET cart_id=? WHERE id=?').run(cart,id);
+    return id;
+  };
+  add(180,{fee:34}); add(120,{game:'genshin'},'VC-2'); buy(200);
+  add(3400,{game:'steam'}); add(0,{bonus:500});
+  const b=add(120,{status:'processing',game:'mlbb',bonus:70});
+  assert.equal(state().paid,500); assert.equal(state().levels.first,0);
+  db.prepare("UPDATE orders SET status='done' WHERE id=?").run(b);
+  assert.equal(state().levels.first,1); assert.equal(state().levels.c500,0);
+  assert.equal(state().levels.games,1);
+  act({action:'task',task:'first'}); assert.equal(state().keys,8);
+  const c=add(200); add(1000); add(1000);
+  assert.equal(state().levels.c2500,1);
+  act({action:'task',task:'c500'}); act({action:'task',task:'c2500'});
+  const before=state().pts;
+  db.prepare('UPDATE orders SET ny_returned=1 WHERE id=?').run(c);
+  assert.equal(state().levels.c2500,0); assert.equal(state().pts,before-400);
+  db.prepare("UPDATE orders SET status='refunded' WHERE cart_id=? AND amount>=1000").run('VC-1');
+  assert.equal(state().levels.c500,0);
+  db.prepare("UPDATE orders SET status='refunded' WHERE id=?").run(c);
+  db.prepare("UPDATE orders SET status='refunded' WHERE id=?").run(b);
+  assert.equal(state().keys,5); assert.equal(state().levels.first,0);
+});
+
+test('Для приглашения важна первая общая оплата, в том числе при выдаче её части после конца акции',()=>{
+  const {db,join,buy,set,state}=fixture(); join();
+  db.exec("INSERT INTO users(id,name,created_at,ref_by) VALUES(2,'Друг','2026-12-19',1);INSERT INTO identities VALUES (2,'telegram','222')");
+  set(END-60000);join({id:2});
+  const a=buy(145,{user:2,fee:10}), b=buy(155,{user:2,status:'processing'});
+  db.prepare("UPDATE orders SET cart_id='VC-A' WHERE id IN (?,?)").run(a,b);
+  buy(800,{user:2}); assert.equal(state().friends,0);
+  set(END+DAY);
+  db.prepare("UPDATE orders SET status='done',updated_at=datetime(?,'unixepoch') WHERE id=?").run((END+DAY)/1000,b);
+  assert.equal(state().friends,1); assert.equal(state().claimEnd,END+4*DAY);
+  db.prepare('UPDATE orders SET ny_returned=1 WHERE id=?').run(a);
+  assert.equal(state().friends,0);
+});

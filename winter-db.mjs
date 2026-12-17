@@ -5,7 +5,7 @@ import { BONUS_END, DAY, END, INITIAL, MSK, midnight } from './winter-rules.mjs'
 export function setupWinter(db, inTx, start, now) {
   inTx(() => {
     const cols = new Set(db.prepare('PRAGMA table_info(orders)').all().map(c => c.name));
-    for (const [name, type] of [['ny_paid_at','INTEGER'], ['ny_bonus','INTEGER NOT NULL DEFAULT 0'],
+    for (const [name, type] of [['cart_id','TEXT'], ['ny_paid_at','INTEGER'], ['ny_bonus','INTEGER NOT NULL DEFAULT 0'],
       ['ny_award','INTEGER'], ['ny_budget','INTEGER NOT NULL DEFAULT 0'], ['ny_returned','INTEGER NOT NULL DEFAULT 0']]) {
       if (!cols.has(name)) db.exec(`ALTER TABLE orders ADD COLUMN ${name} ${type}`);
     }
@@ -109,6 +109,25 @@ export function setupWinter(db, inTx, start, now) {
                 (SELECT amount FROM order_adjustments WHERE order_id=NEW.id AND state='paid'),0)>=300
               AND NEW.id=(SELECT id FROM orders WHERE user_id=NEW.user_id AND ny_paid_at IS NOT NULL
                 ORDER BY ny_paid_at,rowid LIMIT 1)
+          );
+      END;
+      -- Порог впервые набран несколькими позициями первой корзины друга.
+      CREATE TRIGGER IF NOT EXISTS ny_late_cart AFTER UPDATE OF status ON orders
+      WHEN NEW.cart_id IS NOT NULL AND NEW.status='done' AND OLD.status<>'done'
+        AND NEW.ny_paid_at IS NOT NULL AND NEW.ny_paid_at<${END} AND NEW.ny_award IS NULL
+        AND unixepoch(NEW.updated_at)*1000>=${END}
+      BEGIN
+        UPDATE ny_members SET extra_until=max(extra_until,unixepoch(NEW.updated_at)*1000+${3*DAY})
+          WHERE user_id IN (
+            SELECT u.ref_by FROM users u JOIN ny_members m ON m.user_id=u.id, ny_config c
+            WHERE u.id=NEW.user_id AND u.ref_by IS NOT NULL AND u.ref_by<>u.id
+              AND unixepoch(u.created_at)>=c.starts/1000 AND unixepoch(u.created_at)<${END/1000}
+              AND NEW.cart_id=(SELECT cart_id FROM orders WHERE user_id=u.id AND ny_paid_at IS NOT NULL
+                ORDER BY ny_paid_at,rowid LIMIT 1)
+              AND (SELECT sum(max(0,o.amount-coalesce(o.pay_fee,0)-o.ny_returned+coalesce(a.amount,0)))
+                FROM orders o LEFT JOIN order_adjustments a ON a.order_id=o.id AND a.state='paid'
+                WHERE o.cart_id=NEW.cart_id AND o.user_id=u.id AND o.status='done' AND o.ny_paid_at IS NOT NULL
+                  AND o.game_id<>'steam' AND o.ny_award IS NULL)>=300
           );
       END;
       CREATE TRIGGER IF NOT EXISTS ny_no_reuse BEFORE UPDATE OF status ON orders

@@ -555,8 +555,8 @@
     const btn = (action, text) => `<button type="button" class="adm-btn adm-btn-sm" data-adjust="${action}" data-oid="${esc(o.id)}">${text}</button>`;
     if (a.state === 'draft') return btn('offer', `Предложить доплату ${rub(a.amount)} или возврат`);
     if (a.state === 'offered') return `<small>Ждём решения · доплата ${rub(a.amount)} или возврат</small>` + btn('withdraw', 'Снять предложение');
-    if (a.state === 'refund') return '<small class="neg">Запрошен полный возврат</small>' + btn('refund', 'Вернуть ' + rub(o.amount));
-    if (a.state === 'refunding') return '<small>Сверьте возврат в cisPay. Повторно деньги не отправляем.</small>' + btn('refund', 'Проверить возврат');
+    if (a.state === 'refund') return (o.cartId ? '<small class="neg">Возврат за одну позицию корзины</small>' : '<small class="neg">Запрошен полный возврат</small>') + btn('refund', 'Вернуть ' + rub(o.amount));
+    if (a.state === 'refunding') return (o.cartId ? '<small>Сверьте частичный возврат в cisPay. Не возвращайте весь счёт и не повторяйте перевод.</small>' : '<small>Сверьте возврат в cisPay. Повторно деньги не отправляем.</small>') + btn('refund', 'Проверить возврат');
     return `<small>${a.state === 'returned' ? 'Доплата возвращена' : 'Доплачено с баланса'} · ${rub(a.amount)}</small>`;
   }
   async function adjustOrder(o, button) {
@@ -565,7 +565,7 @@
     if (action === 'offer' && !confirm(`Показать покупателю в «Моих покупках» доплату ${rub(a.amount)} или возврат ${rub(o.amount)}? Выдача приостановится до решения.`)) return;
     if (action === 'withdraw' && !confirm('Снять предложение и вернуться к ручной выдаче? Деньги не спишутся.')) return;
     if (action === 'refund' && a.state === 'refund') {
-      const dest = o.payMethod === 'BALANCE' ? 'на баланс покупателя' : 'по исходному платежу в cisPay';
+      const dest = o.payMethod === 'BALANCE' ? 'на баланс покупателя' : o.cartId ? 'только за этот товар из корзины '+o.cartId : 'по исходному платежу в cisPay';
       const value = prompt(`Заказ ${o.id}. Вернуть ${rub(o.amount)} ${dest}? Действие необратимо. Введите сумму в рублях для подтверждения.`);
       if (value == null) return;
       if (value.trim() !== String(o.amount)) return toast('Сумма не совпадает. Запрос не отправлен.');
@@ -1077,7 +1077,7 @@
       const { orders } = await API.admin.orders($('#statusFilter').value, q);
       if (tab !== 'orders') return;
       box.innerHTML = `<div class="adm-table ord-table">${orders.length ? `<table><thead><tr><th>Заказ</th><th>Товар</th><th>Куда</th><th>Покупатель</th><th>Сумма</th><th>Создан</th><th>Код</th><th>Поставщик</th><th>Статус</th></tr></thead><tbody>${orders.map(o => `
-        <tr><td class="mono">${esc(o.id)}${o.hasSupport ? `<small><button type="button" class="user-link" data-support-order="${esc(o.id)}">Поддержка</button></small>` : ''}${o.promoCode ? `<small>🏷 ${esc(o.promoCode)} (−${rub(o.discount)})</small>` : ''}${o.refUser ? `<small title="Покупатель пришёл по приглашению: пригласившему начислится процент">🎁 пригласил #${o.refUser}${o.refDisc ? ` · скидка друга −${rub(o.refDisc)}` : ''}</small>` : ''}${o.src ? `<small class="src-cell" title="${esc(['Откуда пришёл покупатель перед заказом', o.src.detail, o.src.at ? 'переход ' + when(o.src.at) : ''].filter(Boolean).join('\n'))}">↗ ${esc(o.src.group)}</small>` : ''}</td>
+        <tr><td class="mono">${esc(o.id)}${o.cartId ? `<small style="overflow-wrap:anywhere">Корзина ${esc(o.cartId)} · ${rub(o.cartTotal)} за ${o.cartCount} шт.</small>` : ''}${o.hasSupport ? `<small><button type="button" class="user-link" data-support-order="${esc(o.id)}">Поддержка</button></small>` : ''}${o.promoCode ? `<small>🏷 ${esc(o.promoCode)} (−${rub(o.discount)})</small>` : ''}${o.refUser ? `<small title="Покупатель пришёл по приглашению: пригласившему начислится процент">🎁 пригласил #${o.refUser}${o.refDisc ? ` · скидка друга −${rub(o.refDisc)}` : ''}</small>` : ''}${o.src ? `<small class="src-cell" title="${esc(['Откуда пришёл покупатель перед заказом', o.src.detail, o.src.at ? 'переход ' + when(o.src.at) : ''].filter(Boolean).join('\n'))}">↗ ${esc(o.src.group)}</small>` : ''}</td>
           <td><div class="gm">${gamesMap[o.gameId] ? `<img src="${esc(gIcon(gamesMap[o.gameId]))}" alt="">` : ''}<span>${esc(o.title)}</span></div></td>
           <td class="acc"><span class="mono">${esc(o.account)}</span></td>
           <td class="who"><button type="button" class="user-link" data-uid="${o.userId}">${esc(o.userName || '—')}</button><small>${esc(o.userEmail || 'id ' + o.userId)}</small></td>
@@ -1770,7 +1770,7 @@
         <h3 style="font-size:15px;margin-top:12px">История заказов (${u.orders.length})</h3>
         <div class="u-orders">${u.orders.length ? `<table><thead><tr><th>Заказ</th><th>Товар</th><th>Аккаунт</th><th>Сумма</th><th>Дата</th><th>Статус</th></tr></thead><tbody>${u.orders.map(o => `
           <tr>
-            <td class="mono">${esc(o.id)}</td>
+            <td class="mono">${esc(o.id)}${o.cartId ? `<small>${esc(o.cartId)} · ${rub(o.cartTotal)}</small>` : ''}</td>
             <td>${esc(o.title)}</td>
             <td class="mono">${esc(o.account)}</td>
             <td class="mono"><b>${rub(o.amount)}</b></td>

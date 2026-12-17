@@ -352,6 +352,8 @@ window.API = (function () {
   }
   return {
     isDemo: detect,
+    quoteCart: b => call('POST', 'cart/quote', b),
+    checkoutCart: b => call('POST', 'cart/checkout', b),
     config: () => call('GET', 'config'),
     catalog: async () => (await detect()) ? getCatalog() : real('GET', 'catalog'),
     checkPromo: (code, amount, gameId) => call('POST', 'promo/check', { code, amount, gameId }),

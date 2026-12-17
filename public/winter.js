@@ -118,10 +118,10 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
     return [
       { id: 'tg', ic: 'tg', t: 'Привязать Telegram', sub: 'один аккаунт Telegram на участника', r: { p: 100 },
         s: st.cl.tg ? 'done' : st.tg ? 'can' : 'todo', go: 'Привязать' },
-      { id: 'first', ic: 'bag', t: `Первая покупка от ${rub(FIRST_MIN)}`, sub: 'за 300 ₽ получите 3 снежинки, ещё 2 заберите здесь', r: { k: 2 },
-        s: one('first', o.some(x => x.amt >= FIRST_MIN)), go: 'В каталог' },
-      { id: 'c500', ic: 'rub', t: `Заказ от ${rub(500)}`, r: { p: 100 }, s: one('c500', o.some(x => x.amt >= 500)), go: 'В каталог' },
-      { id: 'c2500', ic: 'rub', t: `Заказ от ${rub(2500)}`, r: { p: 400 }, s: one('c2500', o.some(x => x.amt >= 2500)), go: 'В каталог' },
+      { id: 'first', ic: 'bag', t: `Первая покупка от ${rub(FIRST_MIN)}`, sub: 'можно собрать корзину на 300 ₽ и забрать ещё 2 снежинки здесь', r: { k: 2 },
+        s: one('first', st.levels.first), go: 'В каталог' },
+      { id: 'c500', ic: 'rub', t: `Заказ от ${rub(500)}`, r: { p: 100 }, s: one('c500', st.levels.c500), go: 'В каталог' },
+      { id: 'c2500', ic: 'rub', t: `Заказ от ${rub(2500)}`, r: { p: 400 }, s: one('c2500', st.levels.c2500), go: 'В каталог' },
       { id: 'games', ic: 'pad', t: 'Покупки в трёх разных играх', r: { p: 150 }, pr: [Math.min(st.games.length, 3), 3], s: one('games', st.games.length >= 3), go: 'В каталог' },
       { id: 'trees', ic: 'tree', t: 'Покупки в декабре и январе', sub: `декабрь ${dec_ ? '✓' : '—'} · январь ${jan ? '✓' : '—'}`, r: { p: 150 },
         s: one('trees', dec_ && jan, !dec_ && st.day > DEC_LAST), go: 'В каталог' },
@@ -381,7 +381,7 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
       const details = a.orders.map(o => `<a href="#/account">${esc(o.id)} · ${status[o.status]||'проверяем'}</a>`).join(' · ');
       return `<li><div><b>${itemName}</b> · ${a.price ? rub(a.price)+' · ' : ''}${details && a.state==='issued' ? 'Заказ создан' : label[a.state]}</div><small>№${a.id} · ${stamp(a.created)} · ${origin}</small>${details ? '<div>'+details+'</div>' : ''}${a.note ? '<p>'+esc(a.note)+'</p>' : ''}</li>`;
     });
-    const purchases = st.orders.slice().reverse().map(o => `<li><a href="#/account">${esc(o.id)}</a> · ${dm(o.day)} · ${rub(o.amt)}</li>`);
+    const purchases = st.orders.slice().reverse().map(o => `<li><a href="#/account">${esc(o.id)}</a>${o.cartId ? ' · '+esc(o.cartId) : ''} · ${dm(o.day)} · ${rub(o.amt)}</li>`);
     const w = st.wallet;
     box.innerHTML = `${w.amount ? `<p class="ny-bonus-text">Бонусы <b>${rub(w.amount)}</b> · используйте ${w.expiring < w.amount ? rub(w.expiring)+' ' : ''}по ${until(w.expires)}. <a href="#bonuses">Как потратить</a></p>` : ''}
       ${st.pending ? '<button class="lnk" data-tabgo="chest">Открытый подарок ждёт выбора →</button>' : ''}

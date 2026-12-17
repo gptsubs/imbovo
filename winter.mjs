@@ -53,7 +53,7 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
 
   // Учитываем только подтверждённые денежные покупки. Пересчёт по источнику
   // снимает и дробный остаток, и пороги заданий при любом виде возврата.
-  const paidSQL = `SELECT o.id,o.user_id,o.game_id,o.ny_paid_at,o.amount,coalesce(o.pay_fee,0) pay_fee,o.ny_returned,
+  const paidSQL = `SELECT o.id,o.cart_id,o.user_id,o.game_id,o.ny_paid_at,o.amount,coalesce(o.pay_fee,0) pay_fee,o.ny_returned,
     coalesce(adj.amount,0) extra, r.id IS NOT NULL reviewed, o.status
     FROM orders o LEFT JOIN order_adjustments adj ON adj.order_id=o.id AND adj.state='paid'
     LEFT JOIN reviews r ON r.order_id=o.id
@@ -66,9 +66,13 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
       AND unixepoch(u.created_at)>=? AND unixepoch(u.created_at)<? ORDER BY u.id`)
       .all(uid,uid,Math.floor(c.starts / 1000),END / 1000);
     const first = db.prepare(paidSQL + ' AND o.user_id=? ORDER BY o.ny_paid_at,o.rowid LIMIT 1');
+    const basket = db.prepare(paidSQL + " AND o.user_id=? AND o.cart_id=? AND o.status='done'");
     return candidates.filter(x => {
       const o = first.get(c.starts,END,x.id);
-      return o?.status === 'done' && amount(o) >= 300 && !hasIssue(x.id);
+      if (!o) return false;
+      const total = o.cart_id ? basket.all(c.starts,END,x.id,o.cart_id).reduce((n,r) => n + amount(r),0)
+        : o.status === 'done' ? amount(o) : 0;
+      return total >= 300 && !hasIssue(x.id);
     }).length;
   }
   function pausedDays(c, now) {
@@ -83,7 +87,7 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
   function progress(uid, c, m, now) {
     const rows = db.prepare(paidSQL + " AND o.user_id=? AND o.status='done' ORDER BY o.ny_paid_at,o.rowid")
       .all(c.starts,END,uid).filter(x => amount(x)>0);
-    const orders = rows.map(o => ({ id:o.id, amt:amount(o), day:day(o.ny_paid_at,c.starts), game:o.game_id, reviewed:!!o.reviewed }));
+    const orders = rows.map(o => ({ id:o.id, cartId:o.cart_id, amt:amount(o), day:day(o.ny_paid_at,c.starts), game:o.game_id, reviewed:!!o.reviewed }));
     const paid = sum(orders,'amt'), units = Math.floor(paid / 100), games = [...new Set(orders.map(o => o.game))];
     const visits = db.prepare('SELECT day,restored FROM ny_days WHERE user_id=? ORDER BY day').all(uid);
     let calendar = 0, streak = 0, best = 0, last = -1;
@@ -96,8 +100,16 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
       last = v.day;
     }
     const reviews = orders.filter(o => o.reviewed).length, invited = friends(uid,c);
-    const levels = { tg:1, first:+orders.some(o => o.amt >= 300), c500:+orders.some(o => o.amt >= 500),
-      c2500:+orders.some(o => o.amt >= 2500), games:+(games.length >= 3), s7:+(best >= 7),
+    // Один счёт = одна покупка для порогов. Игры, отзывы и возвраты остаются у позиций.
+    const purchases = new Map();
+    let largest = 0;
+    for (const o of orders) {
+      const key = o.cartId || o.id, total = (purchases.get(key) || 0) + o.amt;
+      purchases.set(key,total);
+      largest = Math.max(largest,total);
+    }
+    const levels = { tg:1, first:+(largest >= 300), c500:+(largest >= 500),
+      c2500:+(largest >= 2500), games:+(games.length >= 3), s7:+(best >= 7),
       ny:+rows.some(o => o.ny_paid_at >= NY-DAY && o.ny_paid_at < NY+2*DAY),
       trees:+(rows.some(o => o.ny_paid_at < NY) && rows.some(o => o.ny_paid_at >= NY)),
       friend:Math.min(invited,5), review:Math.min(reviews,3) };
@@ -178,6 +190,7 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
     }
     const p = progress(user.id,c,m,now);
     return { ...s, joined:true, points:p.pts, keys:p.keys, wallet:bonus.balance(user.id),
+      thresholds:{ first:p.levels.first, c500:p.levels.c500, c2500:p.levels.c2500 },
       review:!!db.prepare("SELECT 1 FROM ny_awards WHERE user_id=? AND state IN ('review','hold')").get(user.id) };
   }
 

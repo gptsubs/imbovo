@@ -7,6 +7,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { createSupport } from './support.mjs';
 import { winterPage, holidayPage } from './winter-page.mjs';
+import { createCartPayments, priceCart, digestCart, CART_LIMIT } from './cart.mjs';
 import { createWinter } from './winter.mjs';
 import { createSupplierHistory, planPurchase, supplierReason } from './supplier-history.mjs';
 import { buyerFee as payFeeRub, cheapestCost, covers, createPriceBook, minimumPrice, proceeds } from './price-protection.mjs';
@@ -484,6 +485,66 @@ function getEffectiveCatalog({ includeHidden = false } = {}) {
   return { categories: catalog.categories, games, archived };
 }
 
+function orderLine(eff, body, recipient=true) {
+  const game = eff.games.find(g => g.id === body.gameId);
+  if (!game || game.partner) throw httpError(400, 'Такой игры нет в каталоге или она временно скрыта.');
+  let account = '';
+  const data = {};
+  if (recipient) {
+    account = String(body.account || '').trim().slice(0, 120);
+    if (account.length < 2) throw httpError(400, `Заполните поле «${game.field.label}».`);
+    if (game.field.format === 'tg') {
+      const u = tgUsername(account);
+      if (!/^[A-Za-z][A-Za-z0-9_]{3,31}$/.test(u)) throw httpError(400, 'Укажите username в Telegram: латиница, цифры и _, например @username.');
+      account = '@' + u;
+    }
+    if (game.field.format === 'steam' && !/^[A-Za-z0-9_]{3,64}$/.test(account)) {
+      throw httpError(400, 'Логин Steam пишется латиницей, цифрами и _. Нужен логин для входа, а не ник в профиле.');
+    }
+    // Доп. поля получателя (сервер, зона): в account — для людей, в account_data — для поставщика.
+    data.account = account;
+    const shown = [account];
+    for (const f of game.extra || []) {
+      const v = String(body.extra?.[f.key] ?? '').trim().slice(0, 60);
+      if (!v) throw httpError(400, `Заполните поле «${f.label}».`);
+      if (f.options) {
+        const opt = f.options.find(([val]) => val === v);
+        if (!opt) throw httpError(400, `Выберите «${f.label}» из списка.`);
+        shown.push(opt[1]);
+      } else {
+        if (f.pattern && !new RegExp(f.pattern).test(v)) throw httpError(400, `Проверьте поле «${f.label}».`);
+        shown.push(`${f.label} ${v}`);
+      }
+      data[f.key] = v;
+    }
+    account = shown.join(' · ').slice(0, 160);
+  }
+  let title, amount, packageId = null, pkg = null;
+  if (game.custom) {
+    const regions = game.custom.regions || [];
+    const region = regions.find(r => r.cur === (body.region || 'RUB')) || (body.region && body.region !== 'RUB' ? null : { cur: 'RUB', sign: '₽', rate: 1 });
+    if (!region) throw httpError(400, 'Пополнение для этого региона сейчас недоступно. Попробуйте позже или выберите другой регион.');
+    const [min, max] = region.cur === 'RUB' ? [game.custom.min, game.custom.max] : [region.min, region.max];
+    const sum = Math.round(Number(body.amount));
+    if (!(sum >= min && sum <= max)) throw httpError(400, `Сумма от ${min.toLocaleString('ru-RU')} до ${max.toLocaleString('ru-RU')} ${region.sign}.`);
+    title = `${game.name}: пополнение на ${sum.toLocaleString('ru-RU')} ${region.sign}${region.cur === 'RUB' ? '' : ` (${region.label})`}`;
+    amount = customPrice(sum, region, Number(game.custom.fee) || 0);
+    data.sum = sum;
+    data.currency = region.cur;
+  } else {
+    pkg = game.packages.find(p => p.id === body.packageId);
+    if (!pkg) throw httpError(400, 'Выберите пакет.');
+    // Активация на сайте: если у ByPrice кончились активации этого товара, не берём деньги за то, что не сможем выполнить.
+    if (pkg.act && bpSoldOut(supplierSpec(game.id, pkg.id, 'byprice')?.product)) throw httpError(409, 'Этот товар сейчас закончился. Загляните чуть позже.');
+    // Нет ни у одного поставщика — денег не берём: товар вернётся на сайт сам, когда появится.
+    if (pkg.soldOut) throw httpError(409, 'Этого товара сейчас нет в наличии. Загляните чуть позже или выберите другой.');
+    packageId = pkg.id;
+    title = game.name + ': ' + pkg.title;
+    amount = pkg.price;
+  }
+  return { game, pkg, title, amount, packageId, account, data };
+}
+
 function evaluatePromo(rawCode, baseAmount) {
   const code = String(rawCode || '').trim().toUpperCase();
   if (!code) return null;
@@ -492,7 +553,7 @@ function evaluatePromo(rawCode, baseAmount) {
   // Использованием считается оплаченный заказ и неоплаченный не старше 30 минут (пока жив счёт):
   // брошенные заказы не съедают лимит, а одновременные оплаты не выходят за него.
   if (p.max_uses != null) {
-    const taken = db.prepare(`SELECT COUNT(*) n FROM orders WHERE promo_code = ? AND (status IN ('paid', 'processing', 'done') OR (status = 'pending' AND created_at > datetime('now', '-30 minutes')))`).get(p.code).n;
+    const taken = db.prepare(`SELECT COUNT(DISTINCT coalesce(cart_id,id)) n FROM orders WHERE promo_code = ? AND (status IN ('paid', 'processing', 'done') OR (status = 'pending' AND created_at > datetime('now', '-30 minutes')))`).get(p.code).n;
     if (taken >= p.max_uses) throw httpError(400, 'Лимит использований промокода исчерпан.');
   }
   if (baseAmount < (p.min_amount || 0)) throw httpError(400, `Промокод действует от ${p.min_amount} ₽.`);
@@ -638,6 +699,7 @@ const ORDER_STATUS_RU = { pending: 'Ждёт оплаты', paid: 'Оплаче�
 const publicOrder = o => o && ({
   id: o.id, gameId: o.game_id, packageId: o.package_id || null, title: o.title, account: o.account, amount: o.amount,
   fee: o.pay_fee || 0, payMethod: o.pay_method || null, refDisc: o.ref_disc || 0,
+  ...(o.cart_id ? carts.details(o.cart_id) : {}),
   bonus: o.ny_bonus || 0, winterPrize: o.ny_award || null,
   status: o.status, createdAt: o.created_at, statusAt: o.updated_at || o.created_at,
   adjustment: adjustments.display(o),
@@ -669,15 +731,20 @@ const moveStatus = (id, from, to) => {
 };
 
 // После оплаты: в тестовом режиме имитируем выдачу; в боевом (manual) — оставляем на ручную выдачу и шлём алерт админу в ТГ.
-function onOrderPaid(orderId, paymentId) {
+function markPaid(orderId, paymentId, at, cartId = null) {
   // Атомарно и один раз: вебхук и фоновая сверка могут прийти одновременно.
   const r = db.prepare(`UPDATE orders SET status = 'paid', payment_id = COALESCE(?, payment_id), updated_at = datetime('now'),
     ny_paid_at=CASE WHEN game_id<>'steam' AND amount>coalesce(pay_fee,0) AND coalesce(payment_id,'') NOT LIKE 'manual-%'
       AND NOT EXISTS(SELECT 1 FROM users WHERE id=orders.user_id AND is_admin=1) THEN ? END
-    WHERE id = ? AND status = 'pending'`).run(paymentId ?? null,winter.paidAt(paymentId),orderId);
-  if (!r.changes) return;
+    WHERE id = ? AND status = 'pending' AND cart_id IS ?`).run(paymentId ?? null,at,orderId,cartId);
+  return !!r.changes;
+}
+function onOrderPaid(orderId, paymentId) {
+  if (markPaid(orderId,paymentId,winter.paidAt(paymentId))) void dispatchPaid(orderId);
+}
+function dispatchPaid(orderId) {
   const o = db.prepare('SELECT o.*, u.name user_name, u.email user_email FROM orders o JOIN users u ON u.id = o.user_id WHERE o.id = ?').get(orderId);
-  if (o?.promo_code) db.prepare('UPDATE promos SET uses = uses + 1 WHERE code = ?').run(o.promo_code); // в админке — число оплат
+  if (o?.promo_code && !o.cart_id) db.prepare('UPDATE promos SET uses = uses + 1 WHERE code = ?').run(o.promo_code); // в админке — число оплат
   if (o) {
     notifyAdminOrder(o).catch(e => console.error('tg admin notify:', e.message));
     notifyCustomerOrderStatus(o, 'paid').catch(e => console.error('tg customer notify:', e.message));
@@ -689,7 +756,7 @@ function onOrderPaid(orderId, paymentId) {
   } else {
     // Боевой режим: если товар привязан к поставщику и автозакуп включён — закупаем сразу.
     supplierHistory.record(orderId, 'paid');
-    supplierFulfill(orderId).catch(e => {
+    return supplierFulfill(orderId).catch(e => {
       console.error('supplier fulfill:', orderId, e.message);
       // Не перезаписываем начатую закупку: после сбоя её продолжит фоновая проверка.
       const current = db.prepare('SELECT id, title, status, sup_status, sup_supplier, sup_attempts FROM orders WHERE id = ?').get(orderId);
@@ -739,7 +806,13 @@ function onTopupPaid(topupId, paymentId) {
 // Заказ, оплаченный с баланса: при отмене или возврате деньги сами возвращаются на баланс — один раз.
 // Вернуть такой заказ обратно в работу после возврата нельзя: товар оказался бы бесплатным.
 const balanceRefunded = orderId => !!db.prepare(`SELECT 1 FROM balance_tx WHERE kind = 'refund' AND ref = ?`).get(orderId);
-function changeOrderStatus(o, next, confirmedRefund = false) {
+function changeOrderStatus(o, next, confirmedRefund = false, insideTx = false) {
+  if (o.cart_id && o.status==='pending' && next!==o.status) {
+    throw httpError(409,'Корзина ожидает общую оплату. Статус изменится после проверки счёта.');
+  }
+  if (o.cart_id && ['refunded','canceled'].includes(o.status) && !['refunded','canceled'].includes(next)) {
+    throw httpError(409,'Эта позиция корзины закрыта. Для повторной покупки нужен новый заказ.');
+  }
   if ((o.ny_bonus || o.ny_award) && ['canceled','refunded'].includes(o.status) && !['canceled','refunded'].includes(next)) {
     throw httpError(409, 'Заказ закрыт. Повторно выдать приз или использовать возвращённые бонусы нельзя.');
   }
@@ -753,7 +826,7 @@ function changeOrderStatus(o, next, confirmedRefund = false) {
   if (back && next !== o.status && !['canceled', 'refunded'].includes(next)) {
     throw httpError(400, `Деньги за заказ ${o.id} уже вернулись на баланс покупателя — вернуть заказ в работу нельзя. Оформите новый.`);
   }
-  return inTx(() => {
+  const update = () => {
     setStatus(o.id, next);
     if (o.status !== next) supplierHistory.record(o.id, 'manual_status', { status: next });
     const returned = ['canceled', 'refunded'].includes(next) ? adjustments.close(o) : 0;
@@ -762,7 +835,8 @@ function changeOrderStatus(o, next, confirmedRefund = false) {
     if (!charged) return returned;
     balanceMove(o.user_id, -charged.amount, 'refund', o.id);
     return -charged.amount + returned;
-  });
+  };
+  return insideTx ? update() : inTx(update);
 }
 
 // ───────── Программа «Пригласи друга» ─────────
@@ -1065,13 +1139,13 @@ function refLossLots(pct) {
   return { pct, total, losing: losing.length, examples: losing.slice(0, 6) };
 }
 
-async function yookassa(method, urlPath, body) {
+async function yookassa(method, urlPath, body, requestId) {
   const r = await fetch(`https://api.yookassa.ru/v3${urlPath}`, {
     method,
     headers: {
       Authorization: 'Basic ' + Buffer.from(`${YK_SHOP}:${YK_SECRET}`).toString('base64'),
       'Content-Type': 'application/json',
-      ...(method === 'POST' ? { 'Idempotence-Key': crypto.randomUUID() } : {}),
+      ...(method === 'POST' ? { 'Idempotence-Key': requestId || crypto.randomUUID() } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
   });
@@ -1081,9 +1155,9 @@ async function yookassa(method, urlPath, body) {
 }
 
 // cisPay Merchant API (https://api.cispay.app/docs): суммы в копейках, подпись вебхука HMAC-SHA256(X-Api-Key, rawBody).
-async function cispay(method, urlPath, body) {
+async function cispay(method, urlPath, body, signal) {
   const r = await fetch(`${CISPAY_API_URL}${urlPath}`, {
-    method,
+    method, signal,
     headers: {
       'X-Shop-ID': CISPAY_SHOP_ID,
       'X-Api-Key': CISPAY_API_KEY,
@@ -1094,7 +1168,7 @@ async function cispay(method, urlPath, body) {
   const data = await r.json().catch(() => ({}));
   if (!r.ok) {
     const msg = typeof data.detail === 'string' ? data.detail : Array.isArray(data.detail) ? data.detail.map(d => d.msg).join('; ') : data.message || 'ошибка';
-    throw new Error(`cisPay ${r.status}: ${msg}`);
+    throw Object.assign(new Error(`cisPay ${r.status}: ${msg}`),{ gatewayStatus:r.status });
   }
   return data;
 }
@@ -1125,6 +1199,10 @@ async function refreshPayMethods() {
 
 const matchesInvoice = (p, row, total) => matchesCisInvoice(p, row, total, CISPAY_ALLOW_SANDBOX);
 async function syncOrderWithGateway(o) {
+  if (o?.cart_id && o.status==='pending') {
+    await carts.sync(o.cart_id);
+    return db.prepare('SELECT * FROM orders WHERE id=?').get(o.id);
+  }
   if (!o || o.status !== 'pending' || !o.payment_id) return o;
   let gw = null; // что сейчас со счётом у платёжки: PENDING, IN_PROGRESS (карта уже в обработке), PAID, EXPIRED…
   if (PAYMENT_MODE === 'cispay') {
@@ -3607,10 +3685,148 @@ function winterAvailability(item) {
 const winter = createWinter({ db, inTx, httpError, start:process.env.NY_EVENT_START, availability:winterAvailability,
   getGame:id => getEffectiveCatalog({ includeHidden:true }).games.find(g => g.id===id) });
 
+// Корзина использует тот же каталог, поля получателя и защиту цены, что и быстрая покупка.
+// Для предварительного расчёта не нужны ни UID, ни email, ни сервер игрока.
+function cartLines(body,recipient) {
+  if (!Array.isArray(body.items) || !body.items.length || body.items.length>CART_LIMIT) {
+    throw httpError(400,`В корзине должно быть от 1 до ${CART_LIMIT} товаров.`);
+  }
+  const eff = getEffectiveCatalog(), lines = [], activations = new Map();
+  for (const [index,input] of body.items.entries()) {
+    const n = input?.quantity ?? 1;
+    if (!input || typeof input.gameId!=='string' || !Number.isInteger(n) || n<1 || n>CART_LIMIT-lines.length) {
+      throw httpError(400,`Проверьте количество. В одной корзине может быть до ${CART_LIMIT} товаров.`);
+    }
+    try {
+      const {game,pkg,packageId,amount:price,title,account,data} = orderLine(eff,input,recipient);
+      if (pkg?.act) {
+        const product = supplierSpec(game.id,pkg.id,'byprice')?.product;
+        const stock = bpCache.stock.get(product), wanted = (activations.get(product) || 0) + n;
+        if (stock && stock.available!=null && Date.now()-stock.at<15*60_000 && wanted>stock.available) {
+          throw httpError(409,'Недостаточно активаций. Уменьшите количество.');
+        }
+        activations.set(product,wanted);
+      }
+      if (recipient && /email|почт/i.test(game.field.label) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(account.split(' · ')[0])) {
+        throw httpError(400,'Проверьте адрес электронной почты.');
+      }
+      if (!Number.isSafeInteger(price) || price<1) throw httpError(409,'Цена временно недоступна.');
+      for (let i=0;i<n;i++) lines.push({ index,gameId:game.id,packageId,price,title,account,data });
+    } catch (e) {
+      if (!e.status) throw e;
+      throw httpError(e.status,`Товар №${index+1}. ${e.message}`,e.apiCode || 'CART_LINE');
+    }
+  }
+  return lines;
+}
+const cartLot = x => JSON.stringify([x.gameId,x.packageId]);
+async function cartCosts(lines) {
+  // Одинаковый лот проверяем один раз. Ограничиваем параллельные запросы к поставщикам.
+  const lots = [...new Map(lines.filter(l=>l.packageId).map(l=>[cartLot(l),l])).values()];
+  const costs = new Map();
+  async function worker() {
+    while (lots.length) {
+      const l = lots.shift();
+      try {
+        costs.set(cartLot(l),await checkBeforePay({ game_id:l.gameId,package_id:l.packageId },{ refresh:true }));
+      } catch (e) {
+        if (!e.status) throw e;
+        throw httpError(e.status,`${l.title}. ${e.message}`,e.apiCode);
+      }
+    }
+  }
+  await Promise.all([worker(),worker()]);
+  return costs;
+}
+function ensureCartCost(l,costs,method) {
+  const cost = costs.get(cartLot(l));
+  if (cost && !covers(proceeds(l.amount,shopFeeFor(method))+l.bonus,cost)) {
+    if (l.discount) throw httpError(409,`${l.title}. Сейчас этот товар доступен только без скидки.`,'DISCOUNT_UNAVAILABLE');
+    throw httpError(409,`${l.title}. Закупка подорожала. Проверьте сумму или выберите другой способ оплаты.`,'PRICE_CHANGED');
+  }
+}
+async function checkCartResume(rows) {
+  const lines = rows.map(o=>({ gameId:o.game_id,packageId:o.package_id,title:o.title,amount:o.amount,
+    discount:o.discount,bonus:o.ny_bonus,method:o.pay_method }));
+  const costs = await cartCosts(lines), eff = getEffectiveCatalog();
+  for (const l of lines) {
+    const g = eff.games.find(g=>g.id===l.gameId && !g.partner);
+    if (!g || (l.packageId && !g.packages.some(p=>p.id===l.packageId && !p.soldOut))) {
+      throw httpError(409,`${l.title}. Сейчас этот товар недоступен.`);
+    }
+    ensureCartCost(l,costs,l.method);
+  }
+  const first = rows[0];
+  if (rows.some(o=>o.ref_disc>0) && db.prepare(`SELECT 1 FROM orders WHERE user_id=? AND cart_id IS NOT ?
+      AND ref_disc>0 AND status IN ('paid','processing','done') LIMIT 1`).get(first.user_id,first.cart_id)) {
+    throw httpError(409,'Скидка друга уже использована в другом заказе.');
+  }
+}
+
+// До оформления код приглашения лишь проверяем. Привязка, списания и создание
+// всех заказов проходят вместе в одной транзакции после повторной сверки.
+function calculateCart({ req,res,user,body },recipient=false,commitCosts=null) {
+  const lines = cartLines(body,recipient), cfg = refCfg();
+  for (const l of lines) l.refEligible = cfg.on && !cfg.gamesOff.includes(l.gameId);
+  const all = lines.reduce((s,l)=>s+l.price,0), eligible = lines.filter(l=>l.refEligible);
+  const refBase = eligible.reduce((s,l)=>s+l.price,0);
+  const code = normCode(body.promoCode);
+  const promo = code && db.prepare('SELECT 1 FROM promos WHERE code=?').get(code) ? evaluatePromo(code,all) : null;
+  const typed = code && !promo ? refOwner(code) : null;
+  if (code && !promo && !typed) throw httpError(400,'Промокод не найден или неактивен.','CART_PROMO');
+  let offer = refOfferFor(req,user);
+  if (typed) {
+    const err = refTypedError(user,typed);
+    if (err) throw httpError(400,err,'CART_PROMO');
+    offer = { pct:typed.ref_disc_pct ?? cfg.discPct, max:typed.ref_disc_max ?? cfg.discMax };
+  }
+  const ref = !promo && !!offer && body.withoutDiscount!==true && refBase>0;
+  const discount = promo?.discount ?? (ref ? refDiscount(refBase,offer.pct,offer.max) : 0);
+  const opts = payOptions();
+  const method = body.payMethod || opts[0]?.method || null;
+  const opt = opts.find(o=>o.method===method);
+  if (method && method!=='BALANCE' && !opt) throw httpError(409,'Способ оплаты недоступен. Выберите другой.','CART_METHOD');
+  const available = user ? winter.bonus.balance(user.id).amount : 0;
+  const q = priceCart(lines,{ discount,ref,bonusAvailable:body.useBonus===true ? available : 0,feePct:opt?.fee || 0 });
+  const items = q.items.map(l=>({ index:l.index, price:l.price, title:l.title, amount:l.amount,
+    bonus:l.bonus, fee:l.fee, discount:l.discount, eventAmount:l.eventAmount }));
+  const token = digestCart([user?.id || null,method,code,ref,items,
+    lines.map(l=>[l.gameId,l.packageId,l.data.sum,l.data.currency])]);
+  if (recipient && (body.quote!==token || body.expectedTotal!==q.total)) {
+    throw httpError(409,'Сумма или скидка изменилась. Проверьте итог и подтвердите ещё раз.','PRICE_CHANGED');
+  }
+  if (commitCosts) {
+    if (method==='CARD' && PAYMENT_MODE==='cispay' && q.total>0 && q.total<50) {
+      throw httpError(409,'Минимальная сумма оплаты картой — 50 ₽. Выберите другой способ оплаты.');
+    }
+    for (const l of q.items) ensureCartCost(l,commitCosts,method);
+    const owner = refForOrder(req,res,user,{ id:(eligible[0] || lines[0]).gameId },typed);
+    if (ref && q.discount && (!owner.refUser || owner.pct!==offer.pct || owner.max!==offer.max)) {
+      throw httpError(409,'Скидка друга изменилась. Проверьте сумму ещё раз.','PRICE_CHANGED');
+    }
+    const src = srcFromCookie(req);
+    return { ...q, method, ref, refUser:owner.refUser, promoCode:promo?.code || null,
+      source:src ? JSON.stringify(src) : null, ym:ymClientId(req) };
+  }
+  if (recipient) return lines;
+  const w = winter.summary(user);
+  return { ...q, items, method, methods:opts, quote:token, ref, promo:promo?.code || typed?.ref_code || null,
+    bonusAvailable:available, balance:user ? balanceOf(user.id) : 0,
+    event:w.active ? { joined:!!w.joined, levels:w.thresholds || {}, preview:!!user?.isAdmin || PAYMENT_MODE==='test' } : null };
+}
+
+const carts = createCartPayments({ db,inTx,httpError,balanceMove,balanceOf,bonus:winter.bonus,markPaid,
+  paidAt:winter.paidAt,dispatch:dispatchPaid,mode:PAYMENT_MODE,yookassa,publicUrl:PUBLIC_URL,
+  cispay:(method,path,body)=>cispay(method,path,body,AbortSignal.timeout(15000)),
+  defaultMethod:CISPAY_METHOD,allowSandbox:CISPAY_ALLOW_SANDBOX,alertAdmin,publicOrder,checkResume:checkCartResume,
+  fullRefund:{ apply:o=>changeOrderStatus(o,'refunded',true,true),
+    notify:o=>notifyCustomerOrderStatus(o,'refunded').catch(()=>{}) } });
+
+
 // Резерв бонусов снимаем лишь когда нет проходящей оплаты.
 // Возраст или недоступность выставленного счёта не означают отмену.
 function releaseWinterReservation(o, expiredInvoice=false) {
-  if (!o?.ny_bonus || o.status!=='pending' || ['BALANCE','BONUS','GIFT'].includes(o.pay_method) ||
+  if (o?.cart_id || !o?.ny_bonus || o.status!=='pending' || ['BALANCE','BONUS','GIFT'].includes(o.pay_method) ||
       paymentRequests.has(o.user_id+'|'+o.id)) return false;
   if (o.payment_id && !(expiredInvoice && ['EXPIRED','FAILED'].includes(o.gw))) return false;
   return !!db.prepare(`UPDATE orders SET status='canceled',updated_at=datetime('now')
@@ -3620,7 +3836,7 @@ function releaseWinterReservation(o, expiredInvoice=false) {
 function winterTick() {
   try {
     for (const o of db.prepare(`SELECT * FROM orders WHERE status='pending' AND ny_bonus>0
-        AND payment_id IS NULL AND created_at<=datetime('now','-30 minutes') LIMIT 100`).all()) releaseWinterReservation(o);
+        AND cart_id IS NULL AND payment_id IS NULL AND created_at<=datetime('now','-30 minutes') LIMIT 100`).all()) releaseWinterReservation(o);
     winter.expire();
     for (const id of winter.dispatch()) {
       const o = db.prepare('SELECT * FROM orders WHERE id=?').get(id);
@@ -3670,6 +3886,10 @@ async function refundAdjustment(o, body) {
       throw httpError(409, 'Списание с баланса не подтверждено.');
     }
   } else if (PAYMENT_MODE === 'cispay') {
+    if (o.cart_id) {
+      const ok = await carts.refundItem(o,start,()=>adjustments.refunding(o.id,body.version));
+      return ok ? { refunded:o.amount } : { pending:true };
+    }
     const suffix = '?id=' + encodeURIComponent(o.payment_id);
     const p = await cispay('GET', '/payments/status' + suffix).catch(() => null);
     if (!matchesInvoice(p, o, o.amount) || p.charged_amount !== o.amount * 100) {
@@ -4638,13 +4858,20 @@ function ymQueue(o) {
   const s = srcClean(o.src), clientId = /^\d{5,30}$/.test(o.ym_uid || '') ? o.ym_uid : null, yclid = s?.yclid || null;
   if (!clientId && !yclid) return; // посетитель отказался от аналитики или Метрика не успела загрузиться
   if (db.prepare('SELECT is_admin FROM users WHERE id = ?').get(o.user_id)?.is_admin) return;
-  const price = Math.max(0, (o.amount || 0) - (o.pay_fee || 0)), at = Math.floor(Date.now() / 1000);
+  // Оплата корзины — одна конверсия. Соседние позиции этой же покупки
+  // не мешают цели «первая покупка». Исключения сохраняются по играм.
+  const key = o.cart_id || o.id, off = ymFirstOff();
+  const lines = o.cart_id ? db.prepare('SELECT game_id,amount,pay_fee FROM orders WHERE cart_id=?').all(o.cart_id) : [o];
+  const net = l => Math.max(0,(l.amount || 0)-(l.pay_fee || 0));
+  const price = lines.reduce((n,l)=>n+net(l),0);
+  const firstPrice = lines.reduce((n,l)=>n+(off.includes(l.game_id) ? 0 : net(l)),0);
+  if (!price) return;
+  const at = Math.floor(Date.now()/1000);
   const add = db.prepare(`INSERT OR IGNORE INTO metrika_conv (key, order_id, user_id, goal, client_id, yclid, price, conv_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
-  add.run('pay|' + o.id, o.id, o.user_id, YM_GOAL_PAY, clientId, yclid, price, at);
-  const off = ymFirstOff();
-  const first = !off.includes(o.game_id) && !db.prepare(`SELECT 1 FROM orders WHERE user_id = ? AND id != ? AND amount>0 AND status IN ('paid', 'processing', 'done', 'refunded')
-    AND game_id NOT IN (SELECT value FROM json_each(?)) LIMIT 1`).get(o.user_id, o.id, JSON.stringify(off));
-  if (first) add.run('first|' + o.user_id, o.id, o.user_id, YM_GOAL_FIRST, clientId, yclid, price, at);
+  if (!add.run('pay|' + key, o.id, o.user_id, YM_GOAL_PAY, clientId, yclid, price, at).changes) return;
+  const first = firstPrice>0 && !db.prepare(`SELECT 1 FROM orders WHERE user_id = ? AND coalesce(cart_id,id) != ? AND amount>0 AND status IN ('paid', 'processing', 'done', 'refunded')
+    AND game_id NOT IN (SELECT value FROM json_each(?)) LIMIT 1`).get(o.user_id, key, JSON.stringify(off));
+  if (first) add.run('first|' + o.user_id, o.id, o.user_id, YM_GOAL_FIRST, clientId, yclid, firstPrice, at);
   if (METRIKA_TOKEN) setTimeout(() => ymUpload().catch(() => {}), 5e3).unref();
 }
 async function ymApi(method, p, body) {
@@ -4672,7 +4899,8 @@ const ymFail = e => { ymLastError = { at: new Date().toISOString(), message: Str
 function ymReconcile() {
   const rows = db.prepare(`SELECT o.* FROM orders o JOIN users u ON u.id = o.user_id
     WHERE u.is_admin = 0 AND o.status IN ('paid', 'processing', 'done') AND o.created_at > datetime('now', '-${YM_DAYS} days')
-      AND (o.ym_uid IS NOT NULL OR o.src LIKE '%"yclid"%') AND NOT EXISTS (SELECT 1 FROM metrika_conv m WHERE m.key = 'pay|' || o.id)
+      AND (o.ym_uid IS NOT NULL OR o.src LIKE '%"yclid"%') AND o.amount>0
+      AND NOT EXISTS (SELECT 1 FROM metrika_conv m WHERE m.key = 'pay|' || coalesce(o.cart_id,o.id))
     ORDER BY o.created_at LIMIT 50`).all();
   for (const o of rows) { try { ymQueue(o); } catch (e) { console.error('metrika reconcile:', o.id, e.message); } }
 }
@@ -5239,8 +5467,11 @@ const routes = {
       : status === 'supfail'
       ? `SELECT o.*, u.email, u.name FROM orders o JOIN users u ON u.id = o.user_id WHERE o.status IN ('paid','processing') AND o.sup_status IN ('error','failed','cancelled','refunded') ORDER BY o.created_at DESC LIMIT 500`
       : `SELECT o.*, u.email, u.name FROM orders o JOIN users u ON u.id = o.user_id WHERE (? = '' OR o.status = ?) ORDER BY o.created_at DESC LIMIT 500`;
-    const rows = (status === 'queue' || status === 'supfail' ? db.prepare(sql).all() : db.prepare(sql).all(status, status))
-      .filter(o => !q || [o.id, o.account, o.title, o.email || '', o.name || '', o.promo_code || ''].join(' ').toLowerCase().includes(q))
+    const exactCart = /^vc-[0-9a-f]{16}$/.test(q) && !status;
+    const rows = (exactCart ? db.prepare(`SELECT o.*,u.email,u.name FROM orders o JOIN users u ON u.id=o.user_id
+      WHERE o.cart_id=? ORDER BY o.rowid`).all(q.toUpperCase())
+      : status === 'queue' || status === 'supfail' ? db.prepare(sql).all() : db.prepare(sql).all(status, status))
+      .filter(o => !q || [o.id, o.cart_id || '', o.account, o.title, o.email || '', o.name || '', o.promo_code || ''].join(' ').toLowerCase().includes(q))
       .slice(0, 200);
     const supportOrders = new Set(db.prepare(`SELECT DISTINCT order_id FROM support_threads
       WHERE order_id<>'' AND order_id IN (SELECT value FROM json_each(?))`).all(JSON.stringify(rows.map(o => o.id))).map(r => r.order_id));
@@ -6426,7 +6657,11 @@ const routes = {
   'GET /api/orders': ({ user }) => {
     requireUser(user);
     const revs = new Map(db.prepare('SELECT order_id, rating, text, hidden, reply_text, reply_at FROM reviews WHERE user_id = ?').all(user.id).map(r => [r.order_id, r]));
-    return { orders: db.prepare('SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC LIMIT 100').all(user.id).map(o => {
+    // Граница истории не должна обрезать последнюю корзину посередине.
+    const history = db.prepare(`SELECT * FROM orders WHERE user_id=? AND coalesce(cart_id,id) IN (
+      SELECT coalesce(cart_id,id) FROM orders WHERE user_id=? ORDER BY created_at DESC,rowid DESC LIMIT 100
+    ) ORDER BY created_at DESC,rowid DESC`).all(user.id,user.id);
+    return { orders: history.map(o => {
       const r = revs.get(o.id);
       return {
         ...publicOrder(o),
@@ -6474,6 +6709,17 @@ const routes = {
     return { order: publicOrder(db.prepare('SELECT * FROM orders WHERE id = ?').get(o.id)), ...(r || {}) };
   },
 
+  'POST /api/cart/quote': ctx => {
+    if (rateLimited(ctx.req,'cart-quote',90)) throw tooMany();
+    return calculateCart(ctx);
+  },
+  'POST /api/cart/checkout': ctx => {
+    requireUser(ctx.user);
+    if (rateLimited(ctx.req,'cart-checkout',12)) throw tooMany();
+    return carts.checkout(ctx.user.id,ctx.body,
+      ()=>cartCosts(calculateCart(ctx,true)),costs=>calculateCart(ctx,true,costs));
+  },
+
   'POST /api/orders': async ({ req, res, user, body }) => {
     requireUser(user);
     if (rateLimited(req, 'order', 20)) throw tooMany();
@@ -6483,55 +6729,11 @@ const routes = {
     const prev = existing();
     if (prev) return { order: publicOrder(prev), balance: balanceOf(user.id), repeat: true };
     const eff = getEffectiveCatalog({ includeHidden: false });
-    const game = eff.games.find(g => g.id === body.gameId);
-    if (!game || game.partner) throw httpError(400, 'Такой игры нет в каталоге или она временно скрыта.');
-    let account = String(body.account || '').trim().slice(0, 120);
-    if (account.length < 2) throw httpError(400, `Заполните поле «${game.field.label}».`);
-    if (game.field.format === 'tg') {
-      const u = tgUsername(account);
-      if (!/^[A-Za-z][A-Za-z0-9_]{3,31}$/.test(u)) throw httpError(400, 'Укажите username в Telegram: латиница, цифры и _, например @username.');
-      account = '@' + u;
-    }
-    if (game.field.format === 'steam' && !/^[A-Za-z0-9_]{3,64}$/.test(account)) {
-      throw httpError(400, 'Логин Steam пишется латиницей, цифрами и _. Нужен логин для входа, а не ник в профиле.');
-    }
-    // Доп. поля получателя (сервер, зона): в account — для людей, в account_data — для поставщика.
-    const data = { account };
-    const shown = [account];
-    for (const f of game.extra || []) {
-      const v = String(body.extra?.[f.key] ?? '').trim().slice(0, 60);
-      if (!v) throw httpError(400, `Заполните поле «${f.label}».`);
-      if (f.options) {
-        const opt = f.options.find(([val]) => val === v);
-        if (!opt) throw httpError(400, `Выберите «${f.label}» из списка.`);
-        shown.push(opt[1]);
-      } else {
-        if (f.pattern && !new RegExp(f.pattern).test(v)) throw httpError(400, `Проверьте поле «${f.label}».`);
-        shown.push(`${f.label} ${v}`);
-      }
-      data[f.key] = v;
-    }
-    account = shown.join(' · ').slice(0, 160);
-    let title, amount, packageId = null, cost = null;
-    if (game.custom) {
-      const regions = game.custom.regions || [];
-      const region = regions.find(r => r.cur === (body.region || 'RUB')) || (body.region && body.region !== 'RUB' ? null : { cur: 'RUB', sign: '₽', rate: 1 });
-      if (!region) throw httpError(400, 'Пополнение для этого региона сейчас недоступно. Попробуйте позже или выберите другой регион.');
-      const [min, max] = region.cur === 'RUB' ? [game.custom.min, game.custom.max] : [region.min, region.max];
-      const sum = Math.round(Number(body.amount));
-      if (!(sum >= min && sum <= max)) throw httpError(400, `Сумма от ${min.toLocaleString('ru-RU')} до ${max.toLocaleString('ru-RU')} ${region.sign}.`);
-      title = `${game.name}: пополнение на ${sum.toLocaleString('ru-RU')} ${region.sign}${region.cur === 'RUB' ? '' : ` (${region.label})`}`;
-      amount = customPrice(sum, region, Number(game.custom.fee) || 0);
-      data.sum = sum;
-      data.currency = region.cur;
-    } else {
-      const pkg = game.packages.find(p => p.id === body.packageId);
-      if (!pkg) throw httpError(400, 'Выберите пакет.');
-      // Активация на сайте: если у ByPrice кончились активации этого товара, не берём деньги за то, что не сможем выполнить.
-      if (pkg.act && bpSoldOut(supplierSpec(game.id, pkg.id, 'byprice')?.product)) throw httpError(409, 'Этот товар сейчас закончился. Загляните чуть позже.');
-      // Нет ни у одного поставщика — денег не берём: товар вернётся на сайт сам, когда появится.
-      if (pkg.soldOut) throw httpError(409, 'Этого товара сейчас нет в наличии. Загляните чуть позже или выберите другой.');
-      packageId = pkg.id;
+    const line = orderLine(eff,body);
+    const { game, pkg, packageId, account, data } = line;
+    let { title, amount } = line;
+    let cost = null;
+    if (packageId) {
       cost = await checkBeforePay({ game_id: game.id, package_id: packageId }, { refresh: body.payMethod === 'BALANCE' });
       // Пока ждали поставщика, заказ мог создаться во второй вкладке, а
       // администратор — изменить цену или скрыть этот товар.
@@ -6621,6 +6823,7 @@ const routes = {
     if (paymentRequests.has(key)) throw httpError(409, 'Дождитесь проверки платежа.');
     const o = db.prepare(`SELECT * FROM orders WHERE id=? AND user_id=? AND status='pending' AND ny_bonus>0`).get(id,user.id);
     if (!o) throw httpError(409, 'Статус изменился. Проверьте заказ.');
+    if (o.cart_id) throw httpError(409,'Бонусы зарезервированы на всю корзину до завершения оплаты или истечения счёта.');
     const fresh = o.payment_id ? await syncOrderWithGateway(o) : o;
     if (fresh && !['refunded','canceled'].includes(fresh.status) && !releaseWinterReservation(fresh,true)) {
       throw httpError(409, 'Счёт оплачен или ещё действует. Проверьте статус позже.');
@@ -6632,6 +6835,11 @@ const routes = {
     let o = db.prepare('SELECT * FROM orders WHERE id = ? AND user_id = ?').get(params.id, user.id);
     if (!o) throw httpError(404, 'Заказ не найден.');
     if (o.status !== 'pending') throw httpError(400, ['canceled', 'refunded'].includes(o.status) ? 'Заказ отменён — оплатить его нельзя.' : 'Заказ уже оплачен.');
+    if (o.cart_id) {
+      const paid = await carts.resume(o.cart_id);
+      if (paid.status==='canceled') throw httpError(409,'Срок оплаты корзины истёк. Соберите заказ заново.');
+      return { order:paid.orders.find(x=>x.id===o.id), balance:paid.balance, confirmationUrl:paid.confirmationUrl };
+    }
     if (o.pay_method==='BONUS' && o.amount===0 && o.ny_bonus) {
       onOrderPaid(o.id,'bonus-' + o.id);
       return { order:publicOrder(db.prepare('SELECT * FROM orders WHERE id=?').get(o.id)) };
@@ -6821,6 +7029,7 @@ const routes = {
     // События подписок имеют поле event — пропускаем их.
     if (body?.event) return { ok: true };
     if (body?.is_sandbox && !CISPAY_ALLOW_SANDBOX) return { ok: true };
+    if (await carts.webhook(body)) return { ok:true };
     const orderId = body?.payload || String(body?.order_id || '').replace(/-[a-z0-9]+$/i, '');
     // Пополнение баланса (TU-…): зачисляем один раз и только на ту сумму, что выставляли.
     const t = (body?.id && db.prepare('SELECT * FROM topups WHERE payment_id = ?').get(body.id))
@@ -6839,7 +7048,7 @@ const routes = {
       }
       return { ok: true };
     }
-    const o = (body?.id && db.prepare('SELECT * FROM orders WHERE payment_id = ?').get(body.id))
+    const o = (body?.id && db.prepare('SELECT * FROM orders WHERE payment_id = ? AND cart_id IS NULL').get(body.id))
       || (orderId && db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId));
     if (!o) {
       if (body.status === 'PAID') alertAdmin(`cisPay: оплата ${body.id} (order_id ${body.order_id}, ${Number(body.amount) / 100} ₽) не нашла заказ на сайте. Проверьте вручную.`);
@@ -6868,7 +7077,11 @@ const routes = {
     const paymentId = body?.object?.id;
     if (PAYMENT_MODE !== 'yookassa' || !paymentId) return { ok: true };
     const p = await yookassa('GET', `/payments/${encodeURIComponent(paymentId)}`);
-    const o = db.prepare('SELECT * FROM orders WHERE payment_id = ?').get(p.id);
+    if (p.metadata?.cartId && carts.get(p.metadata.cartId)?.payment_id===p.id) {
+      await carts.sync(p.metadata.cartId);
+      return { ok:true };
+    }
+    const o = db.prepare('SELECT * FROM orders WHERE payment_id = ? AND cart_id IS NULL').get(p.id);
     if (!o || o.status !== 'pending') return { ok: true };
     if (p.status === 'succeeded' && p.amount.value === o.amount.toFixed(2)) onOrderPaid(o.id, p.id);
     else if (p.status === 'canceled') setStatus(o.id, 'canceled');
@@ -7080,17 +7293,18 @@ if (process.argv[2] === 'set-tg-webhook') {
       setInterval(sendNotices, 5000).unref();
     }
   }
-  for (const { id } of db.prepare("SELECT id FROM orders WHERE status='pending' AND pay_method='BONUS' AND amount=0 AND ny_bonus>0").all()) onOrderPaid(id,'bonus-' + id);
+  for (const { id } of db.prepare("SELECT id FROM orders WHERE status='pending' AND cart_id IS NULL AND pay_method='BONUS' AND amount=0 AND ny_bonus>0").all()) onOrderPaid(id,'bonus-' + id);
   winterTick();
   setInterval(winterTick, 60e3).unref();
   // Заказ с баланса, по которому деньги уже списаны, а статус не успел стать «Оплачен» (сервер упал между двумя шагами), — доводим.
-  for (const { id } of db.prepare(`SELECT id FROM orders o WHERE status = 'pending' AND pay_method = 'BALANCE' AND EXISTS (SELECT 1 FROM balance_tx t WHERE t.kind = 'order' AND t.ref = o.id)`).all()) onOrderPaid(id, 'balance');
+  for (const { id } of db.prepare(`SELECT id FROM orders o WHERE status = 'pending' AND cart_id IS NULL AND pay_method = 'BALANCE' AND EXISTS (SELECT 1 FROM balance_tx t WHERE t.kind = 'order' AND t.ref = o.id)`).all()) onOrderPaid(id, 'balance');
   // «Пригласи друга»: сверка начислений и зачисление после ожидания — при запуске и раз в 10 минут.
   try { refSweep(); } catch (e) { console.error('ref sweep:', e.message); }
   setInterval(() => { try { refSweep(); } catch (e) { console.error('ref sweep:', e.message); } }, 10 * 60e3).unref();
   // Страховка от потерянных вебхуков: покупатель оплатил и закрыл вкладку, а уведомление не дошло.
   // Раз в 2 минуты сверяем с платёжкой неоплаченные заказы, по которым за последние 3 часа выставлялся счёт.
   refreshPayMethods();
+  void carts.drain();
   setInterval(refreshPayMethods, 3600e3).unref();
   // Автозакуп у поставщиков: опрос статусов закупок раз в 10 с; курс, цены и балансы — раз в 30 минут.
   if (anySupplierReady()) {
@@ -7128,7 +7342,8 @@ if (process.argv[2] === 'set-tg-webhook') {
       if (busy) return;
       busy = true;
       try {
-        const rows = db.prepare(`SELECT * FROM orders WHERE status = 'pending' AND payment_id IS NOT NULL AND updated_at >= datetime('now', '-3 hours')`).all();
+        await carts.reconcile();
+        const rows = db.prepare(`SELECT * FROM orders WHERE status = 'pending' AND cart_id IS NULL AND payment_id IS NOT NULL AND updated_at >= datetime('now', '-3 hours')`).all();
         for (const o of rows) await syncOrderWithGateway(o).then(fresh => {
           if (fresh?.ny_bonus && fresh.payment_id===o.payment_id) releaseWinterReservation(fresh,true);
         }).catch(e => console.error('reconcile', o.id, e.message));
