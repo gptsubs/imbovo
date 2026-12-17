@@ -14,7 +14,7 @@ import { buyerFee as payFeeRub, cheapestCost, covers, createPriceBook, minimumPr
 import { createAdjustments, matchesCisInvoice } from './order-adjustments.mjs';
 import { createBrawlInventory } from './gordstore.mjs';
 import { fileURLToPath } from 'node:url';
-import { seoGames, gameBySlug, aliasOf, slugOf, renderLanding, renderHome, sitemapXml, fingerprint, homeFingerprint, llmsTxt } from './seo.mjs';
+import { seoGames, gameBySlug, aliasOf, slugOf, renderLanding, renderHome, sitemapXml, fingerprint, homeFingerprint, llmsTxt, GIFTS, giftGames, renderGifts, giftsFingerprint } from './seo.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -5021,7 +5021,8 @@ function seoRetryLater() {
 async function seoSync() {
   const cat = getEffectiveCatalog({ includeHidden: false });
   const st = seoState(), now = new Date().toISOString();
-  const pages = new Map([[`${PUBLIC_URL}/`, homeFingerprint(cat)], ...seoGames(cat).map(g => [`${PUBLIC_URL}/${slugOf(g)}`, fingerprint(g)])]);
+  const pages = new Map([[`${PUBLIC_URL}/`, homeFingerprint(cat)], ...(giftGames(cat).length ? [[`${PUBLIC_URL}/${GIFTS}`, giftsFingerprint(cat)]] : []),
+    ...seoGames(cat).map(g => [`${PUBLIC_URL}/${slugOf(g)}`, fingerprint(g, cat)])]);
   for (const [u, fp] of pages) if (st[u]?.fp !== fp) st[u] = { fp, at: now, sent: st[u]?.sent || null };
   for (const u of Object.keys(st)) if (!pages.has(u) && st[u].fp !== 'gone') st[u] = { fp: 'gone', at: now, sent: st[u].sent };
   setSetting('seo_pages', JSON.stringify(st));
@@ -5078,6 +5079,9 @@ function seoRoute(url, res) {
   if (p === '/new-year/' && winter.summary(null).enabled) { res.writeHead(301, { Location: '/new-year' + url.search }); res.end(); return true; }
   if (p === '/new-year' && winter.summary(null).enabled) { sendHtml(res, index(true)); return true; }
   if (p === '/') { sendHtml(res, renderHome(index(), { catalog: seoCatalog(), base: PUBLIC_URL })); return true; }
+  // «Подарки геймерам» — своя страница (seo.mjs), не экран магазина.
+  if (p === `/${GIFTS}/`) { res.writeHead(301, { Location: `/${GIFTS}${url.search}` }); res.end(); return true; }
+  if (p === `/${GIFTS}` && giftGames(seoCatalog()).length) { sendHtml(res, renderGifts({ catalog: seoCatalog(), base: PUBLIC_URL, ny: winter.summary(null) })); return true; }
   const m = p.match(/^\/([a-z0-9]+(?:-[a-z0-9]+)*)(\/?)$/);
   const g = m && gameBySlug(seoCatalog(), m[1]);
   const alias = m && !g && aliasOf(seoCatalog(), m[1]);

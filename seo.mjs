@@ -11,7 +11,7 @@ const SLUG = {
 };
 // Адреса, занятые сайтом: игра с таким id своей страницы не получит.
 const RESERVED = new Set(['api', 'admin', 'admin.html', 'assets', 'vendor', 'brands', 'logos', 'avatars', 'game-icons', 'r', 'legal', 'index', 'robots',
-  'sitemap', 'blog', 'favicon', 'account', 'reviews', 'invite', 'game', 'search', 'login', 'pay', 'help']);
+  'sitemap', 'blog', 'favicon', 'account', 'reviews', 'invite', 'game', 'search', 'login', 'pay', 'help', 'podarki', 'new-year']);
 export const slugOf = g => SLUG[g.id] || g.id;
 const SLUG_OK = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -204,6 +204,175 @@ export function copyOf(g) {
   return { title, desc, h2, intro };
 }
 
+// Свой текст и свои вопросы для 10 самых востребованных игр (17.12.2026, решение владельца «а и б»): без них страницы игр
+// на 75–84 % повторяли друг друга. Только правда: что продаём — из каталога (функции от игры: пропал товар — пропала фраза),
+// остальное — устойчивые факты об играх. Вопросы встают в начало «Частых вопросов» и в разметку FAQPage.
+const has = (g, re) => inStock(g).some(p => re.test(p.title));
+const listRu = (a, and = 'и') => a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} ${and} ${a[a.length - 1]}`;
+const num = s => Number(String(s).replace(/\s/g, ''));
+// «325 UC (300+25)» — пакет с бонусом: основная часть и бонус (только если сумма сходится с названием).
+function bonusOf(g) {
+  for (const p of inStock(g)) {
+    const m = String(p.title).match(/^(\d[\d\s]*)\s+([^(]+?)\s*\((\d[\d\s]*)\+(\d[\d\s]*)\)\s*$/);
+    if (m && num(m[3]) + num(m[4]) === num(m[1])) return { title: p.title, base: m[3].trim(), bonus: m[4].trim(), unit: m[2].trim() };
+  }
+  return null;
+}
+const months = n => n % 10 === 1 && n % 100 !== 11 ? 'месяц' : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 'месяца' : 'месяцев';
+const REG_ACC = { 'Турция': ['турецкого', 'в лирах (TRY)'], 'США': ['американского', 'в долларах'], 'Польша': ['польского', 'в злотых (PLN)'],
+  'Европа': ['европейского', 'в евро'], 'Индия': ['индийского', 'в рупиях'] };
+const MORE = {
+  roblox: g => ({
+    h: 'Коды Robux и карты Roblox',
+    p: [
+      'Робуксы — валюта Roblox: на них покупают вещи для аватара, игровые пропуска и бонусы внутри режимов.',
+      has(g, /Robux/) && has(g, /Gift Card/i) ? 'Код Robux сразу зачисляет столько робуксов, сколько указано в названии, а карта Roblox Gift Card пополняет баланс аккаунта в долларах — робуксы на эти деньги покупают уже в Roblox.' : '',
+      'Код вводят на сайте roblox.com/redeem: войдите в свой аккаунт и введите код — он сразу зачислится.',
+      inStock(g).some(p => p.act && /Roblox Plus/i.test(p.title)) ? 'Подписку Roblox Plus активируют на нашем сайте: после оплаты в «Моих покупках» нажмите «Активировать» и войдите в аккаунт Roblox.' : '',
+    ],
+    qa: [['Как подарить робуксы другу?', 'Купите код Robux и перешлите его другу — он введёт код на roblox.com/redeem в своём аккаунте. Пароль друга не нужен. Код можно купить заранее: он хранится в «Моих покупках», пока вы его не откроете.']],
+  }),
+  steam: g => {
+    const r = g.custom?.regions || [], ru = r.find(x => x.cur === 'RUB');
+    return {
+      h: 'Пополнение Steam по логину',
+      p: [
+        'Деньги приходят на кошелёк Steam: на них покупают игры и дополнения в магазине Steam и предметы на Торговой площадке.',
+        r.length > 1 ? `При заказе выберите регион аккаунта: ${listRu(r.map(x => /^Другие/.test(x.label) ? 'другие страны' : x.label))}.${ru ? ` Для российского аккаунта сумма — от ${rub(ru.min || g.custom.min)} до ${rub(ru.max || g.custom.max)}, для остальных — в валюте региона.` : ''}` : '',
+        'Логин — имя, с которым вы входите в Steam; с ником в профиле он обычно не совпадает. Его видно в Steam на странице «Об аккаунте» — она открывается из меню с вашим ником в правом верхнем углу.',
+      ],
+      qa: [
+        ['Как пополнить Steam другу?', 'Укажите логин друга (не ник) и регион его аккаунта — деньги придут на его кошелёк Steam. Пароль и доступ к аккаунту не нужны.'],
+        ['Есть подарочные карты Steam?', 'Карт Steam мы не продаём — пополняем кошелёк напрямую по логину. Получателю ничего не нужно активировать: деньги сами приходят на баланс.'],
+      ],
+    };
+  },
+  pubg: (g, catalog) => {
+    const b = bonusOf(g), extra = [has(g, /PUBG Prime\b/) && has(g, /Prime Plus/) ? 'подписки Prime и Prime Plus' : has(g, /Prime/) ? 'подписка Prime' : '', has(g, /Elite Pass/) ? 'Elite Pass' : ''].filter(Boolean).join(', а также ');
+    const pc = catalog && seoGames(catalog).find(x => x.id === 'pubg-battlegrounds');
+    return {
+      h: 'UC и пропуска PUBG Mobile',
+      p: [
+        'UC — валюта PUBG Mobile: на неё покупают пропуск сезона, костюмы и скины оружия.',
+        b ? `В скобках указан бонус: «${b.title}» — это ${b.base} ${b.unit} и ещё ${b.bonus} бонусных.` : '',
+        extra ? `Кроме UC здесь есть ${extra} — они тоже приходят на аккаунт по ID игрока.` : '',
+      ],
+      qa: [
+        ['Где найти ID в PUBG Mobile?', 'В профиле: нажмите на свой аватар в левом верхнем углу главного экрана — ID указан под ником.'],
+        ['Как подарить UC другу?', 'Укажите при заказе ID друга — UC придут на его аккаунт. Пароль и вход в игру не нужны.'],
+        ...(pc ? [['Эти UC подойдут для PUBG на компьютере?', `Нет, UC — валюта мобильной PUBG Mobile. Для PUBG: Battlegrounds на компьютере нужны ${pc.cur || 'G-Coin'} — они на отдельной странице.`]] : []),
+      ],
+    };
+  },
+  genshin: g => {
+    const b = bonusOf(g), srv = ((g.extra || []).find(x => x.key === 'server')?.options || []).map(o => o[1]);
+    return {
+      h: 'Кристаллы сотворения и Благословение полой луны',
+      p: [
+        'Кристаллы сотворения — платная валюта Genshin Impact: их обменивают на камни истока один к одному и тратят на молитвы, а ещё покупают за них наряды персонажей.',
+        has(g, /Благословение полой луны/) ? 'Благословение полой луны — подписка на 30 дней: 300 кристаллов сотворения сразу и по 90 камней истока каждый день, когда вы заходите в игру.' : '',
+        b ? `В скобках указан бонус: «${b.title}» — это ${b.base} кристаллов и ещё ${b.bonus} бонусных.` : '',
+      ],
+      qa: [
+        ['Где найти UID и сервер?', `UID — номер в правом нижнем углу экрана в игре. Сервер выберите тот же, на котором играете${srv.length ? `: ${listRu(srv, 'или')}` : ''}.`],
+        ['Как подарить кристаллы в Genshin Impact?', 'Укажите UID и сервер друга — кристаллы придут на его аккаунт. Пароль от аккаунта HoYoverse не нужен.'],
+      ],
+    };
+  },
+  minecraft: g => {
+    const key = has(g, /Java & Bedrock/i);
+    return {
+      h: 'Лицензия Minecraft и Minecoins',
+      p: [
+        key ? 'Ключ Minecraft: Java & Bedrock Edition для ПК — это обе версии игры одной покупкой. Его активируют на сайте minecraft.net/redeem: войдите в аккаунт Microsoft и введите код — игра появится в лаунчере Minecraft.' : '',
+        has(g, /Minecoins/i) ? 'Minecoins — валюта Marketplace в Bedrock-версии: на них покупают скины, карты и наборы текстур. В Java-версии Minecoins не используются.' : '',
+      ],
+      qa: [
+        ['Можно подарить Minecraft?', 'Да: ключ или код Minecoins можно переслать — получатель активирует его в своём аккаунте Microsoft.'],
+        ...(key ? [['Ключ подойдёт для телефона или консоли?', 'Нет: это версия для компьютера (Java и Bedrock для ПК). Для телефонов и консолей Minecraft покупают отдельно в их магазинах.']] : []),
+      ],
+    };
+  },
+  'telegram-premium': g => {
+    const m = inStock(g).map(p => ({ n: Number((String(p.title).match(/(\d+)\s*месяц/) || [])[1]), price: p.price })).filter(x => x.n > 0).sort((a, b) => a.n - b.n);
+    const per = m.map(x => x.price / x.n), cheaper = m.length > 1 && per.every((v, i) => !i || v < per[i - 1]);
+    return {
+      h: 'Что даёт Telegram Premium',
+      p: [
+        'Premium снимает лимиты и добавляет функции: файлы до 4 ГБ, расшифровка голосовых сообщений в текст, эмодзи-статус, больше каналов и папок и отключение рекламы в каналах.',
+        cheaper ? `Чем длиннее срок, тем дешевле месяц: подписка на ${m[m.length - 1].n} ${months(m[m.length - 1].n)} выходит около ${rub(per[per.length - 1])} в месяц.` : '',
+        'Username — имя после @ в профиле Telegram. Если его нет, задайте его в настройках Telegram: без username подписку не подключить.',
+      ],
+      qa: [
+        ['Как подарить Telegram Premium?', 'Укажите username друга — подписка подключится на его аккаунт. Пароль и код из Telegram не нужны.'],
+        ...(m.length ? [['На какой срок можно купить Premium?', `На ${listRu(m.map(x => String(x.n)), 'или')} ${months(m[m.length - 1].n)} — срок выбираете при заказе.`]] : []),
+      ],
+    };
+  },
+  'app-store': g => {
+    const reg = regionsOf(g);
+    return {
+      h: 'Карты App Store для Apple ID',
+      p: [
+        'Карта пополняет баланс Apple ID: с него оплачивают приложения, игры и покупки внутри них, а также подписки — например, iCloud+ и Apple Music.',
+        reg.length ? `Регион карт: ${listRu(reg)}. Карта активируется только на Apple ID этой страны — на аккаунт другой страны её не ввести.` : '',
+        'Как активировать на iPhone: App Store → фото профиля в правом верхнем углу → «Погасить подарочную карту или код» → введите код.',
+      ],
+      qa: [
+        ['Можно подарить карту App Store?', 'Да, если у получателя Apple ID той же страны, что и карта: перешлите ему код из «Моих покупок».'],
+        ...(reg.length && !reg.includes('Россия') ? [['Подойдёт ли карта для российского Apple ID?', `Нет: наши карты — для Apple ID региона ${listRu(reg)}. Пополнить ими можно только аккаунт этой страны.`]] : []),
+      ],
+    };
+  },
+  playstation: g => {
+    const reg = regionsOf(g), pick = reg.filter(r => REG_ACC[r]);
+    return {
+      h: 'Карты PlayStation Store (PSN)',
+      p: [
+        'Карта пополняет кошелёк аккаунта PlayStation Network: с него покупают игры и дополнения в PlayStation Store и оплачивают подписку PlayStation Plus.',
+        reg.length ? `Регионы карт: ${listRu(reg)}. Регион карты должен совпадать с регионом аккаунта PSN, а сменить регион у аккаунта нельзя — проверьте его до покупки.` : '',
+        'Код активируют в PlayStation Store — на консоли или на сайте, войдя в свой аккаунт.',
+      ],
+      qa: [
+        ...(pick.length ? [['Какую карту PSN выбрать?', `Ту, что совпадает с регионом аккаунта: ${pick.map((r, i) => i ? `для ${REG_ACC[r][0]} — ${REG_ACC[r][1]}` : `для ${REG_ACC[r][0]} аккаунта — карты ${REG_ACC[r][1]}`).join(', ')}.`]] : []),
+        ['Можно подарить карту PSN?', 'Да: перешлите код другу с аккаунтом того же региона — он активирует его сам.'],
+      ],
+    };
+  },
+  'discord-nitro': g => ({
+    h: 'Discord Nitro и Nitro Basic',
+    p: [
+      has(g, /Nitro Basic/i) && inStock(g).some(p => /^Nitro\b/i.test(p.title) && !/Basic/i.test(p.title))
+        ? 'Nitro — полная подписка Discord: два буста для сервера, большие лимиты на загрузку файлов, стримы в высоком качестве и оформление профиля. Nitro Basic — облегчённая версия: свои эмодзи на любых серверах и увеличенный лимит файлов, но без бустов.' : '',
+      'Код активируют в своём аккаунте Discord — в приложении для компьютера или в браузере. Срок подписки указан в названии товара.',
+    ],
+    qa: [['Можно подарить Discord Nitro?', 'Да: перешлите код другу — он активирует его в своём аккаунте Discord.']],
+  }),
+  mlbb: g => {
+    const reg = regionsOf(g);
+    return {
+      h: 'Алмазы Mobile Legends: Bang Bang',
+      p: [
+        'Алмазы — валюта Mobile Legends: на них покупают героев, облики и пропуски.',
+        has(g, /Weekly Diamond Pass/i) ? 'Weekly Diamond Pass — недельный пропуск: алмазы по нему начисляются частями каждый день в течение недели.' : '',
+        reg.includes('Россия') && reg.includes('Global') ? 'Пакеты с пометкой «Россия» — для аккаунтов российского региона, «Global» — для остальных. Не уверены в регионе аккаунта — напишите в поддержку до оплаты.' : '',
+      ],
+      qa: [
+        ['Где найти ID и Zone ID?', 'В профиле: нажмите на аватар в левом верхнем углу — под ником указан ID, а в скобках после него Zone ID, например 123456789 (2345).'],
+        ['Как подарить алмазы в Mobile Legends?', 'Укажите ID и Zone ID друга — алмазы придут на его аккаунт. Пароль не нужен.'],
+      ],
+    };
+  },
+};
+// Свой текст игры: { h, p: [абзацы], qa: [[вопрос, ответ]] } или null.
+export function moreOf(g, catalog) {
+  const f = MORE[g.id];
+  if (!f || g.partner) return null;
+  const m = f(g, catalog);
+  const p = m.p.filter(Boolean);
+  return p.length || m.qa.length ? { h: m.h, p, qa: m.qa } : null;
+}
+
 // Шаги «как купить» — по способу выдачи.
 function steps(g) {
   const d = deliveryOf(g), f = g.field?.label || 'ID игрока';
@@ -213,16 +382,16 @@ function steps(g) {
   if (d === 'code') return ['Выберите номинал и нажмите «Купить».', 'Оплатите по СБП — в приложении банка или по QR-коду.', `Через 1–5 минут код появится в «Моих покупках». Нажмите «Получить код» и активируйте его в аккаунте ${g.name}.`];
   return [`Выберите пакет и укажите ${f} — его видно в профиле в игре.`, 'Оплатите по СБП — в приложении банка или по QR-коду.', 'Покупка придёт на аккаунт за 1–5 минут; статус заказа — в «Моих покупках».'];
 }
-// Вопросы — только то, что правда для всех заказов (как на главной).
-function faq(g) {
-  const d = deliveryOf(g);
-  const q = [
+// Вопросы — только то, что правда для всех заказов (как на главной); свои вопросы игры (moreOf) — первыми.
+function faq(g, more) {
+  const d = deliveryOf(g), own = more?.qa || [];
+  const q = [...own,
     ['Сколько ждать?', 'Большинство заказов выдаём за 1–5 минут после оплаты. Статус заказа виден в разделе «Мои покупки».'],
     ['Как оплатить?', 'По СБП — в приложении любого российского банка или по QR-коду. Комиссия СБП добавляется к цене, итоговую сумму видно до оплаты.'],
     ['Что если покупка не пришла?', 'Напишите в поддержку и укажите номер заказа — выдадим товар или вернём деньги полностью.'],
   ];
   // Активация на сайте — вход в аккаунт получателя, отдельного кода нет: «переслать код» было бы неправдой, вопрос о подарке не задаём.
-  if (siteAct(g)) return q;
+  if (siteAct(g) || own.some(([n]) => /подар/i.test(n))) return q;
   if (d === 'code') q.push(['Можно купить в подарок?', 'Да: код можно переслать другу — он активирует его в своём аккаунте.']);
   else if (d === 'id' || d === 'username') q.push(['Можно купить в подарок?', `Да: при оформлении укажите ${d === 'username' ? 'username' : 'ID'} друга.`]);
   return q;
@@ -256,7 +425,8 @@ function head(html, { title, desc, url, image, extra = '' }) {
 // Ссылки на все игры — внизу каждой страницы: по ним поисковики находят страницы игр.
 function gamesNav(catalog, current) {
   const links = seoGames(catalog).map(g => g.id === current ? `<span>${esc(g.name)}</span>` : `<a href="/${slugOf(g)}">${esc(g.name)}</a>`);
-  return `<nav class="f-games" aria-label="Все игры"><h4>Игры и сервисы</h4><div>${links.join('')}</div></nav>`;
+  const gifts = giftGames(catalog).length ? `<a class="f-gift" href="/${GIFTS}">Подарки геймерам</a>` : '';
+  return `<nav class="f-games" aria-label="Все игры"><h4>Игры и сервисы</h4><div>${gifts}${links.join('')}</div></nav>`;
 }
 
 // Главная внутри страницы игры скрыта (откроется по «Каталог» без перезагрузки), но поисковики видят её текст.
@@ -282,7 +452,7 @@ export function renderLanding(html, { catalog, game: g, base }) {
   const image = /^https?:/.test(icon) ? icon : `${base}/${icon.replace(/^\//, '')}`;
   const pk = inStock(g);
   const min = minPrice(g), max = pk.length ? Math.max(...pk.map(p => p.price)) : g.custom ? Math.round(Number(g.custom.max) || 0) : null;
-  const q = faq(g);
+  const own = moreOf(g, catalog), q = faq(g, own);
   const schema = [
     { '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: [
       { '@type': 'ListItem', position: 1, name: 'Vaigame', item: `${base}/` },
@@ -302,12 +472,14 @@ export function renderLanding(html, { catalog, game: g, base }) {
   const section = `<section class="sec seo" id="seo" data-for="game:${esc(g.id)}">
     <h2>${esc(c.h2)}</h2>
     <p class="seo-lead">${esc(c.intro)}</p>
+    ${own?.p.length ? `<div class="seo-card seo-about"><h3>${esc(own.h)}</h3>${own.p.map(t => `<p>${esc(t)}</p>`).join('')}</div>` : ''}
     <div class="seo-grid">
       <div class="seo-card"><h3>Цены</h3><table class="seo-prices"><tbody>${rows}</tbody></table>${more}<p class="seo-note">Цены — в рублях, комиссия СБП добавляется при оплате.</p></div>
       <div class="seo-card"><h3>Как это работает</h3><ol class="seo-steps">${steps(g).map(s => `<li>${esc(s)}</li>`).join('')}</ol></div>
     </div>
     <div class="seo-card seo-faq"><h3>Частые вопросы</h3>${q.map(([n, a]) => `<details><summary>${esc(n)}</summary><p>${esc(a)}</p></details>`).join('')}</div>
     ${related.length ? `<p class="seo-rel">Ещё в разделе «${esc(cat?.name || 'Каталог')}»: ${related.map(x => `<a href="/${slugOf(x)}">${esc(x.name)}</a>`).join(', ')}.</p>` : ''}
+    ${giftKind(g) ? `<p class="seo-rel">Выбираете подарок? <a href="/${GIFTS}">Что подарить геймеру</a> — все способы и цены.</p>` : ''}
   </section>`;
   // Пока app.js не построил экран покупки — заголовок игры (его же видят поисковики без JavaScript).
   const placeholder = `<nav class="crumbs"><a href="/">Главная</a><span>/</span>${cat && cat.name !== g.name ? `<span>${esc(cat.name)}</span><span>/</span>` : ''}<span>${esc(g.name)}</span></nav>
@@ -337,18 +509,211 @@ export function homeDesc(catalog) {
   return `Пополнение Steam, робуксы Roblox, UC PUBG Mobile, кристаллы Genshin Impact и ${tens >= 10 ? `более ${tens} других игр и сервисов` : 'другие игры и сервисы'}. Оплата по СБП, выдача за 1–5 минут.`;
 }
 
+// ───────── Страница «Подарки геймерам» (vaigame.com/podarki) ─────────
+// Решение владельца 17.12.2026 («а и б»): спрос «подарок геймеру» 2 478 в месяц, «что подарить геймеру» 1 809, «… на Новый год» ~420
+// (Wordstat, декабрь 2026). Отдельная страница, а не экран магазина: app.js её не знает и не прячет. Список подарков — из каталога:
+// игры в наличии, кроме тех, где покупку активируют входом в аккаунт на нашем сайте (Fortnite) — такое не подаришь сюрпризом.
+export const GIFTS = 'podarki';
+export function giftKind(g) {
+  if (g.partner || siteAct(g)) return null;
+  const d = deliveryOf(g);
+  return d === 'login' ? 'steam' : d === 'username' ? 'tg' : d;
+}
+// Порядок: что чаще дарят (по Wordstat) — первым, дальше популярные игры и порядок каталога.
+const GIFT_TOP = ['roblox', 'playstation', 'steam', 'telegram-premium', 'app-store', 'minecraft', 'pubg', 'genshin', 'discord-nitro', 'valorant',
+  'xbox', 'nintendo', 'google-play', 'mlbb', 'free-fire', 'xbox-game-pass', 'battle-net'];
+export function giftGames(catalog) {
+  const rank = g => { const i = GIFT_TOP.indexOf(g.id); return i >= 0 ? i : GIFT_TOP.length + (g.popular ? 0 : 1); };
+  return seoGames(catalog).map((g, i) => [g, i]).filter(([g]) => giftKind(g))
+    .sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]);
+}
+// Новогодний вариант заголовков — с 1 декабря по 10 января (по Москве): в это время ищут «подарок геймеру на Новый год».
+const nySeason = now => { const d = new Date(now + 3 * 3600e3), m = d.getUTCMonth(); return m === 11 || (m === 0 && d.getUTCDate() <= 10); };
+function giftsCopy(catalog, now) {
+  const gs = giftGames(catalog), on = id => gs.some(g => g.id === id), ny = nySeason(now);
+  const cards = ['PlayStation', 'App Store'].filter((n, i) => on(['playstation', 'app-store'][i]));
+  const parts = [on('roblox') && 'робуксы', cards.length && `карты ${listRu(cards)}`,
+    gs.some(g => giftKind(g) === 'id') && `${listRu([on('pubg') && 'UC', (on('mlbb') || on('free-fire')) && 'алмазы'].filter(Boolean)) || 'валюта в игры'} по ID друга`,
+    on('steam') && 'Steam по логину', on('telegram-premium') && 'Telegram Premium'].filter(Boolean);
+  // Описание — не длиннее 175 знаков: лишнее с конца списка убираем.
+  const desc = n => `${ny ? 'Подарок геймеру на Новый год' : 'Подарок геймеру'} без доставки: ${n ? parts.slice(0, n).join(', ') : 'донат, карты и подписки'}. Оплата по СБП, выдача за 1–5 минут.`;
+  let n = parts.length;
+  while (n > 0 && desc(n).length > 175) n--;
+  return {
+    ny,
+    title: ny ? 'Что подарить геймеру на Новый год: донат и подарочные карты | Vaigame' : 'Что подарить геймеру: донат, подарочные карты и подписки | Vaigame',
+    desc: desc(n),
+    h1: ny ? 'Подарок геймеру на Новый год' : 'Подарок геймеру',
+  };
+}
+// Как подарить — по способу выдачи; группа на странице — только если в ней есть игры.
+const GIFT_WAYS = {
+  code: { h: 'Подарочные карты и коды', way: 'Код или карта',
+    text: 'Код появится в «Моих покупках» — откройте его и перешлите другу. У карт регион должен совпадать со страной аккаунта получателя.' },
+  steam: { h: 'Пополнение Steam и Telegram Premium', way: 'Steam по логину', text: 'Укажите логин друга, с которым он входит в Steam (не ник), — деньги придут на его кошелёк.' },
+  tg: { h: 'Пополнение Steam и Telegram Premium', way: 'Telegram по username', text: 'Укажите @username друга — Premium подключится на его аккаунт.' },
+  id: { h: 'Валюта в игры по ID друга', way: 'По ID друга', text: 'Укажите ID или UID друга из его профиля в игре — валюта придёт прямо на его аккаунт.' },
+};
+const giftHow = g => {
+  const k = giftKind(g), reg = g.cat === 'cards' ? regionsOf(g) : [];
+  return k === 'code' ? (reg.length ? reg.join(', ') : 'код') : k === 'steam' ? 'по логину друга' : k === 'tg' ? 'по username друга'
+    : `по ${/uid/i.test(g.field?.label || '') ? 'UID' : 'ID'} друга`;
+};
+function giftsFaq(catalog) {
+  const on = id => giftGames(catalog).some(g => g.id === id);
+  const consoles = [on('playstation') && 'PlayStation Store', on('xbox') && 'Xbox', on('nintendo') && 'Nintendo eShop'].filter(Boolean);
+  const universal = [
+    on('steam') ? 'Универсальный подарок для тех, кто играет на компьютере, — пополнение Steam по логину: деньги можно потратить на любые игры в Steam.' : '',
+    consoles.length ? `Для консоли — карта ${listRu(consoles, 'или')} того же региона, что и аккаунт.` : '',
+    'Если знаете любимую игру друга — валюту для неё по его ID или код.',
+  ].filter(Boolean).join(' ');
+  return [
+    ['Что подарить геймеру, если не знаю, во что он играет?', universal],
+    ['Нужен ли пароль от аккаунта друга?', 'Нет. Для пополнения по ID, логину Steam или username пароль не нужен, а код друг активирует сам в своём аккаунте.'],
+    ['Как передать код?', 'После оплаты код появится в «Моих покупках». Откройте его и перешлите другу. Пока код не открыт, он хранится у вас — подарок можно купить заранее. Если у товара есть отметка о записи экрана, включите запись до открытия кода: без неё претензии по коду не принимаются.'],
+    ['Когда придёт подарок?', 'Большинство заказов выдаём за 1–5 минут после оплаты. Пополнение по ID, логину или username придёт другу сразу после выдачи, код — когда вы его перешлёте.'],
+    ['Можно ли вернуть подарок?', 'Пока код не открыт, от заказа можно отказаться и вернуть деньги. Зачисленный на аккаунт товар и открытый код вернуть нельзя. Если подарок не пришёл по нашей вине, выдадим его заново или вернём деньги — подробности в разделе «Возврат и обмен».'],
+    ['Как оплатить?', 'По СБП — в приложении любого российского банка или по QR-коду. Комиссия СБП добавляется к цене, итоговую сумму видно до оплаты.'],
+  ];
+}
+const GIFTS_CSS = `
+.gf{max-width:1120px;margin:0 auto;padding:18px max(16px,env(safe-area-inset-right,0px)) 56px max(16px,env(safe-area-inset-left,0px))}
+.gf-top{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.gf-top nav{display:flex;gap:6px;flex-wrap:wrap}
+.gf-top nav a{padding:8px 14px;border-radius:12px;background:var(--chip);font-weight:600;font-size:14px}
+.gf-top nav a:hover{background:var(--chip-hover)}
+.gf .crumbs{margin-top:22px}
+.gf-hero{margin-top:14px;padding:clamp(24px,4vw,44px);border-radius:var(--radius);border:1px solid var(--line);
+  background:radial-gradient(90% 130% at 100% 0%,rgba(123,60,255,.38),transparent 62%),radial-gradient(60% 90% at 0% 100%,rgba(169,139,255,.12),transparent 70%),var(--surface)}
+.gf-hero h1{font:800 clamp(30px,5.2vw,54px)/1.02 var(--display);letter-spacing:-.045em;max-width:780px;text-wrap:balance}
+.gf-lead{color:var(--ink-2);line-height:1.6;margin-top:16px;max-width:720px;font-size:17px}
+.gf-cta{display:inline-flex;align-items:center;gap:8px;margin-top:22px;padding:13px 22px;border-radius:14px;background:var(--lime);color:var(--lime-ink);font-weight:700}
+.gf-cta:hover{background:var(--lime-hover)}
+.gf-ny{display:flex;align-items:center;justify-content:space-between;gap:12px 20px;flex-wrap:wrap;margin-top:14px;padding:16px 20px;border-radius:18px;
+  background:color-mix(in srgb,var(--lime) 12%,var(--surface));border:1px solid color-mix(in srgb,var(--lime) 35%,var(--line))}
+.gf-ny p{line-height:1.5}
+.gf-ny a{font-weight:700;color:var(--lime-hi);white-space:nowrap}
+.gf-ny a:hover{text-decoration:underline}
+.gf h2{font:700 clamp(22px,2.4vw,28px)/1.1 var(--display);letter-spacing:-.03em;text-wrap:balance}
+.gf-sec{margin-top:44px;scroll-margin-top:16px}
+.gf-sub{color:var(--ink-2);margin-top:8px;line-height:1.55;max-width:780px}
+.gf-ways{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin-top:18px;list-style:none;counter-reset:w}
+.gf-ways li{background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:18px 20px;counter-increment:w}
+.gf-ways b{display:flex;align-items:center;gap:10px;font-size:16px}
+.gf-ways b::before{content:counter(w);display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--lime);color:var(--lime-ink);font-size:13px;flex:none}
+.gf-ways p{color:var(--ink-2);line-height:1.5;margin-top:8px;font-size:14.5px}
+.gf-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;margin-top:18px}
+.gf-tile{display:flex;align-items:flex-start;gap:12px;padding:14px;border-radius:18px;background:var(--surface);border:1px solid var(--line);transition:border-color .15s,transform .15s}
+.gf-tile:hover{border-color:var(--lime-2);transform:translateY(-1px)}
+.gf-tile img{width:48px;height:48px;border-radius:12px;flex:none;object-fit:cover}
+.gf-tile span{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.gf-tile b{font-weight:600;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.gf-tile small{color:var(--muted);font-size:13px;line-height:1.35}
+.gf-tile em{font-style:normal;font-weight:700;font-size:14px;color:var(--lime-hi);margin-top:2px}
+.gf .seo-faq{margin-top:18px}
+.gf-foot{margin-top:56px;padding-top:22px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:10px 20px;color:var(--muted);font-size:14px}
+.gf-foot a:hover{color:var(--ink)}
+@media (max-width:720px){.gf-lead{font-size:16px}.gf .seo-card{padding:18px}
+  .gf-grid{grid-template-columns:1fr 1fr;gap:8px}.gf-tile{flex-direction:column;gap:10px;padding:12px}.gf-tile img{width:44px;height:44px}}
+`;
+// ny — сводка новогодней акции (winter.summary): пока акция идёт, на странице — строка со ссылкой на неё.
+export function renderGifts({ catalog, base, ny = null, now = Date.now() }) {
+  const url = `${base}/${GIFTS}`, c = giftsCopy(catalog, now), gs = giftGames(catalog), q = giftsFaq(catalog);
+  const icon = g => g.iconUrl || `/assets/games/${g.icon}`;
+  const kinds = ['code', 'steam', 'tg', 'id'].filter(k => gs.some(g => giftKind(g) === k));
+  const groups = [];
+  for (const k of kinds) { const h = GIFT_WAYS[k].h, x = groups.find(y => y.h === h); x ? x.kinds.push(k) : groups.push({ h, kinds: [k] }); }
+  // Подпись: у карт — регионы (что это карты, сказано в заголовке группы), у остальных — что это и как дарится.
+  const tile = g => `<a class="gf-tile" href="/${slugOf(g)}"><img src="${esc(icon(g))}" alt="" width="48" height="48" loading="lazy"><span><b>${esc(g.name)}</b><small>${esc(g.cat === 'cards' ? giftHow(g) : [g.cur, giftHow(g)].filter(Boolean).join(' · '))}</small>${minPrice(g) ? `<em>от ${rub(minPrice(g))}</em>` : ''}</span></a>`;
+  const nyOn = ny?.enabled && ny.active && Number(ny.end) > now;
+  const nyLast = nyOn ? new Date(Number(ny.end) - 1 + 3 * 3600e3) : null;
+  const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+  const schema = [
+    { '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: [
+      { '@type': 'ListItem', position: 1, name: 'Vaigame', item: `${base}/` },
+      { '@type': 'ListItem', position: 2, name: 'Подарки геймерам', item: url }] },
+    { '@context': 'https://schema.org', '@type': 'ItemList', name: c.h1, itemListElement: gs.map((g, i) => ({ '@type': 'ListItem', position: i + 1, name: g.name, url: `${base}/${slugOf(g)}` })) },
+    { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: q.map(([n, a]) => ({ '@type': 'Question', name: n, acceptedAnswer: { '@type': 'Answer', text: a } })) },
+  ];
+  return `<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0f0f13">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>${esc(c.title)}</title>
+<meta name="description" content="${esc(c.desc)}">
+<link rel="canonical" href="${esc(url)}">
+<meta property="og:title" content="${esc(c.title.replace(/ \| Vaigame$/, ''))}">
+<meta property="og:description" content="${esc(c.desc)}">
+<meta property="og:url" content="${esc(url)}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Vaigame">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:image" content="${esc(base)}/icon-512.png">
+<link rel="icon" href="/favicon.ico" sizes="48x48"><link rel="icon" href="/assets/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="manifest" href="/site.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Unbounded:wght@700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/styles.css?v=1">
+<script src="/theme.js?v=1"></script>
+<style>${GIFTS_CSS}</style>
+${schema.map(ld).join('\n')}
+</head>
+<body>
+<main class="gf">
+  <header class="gf-top">
+    <a class="brand" href="/"><img src="/assets/icon.svg" alt=""><span class="stk" aria-label="Vaigame"><b>VAI</b><b>GAME</b></span></a>
+    <nav aria-label="Магазин"><a href="/">Каталог игр</a><a href="/#/account">Мои покупки</a></nav>
+  </header>
+  <nav class="crumbs" aria-label="Навигация"><a href="/">Главная</a><span>/</span><span>Подарки геймерам</span></nav>
+  <section class="gf-hero">
+    <h1>${esc(c.h1)}</h1>
+    <p class="gf-lead">${c.ny ? 'Подарок к Новому году' : 'Подарок на день рождения или праздник'} — без доставки и без пароля от аккаунта: валюта в игру по ID друга, подарочная карта или код, пополнение Steam по логину, Telegram Premium по username. Оплата по СБП, большинство заказов выдаём за 1–5 минут.</p>
+    <a class="gf-cta" href="#gifts">Выбрать подарок</a>
+  </section>
+  ${nyOn ? `<div class="gf-ny"><p><b>Новогодняя акция Vaigame</b> — до ${nyLast.getUTCDate()} ${MONTHS[nyLast.getUTCMonth()]} включительно. Подробности и правила — на странице акции.</p><a href="/new-year">Открыть акцию →</a></div>` : ''}
+  <section class="gf-sec">
+    <h2>Как подарить</h2>
+    <p class="gf-sub">Способ зависит от товара — он указан под названием игры. Пароль от аккаунта друга не нужен ни в одном случае.</p>
+    <ol class="gf-ways">${kinds.map(k => `<li><b>${esc(GIFT_WAYS[k].way)}</b><p>${esc(GIFT_WAYS[k].text)}</p></li>`).join('')}</ol>
+  </section>
+  ${groups.map((x, i) => `<section class="gf-sec"${i ? '' : ' id="gifts"'}>
+    <h2>${esc(x.h)}</h2>
+    <div class="gf-grid">${gs.filter(g => x.kinds.includes(giftKind(g))).map(tile).join('')}</div>
+  </section>`).join('\n  ')}
+  <section class="gf-sec">
+    <h2>Частые вопросы</h2>
+    <div class="seo-card seo-faq">${q.map(([n, a], i) => `<details${i ? '' : ' open'}><summary>${esc(n)}</summary><p>${esc(a)}</p></details>`).join('')}</div>
+  </section>
+  <div class="gf-foot"><a href="/">Каталог игр</a><a href="/#/account">Мои покупки</a><a href="https://t.me/vaigame_bot?start=support" target="_blank" rel="noopener">Поддержка в Telegram</a><a href="/legal.html#refund">Возврат и обмен</a><a href="/legal.html#offer">Публичная оферта</a><span>© 2026 Vaigame</span></div>
+</main>
+<script src="/metrika.js?v=1" data-ym=""></script>
+</body>
+</html>
+`;
+}
+export const giftsFingerprint = (catalog, now = Date.now()) => 'gifts-' + fnv(JSON.stringify([giftsCopy(catalog, now), giftsFaq(catalog),
+  giftGames(catalog).map(g => [slugOf(g), g.name, minPrice(g), giftHow(g)])]));
+
 // Отпечаток страницы для IndexNow и lastmod в sitemap: меняется, когда меняются заголовок, описание или цены.
 const fnv = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(16); };
-export function fingerprint(g) {
-  const c = copyOf(g);
-  return fnv(JSON.stringify([c.title, c.desc, c.intro, g.name, (g.packages || []).map(p => [p.title, p.price, !!p.soldOut]), g.custom ? [g.custom.min, g.custom.max] : null]));
+export function fingerprint(g, catalog) {
+  const c = copyOf(g), m = moreOf(g, catalog);
+  const parts = [c.title, c.desc, c.intro, g.name, (g.packages || []).map(p => [p.title, p.price, !!p.soldOut]), g.custom ? [g.custom.min, g.custom.max] : null];
+  // Свой текст — в отпечаток только там, где он есть: у остальных страниц отпечаток прежний (лишних отправок в IndexNow нет).
+  if (m) parts.push(m.p, m.qa);
+  return fnv(JSON.stringify(parts));
 }
 // Главная: меняется вместе с заголовком и описанием (число игр в описании).
 export const homeFingerprint = catalog => 'home-' + fnv(JSON.stringify([HOME_TITLE, homeDesc(catalog)]));
 
 export function sitemapXml({ catalog, base, lastmod = {} }) {
   const day = d => (d || new Date().toISOString()).slice(0, 10);
-  const urls = [{ loc: `${base}/`, pr: '1.0', at: lastmod[`${base}/`] }, ...seoGames(catalog).map(g => ({ loc: `${base}/${slugOf(g)}`, pr: '0.8', at: lastmod[`${base}/${slugOf(g)}`] }))];
+  const urls = [{ loc: `${base}/`, pr: '1.0', at: lastmod[`${base}/`] },
+    ...(giftGames(catalog).length ? [{ loc: `${base}/${GIFTS}`, pr: '0.8', at: lastmod[`${base}/${GIFTS}`] }] : []),
+    ...seoGames(catalog).map(g => ({ loc: `${base}/${slugOf(g)}`, pr: '0.8', at: lastmod[`${base}/${slugOf(g)}`] }))];
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map(u => `  <url><loc>${esc(u.loc)}</loc><lastmod>${day(u.at)}</lastmod><priority>${u.pr}</priority></url>`).join('\n')}\n</urlset>\n`;
 }
 
@@ -425,6 +790,7 @@ ${games.map(block).join('\n')}
 ## Optional
 
 - [Каталог игр](${base}/)
+- [Подарки геймерам](${base}/${GIFTS}): что подарить и как — валюта по ID друга, код или карта, Steam по логину, Telegram Premium по username
 - [Программа «Пригласи друга»](${base}/legal.html#referral)
 `;
 }

@@ -858,12 +858,17 @@ footer{container-type:inline-size;margin-top:72px;background:var(--panel);color:
 .seo-rel{color:var(--muted);margin-top:18px;line-height:1.7}
 .seo-rel a{color:var(--lime-2);font-weight:600}
 .seo-rel a:hover{text-decoration:underline}
+.seo-rel+.seo-rel{margin-top:6px}
+.seo-about{margin-top:22px}
+.seo-about p{color:var(--ink-2);line-height:1.6;max-width:820px}
+.seo-about p+p{margin-top:10px}
 .f-games{margin-top:34px;padding-top:24px;border-top:1px solid var(--panel-line)}
 .f-games h4{font-size:13px;color:var(--panel-muted);font-weight:600;margin-bottom:12px}
 .f-games div{display:flex;flex-wrap:wrap;gap:6px 18px}
 .f-games a,.f-games span{color:#d6d6db;font-size:14px;padding:2px 0}
 .f-games span{color:var(--panel-muted)}
 .f-games a:hover{color:var(--lime-hi)}
+.f-games a.f-gift{color:var(--lime-hi);font-weight:600}
 @media (max-width:720px){.seo-grid{grid-template-columns:1fr}.seo-card{padding:18px}}
 /* Баннер cookie не закрывает «Ваш заказ» и кнопку оплаты: на широком экране он слева и уже правой колонки (380 px),
    внизу страницы — место под него (--cookie-h ставит app.js), на телефоне панель «Оформить» поднимается над ним. */
