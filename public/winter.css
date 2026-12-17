@@ -38,6 +38,7 @@
 .ny-wrap .hero-date,.ny-wrap .evh-date {
   color:var(--ink-2); font-size:14px; font-weight:500;
 }
+.ny-wrap .hero-date svg.i {display:none}
 .ny-wrap .evh-date {margin-bottom:10px}
 .ny-wrap .evh-tx p {max-width:34em; font-size:15px}
 .ny-wrap .evh-stats {display:flex; flex-wrap:wrap; gap:6px 18px; margin-top:16px}

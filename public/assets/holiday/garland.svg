@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="230" height="30" viewBox="0 0 230 30">
+  <style>
+    @keyframes glow {50% {opacity:.3}}
+    @media (prefers-reduced-motion:no-preference) {
+      svg > use {animation:glow 3.6s ease-in-out infinite}
+    }
+  </style>
+  <defs>
+    <g id="bulb">
+      <circle cy="19.5" r="9" opacity=".26"/>
+      <rect x="-2" y="11.5" width="4" height="4" rx="1" fill="#3a3550"/>
+      <ellipse cy="19.5" rx="3.6" ry="4.8"/>
+    </g>
+  </defs>
+  <path d="M0 4 q23 18 46 0 23 18 46 0 23 18 46 0 23 18 46 0 23 18 46 0" fill="none" stroke="#4a4560" stroke-width="1.6"/>
+  <use xlink:href="#bulb" x="23" fill="#ffcb52"/>
+  <use xlink:href="#bulb" x="69" fill="#7cc4ff" style="animation-delay:-2.52s"/>
+  <use xlink:href="#bulb" x="115" fill="#ff8fb8" style="animation-delay:-1.44s"/>
+  <use xlink:href="#bulb" x="161" fill="#8ef0b6" style="animation-delay:-.36s"/>
+  <use xlink:href="#bulb" x="207" fill="#c9a8ff" style="animation-delay:-2.88s"/>
+</svg>

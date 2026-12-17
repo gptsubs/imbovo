@@ -1,4 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="264" height="160" fill="#fff" shape-rendering="crispEdges">
-  <path d="M12 72h2v2h-2zM43 32h3v3h-3zM145 141h2v2h-2zM75 143h2v2h-2zM166 78h3v3h-3zM230 121h2v2h-2zM116 54h2v2h-2z"/>
-  <path opacity=".6" d="M28 148h3v3h-3zM62 88h2v2h-2zM117 103h3v3h-3zM153 14h2v2h-2zM193 119h2v2h-2zM217 42h2v2h-2zM251 12h3v3h-3z"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="528" height="320" viewBox="0 0 528 320" fill="white">
+  <circle cx="26" cy="146" r="1.7"/>
+  <circle cx="89" cy="67" r="2.6"/>
+  <circle cx="292" cy="284" r="1.6"/>
+  <circle cx="152" cy="288" r="2"/>
+  <circle cx="335" cy="159" r="2.8"/>
+  <circle cx="462" cy="244" r="1.7"/>
+  <circle cx="234" cy="110" r="1.5"/>
+  <g opacity=".6">
+    <circle cx="59" cy="299" r="2.7"/>
+    <circle cx="126" cy="178" r="1.7"/>
+    <circle cx="237" cy="209" r="2.3"/>
+    <circle cx="308" cy="30" r="1.6"/>
+    <circle cx="388" cy="240" r="1.8"/>
+    <circle cx="436" cy="86" r="1.4"/>
+    <circle cx="505" cy="27" r="2.5"/>
+  </g>
 </svg>
