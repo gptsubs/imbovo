@@ -223,6 +223,12 @@
 .ny-wrap .pz-ic svg{width:100%;height:100%;display:block}
 .ny-wrap .pz-val{font:800 clamp(26px,5vw,34px)/1.1 var(--display);letter-spacing:-.04em;margin-top:6px;color:var(--pz);font-variant-numeric:tabular-nums;text-shadow:0 2px 18px rgba(0,0,0,.35)}
 .ny-wrap .pz-cap{font-size:14px;color:var(--panel-ink-2);margin-top:2px}
+.ny-wrap .gift-cost{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px 12px;font-size:15px;line-height:1.4;color:var(--panel-ink-2)}
+.ny-wrap .gift-cost>span{display:inline-flex;align-items:center;gap:5px}
+.ny-wrap .gift-cost svg{width:24px;height:24px}
+.ny-wrap .gift-cost b{color:#a7daff;font-weight:800}
+.ny-wrap #giftBalance{font-size:14px;font-weight:600;white-space:nowrap;padding:3px 9px;border-radius:20px;background:var(--panel-2)}
+.ny-wrap .cp-act .ny-cta:disabled{opacity:1;background:#42316c;color:#e3dafb}
 .ny-wrap .cp-act{height:52px;margin-top:10px;display:flex;justify-content:center}
 .ny-wrap .cp-act .ny-cta{height:52px;min-width:230px;padding:0 24px}
 .ny-wrap .cp-act .ny-cta svg{width:20px;height:20px;display:block}

@@ -1,7 +1,7 @@
 <section class="evh" aria-label="Новогодняя акция">
   <div class="evh-tx">
     <div class="evh-date">{{start}} – 10 января<span id="stLeft"></span></div>
-    <h1>Подарок за 5&nbsp;снежинок</h1>
+    <h1>Подарок за {{giftKeys}}&nbsp;снежинок</h1>
     <p>За каждые 100&nbsp;₽ покупок даём снежинку и 50&nbsp;баллов. Пополнения Steam и баланса сайта не учитываются.</p>
     <p>Уровень подарка выпадает случайно, а приз выбираете вы.</p>
     <div class="evh-stats" hidden>
@@ -71,7 +71,11 @@
                 <div class="prize" id="prize"><div class="pz-ic" id="pzIc"></div><div class="pz-val" id="pzVal"></div><div class="pz-cap" id="pzCap"></div></div>
               </div>
               <div class="pick" id="pick" role="group" aria-label="Выберите приз" hidden></div>
-              <div class="cp-act"><button type="button" class="ny-cta" id="mainBtn"></button></div>
+              <div class="gift-cost" id="giftCost">
+                <span><svg viewBox="0 0 64 64" aria-hidden="true"><use href="#ic-flk"/></svg>Открытие за <b><span id="giftKeys">{{giftKeys}}</span>&nbsp;снежинок</b></span>
+                <span id="giftBalance" hidden></span>
+              </div>
+              <div class="cp-act"><button type="button" class="ny-cta" id="mainBtn" aria-describedby="giftCost cpSub"></button></div>
               <p class="fair-line" id="fairLine"></p>
               <p class="sr" id="live" aria-live="polite"></p>
             </div>

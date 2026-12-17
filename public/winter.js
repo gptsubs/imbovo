@@ -24,7 +24,7 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
   IMG.bal = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe08a"/><stop offset="1" stop-color="#f0a12b"/></linearGradient></defs><rect width="40" height="40" rx="10" fill="url(#g)"/><circle cx="20" cy="20" r="11.5" fill="none" stroke="#5c3500" stroke-opacity=".35" stroke-width="2"/><path d="M17.5 27.5v-15h4.25a3.75 3.75 0 0 1 0 7.5H14.5M14.5 24h8" fill="none" stroke="#5c3500" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>');
   const gimg = g => `<img class="gi" src="${IMG[g]}" alt="" width="40" height="40">`;
   const KEY_RUB = 100, PTS_PER_KEY = 50;             // за каждые 100 ₽ покупок (кроме Steam): 1 снежинка и 50 баллов
-  const CHEST_KEYS = 5;                              // подарок открывается за 5 снежинок
+  const CHEST_KEYS = Number($('#giftKeys')?.textContent) || 5; // На странице акции цену подставляет сервер из правил.
   const KEY_PRICE = 250;                             // снежинка в наградах за баллы
   const FIRST_MIN = 300;                             // первая покупка от 300 ₽ — 2 снежинки, после получения награды хватит на подарок
   const SUPER_MIN = 1500;                            // суперприз за 14 дней подряд — при покупках за ивент от 1 500 ₽
@@ -273,6 +273,10 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
     if (st.mode === 'opening') return;
     const stage = $('#stage'), btn = $('#mainBtn'), title = $('#cpTitle'), sub = $('#cpSub');
     $('#pick').hidden = st.mode !== 'prize';
+    $('#giftCost').hidden = st.mode !== 'ready';
+    $('#giftBalance').hidden = !st.tg;
+    $('#giftBalance').textContent = st.tg ? 'У вас ' + num(st.keys) : '';
+    btn.setAttribute('aria-describedby', st.mode === 'ready' ? 'giftCost cpSub' : 'cpSub');
     if (st.mode === 'ready') {
       const lack = CHEST_KEYS - st.keys, block = chestBlock();
       stage.className = `stage ${lack > 0 || block ? 'is-locked' : 'is-idle'} rar-common`;
@@ -280,7 +284,10 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
       sub.textContent = block || (capLeft() < MAXV ? `До лимита призов осталось ${rub(capLeft())}: приз дороже остатка не выбрать, а если не подойдёт ни один — остаток придёт бонусами.`
         : 'Откройте подарок и выберите товар или бонусы на баланс.');
       btn.disabled = lack > 0 || !!block;
-      btn.innerHTML = block ? (lockText() || !hasStock() ? 'Открытие недоступно' : !st.tg ? 'Нужно участие' : !st.paid ? 'После первой покупки' : capLeft() <= 0 ? 'Лимит исчерпан' : 'Готовим ключ…') : lack > 0 ? `Не хватает ${lack}${NB}${keyG(lack)}` : `Открыть за ${CHEST_KEYS}${NB}снежинок`;
+      btn.textContent = block
+        ? lockText() || !hasStock() ? 'Открытие недоступно' : !st.tg ? 'Нужно участие'
+          : !st.paid ? 'После первой покупки' : capLeft() <= 0 ? 'Лимит исчерпан' : 'Готовим ключ…'
+        : lack > 0 ? `Не хватает ${lack}${NB}${keyG(lack)}` : 'Открыть подарок';
       $('#fairLine').innerHTML = `${ico('shield')}<button type="button" class="lnk" data-fair>Как проверить результат открытия</button>`;
       return;
     }
@@ -597,17 +604,17 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
     if (chestBlock() || st.keys<CHEST_KEYS) return;
     const params = {revision:st.revision, odds:st.pool.odds, hash:st.fair.hash, nonce:st.fair.n+1};
     const odds = chances().map(t => `<li><span>${t.name}</span><b>${num(t.left)} из ${num(t.cap)}</b><strong>${dec(t.eff)} %</strong></li>`).join('');
-    confirmBox('Открыть подарок?',`<p>Спишем 5 снежинок. Уровень определяется случайно, приз внутри него выбираете сами. До лимита осталось <b>${rub(capLeft())}</b>.</p>
+    confirmBox('Открыть подарок?',`<p>Спишем ${CHEST_KEYS} снежинок. Уровень определяется случайно, приз внутри него выбираете сами. До лимита осталось <b>${rub(capLeft())}</b>.</p>
       ${capLeft()<MAXV?'<p>Призы дороже остатка недоступны. Если не подходит ни один, зачислим остаток бонусами.</p>':''}
       <ul class="ny-odds-list"><li><span>Уровень</span><b>Осталось</b><strong>Шанс</strong></li>${odds}</ul>
       <details><summary>Отпечаток ключа · открытие №${params.nonce}</summary><code>${params.hash}</code><p>Ваш ключ <code>${st.fair.cs}</code></p></details>`,
-      'Открыть за 5 снежинок',()=>act('open',params));
+      `Открыть за ${CHEST_KEYS} снежинок`,()=>act('open',params));
   }
   function choose(action, item) {
     const it = IT[item], g = it && byId[it.gameId], product = action==='shop' && SHOP.find(x=>x.id===item);
     const gift = st.pending?.id;
     if (item==='key') {
-      confirmBox('Получить снежинку?',`<p>Спишем ${num(product.price)} баллов. Доступно ${num(st.pts)}. Для подарка нужны 5 снежинок.</p>`,'Обменять',()=>act('shop',{item}));
+      confirmBox('Получить снежинку?',`<p>Спишем ${num(product.price)} баллов. Доступно ${num(st.pts)}. Для подарка нужны ${CHEST_KEYS} снежинок.</p>`,'Обменять',()=>act('shop',{item}));
       return;
     }
     if (!it || it.v>capLeft()) return;

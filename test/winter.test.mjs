@@ -5,7 +5,7 @@ import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { winterPage } from '../winter-page.mjs';
 import { createWinter } from '../winter.mjs';
-import { IT, CAP, DAY, END, BONUS_END, RULES, INITIAL, TIERS, distribution, roll } from '../winter-rules.mjs';
+import { IT, CAP, KEYS, DAY, END, BONUS_END, RULES, INITIAL, TIERS, distribution, roll } from '../winter-rules.mjs';
 import { planPurchase } from '../supplier-history.mjs';
 
 const games = JSON.parse(readFileSync(new URL('../public/catalog.json',import.meta.url))).games;
@@ -299,6 +299,9 @@ test('Публичная страница и баннер зависят от д
   assert.doesNotMatch(home(),/ny-brief|promo-info|Организатор, правила, количество и получение призов/);
   assert.doesNotMatch(page(),/id="(?:limitInfo|nyStatus)"|class="terms-links"/);
   assert.match(page(),/id="nyNotice" hidden role="status"/);
+  const gifts=page().split('id="tp-chest"')[1].split('id="mainBtn"')[0];
+  assert.ok(gifts.includes(`id="giftKeys">${KEYS}</span>&nbsp;снежинок`));
+  assert.ok(page().includes(`Подарок за ${KEYS}&nbsp;снежинок`));
   assert.equal(state().days,25);
   assert.match(page(),/17 декабря 2026 года, 00:00:00/);
   assert.match(page(),/17\.12–23\.12, 24\.12–30\.12, 31\.12–06\.01, 07\.01–10\.01/);
