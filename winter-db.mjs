@@ -20,6 +20,16 @@ export function setupWinter(db, inTx, start, now) {
         user_id INTEGER PRIMARY KEY REFERENCES users(id), telegram TEXT NOT NULL UNIQUE,
         joined INTEGER NOT NULL, rules TEXT NOT NULL, frozen TEXT, extra_until INTEGER NOT NULL DEFAULT 0
       );
+      CREATE TABLE IF NOT EXISTS ny_visits(
+        id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES ny_members(user_id),
+        ip TEXT NOT NULL, dev TEXT NOT NULL, UNIQUE(user_id,ip,dev)
+      );
+      CREATE INDEX IF NOT EXISTS ny_visit_ip ON ny_visits(ip);
+      CREATE INDEX IF NOT EXISTS ny_visit_dev ON ny_visits(dev);
+      CREATE TABLE IF NOT EXISTS ny_matches(
+        user_id INTEGER PRIMARY KEY REFERENCES users(id), earlier INTEGER NOT NULL REFERENCES ny_members(user_id),
+        reason TEXT NOT NULL CHECK(reason IN ('ip','dev','both')), at INTEGER NOT NULL, allowed INTEGER NOT NULL DEFAULT 0
+      );
       CREATE TABLE IF NOT EXISTS ny_days(
         user_id INTEGER NOT NULL REFERENCES ny_members(user_id), day INTEGER NOT NULL, restored INTEGER NOT NULL,
         at INTEGER NOT NULL, PRIMARY KEY(user_id,day)
@@ -48,6 +58,14 @@ export function setupWinter(db, inTx, start, now) {
       CREATE INDEX IF NOT EXISTS ny_my_awards ON ny_awards(user_id,id);
       CREATE UNIQUE INDEX IF NOT EXISTS ny_one_super ON ny_awards(user_id) WHERE origin='super' AND state<>'returned';
       CREATE UNIQUE INDEX IF NOT EXISTS ny_one_choice ON ny_awards(gift_id) WHERE gift_id IS NOT NULL AND state<>'returned';
+      CREATE TABLE IF NOT EXISTS ny_recipients(
+        award_id INTEGER PRIMARY KEY REFERENCES ny_awards(id), recipient TEXT NOT NULL, earlier INTEGER
+      );
+      CREATE INDEX IF NOT EXISTS ny_recipient ON ny_recipients(recipient);
+      CREATE TABLE IF NOT EXISTS ny_budget_notices(
+        percent INTEGER PRIMARY KEY, amount INTEGER NOT NULL, created INTEGER NOT NULL,
+        retry_at INTEGER NOT NULL DEFAULT 0, sent INTEGER
+      );
       CREATE TABLE IF NOT EXISTS ny_credits(
         id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES ny_members(user_id), source TEXT NOT NULL UNIQUE,
         amount INTEGER NOT NULL CHECK(amount>0), remaining INTEGER NOT NULL CHECK(remaining BETWEEN 0 AND amount),

@@ -3682,7 +3682,11 @@ function winterAvailability(item) {
   if (live.every(q=>q.payable===false || q.cost>Math.floor(item.v/item.quantity))) return 'Цена закупки требует проверки до выдачи.';
   return null;
 }
+const winterContext = (req,res,user) => user && !user.isAdmin ? { dev:devOf(req,res), ip:clientIp(req) } : null;
 const winter = createWinter({ db, inTx, httpError, start:process.env.NY_EVENT_START, availability:winterAvailability,
+  quote:it=>priceBook.current(it.gameId,it.packageId)?.cost, rate:usdRate,
+  sendNotice:TG_TOKEN && TG_MANUAL_CHAT
+    ? text=>tgCall('sendMessage',{chat_id:TG_MANUAL_CHAT,text,disable_web_page_preview:true}) : null,
   getGame:id => getEffectiveCatalog({ includeHidden:true }).games.find(g => g.id===id) });
 
 // Корзина использует тот же каталог, поля получателя и защиту цены, что и быстрая покупка.
@@ -3812,7 +3816,7 @@ function calculateCart({ req,res,user,body },recipient=false,commitCosts=null) {
   const w = winter.summary(user);
   return { ...q, items, method, methods:opts, quote:token, ref, promo:promo?.code || typed?.ref_code || null,
     bonusAvailable:available, balance:user ? balanceOf(user.id) : 0,
-    event:w.active ? { joined:!!w.joined, levels:w.thresholds || {}, preview:!!user?.isAdmin || PAYMENT_MODE==='test' } : null };
+    event:w.active && !w.blocked ? { joined:!!w.joined, levels:w.thresholds || {}, paid:w.paid||0, rewardMin:w.rewardMin, preview:!!user?.isAdmin || PAYMENT_MODE==='test' } : null };
 }
 
 const carts = createCartPayments({ db,inTx,httpError,balanceMove,balanceOf,bonus:winter.bonus,markPaid,
@@ -3838,6 +3842,7 @@ function winterTick() {
     for (const o of db.prepare(`SELECT * FROM orders WHERE status='pending' AND ny_bonus>0
         AND cart_id IS NULL AND payment_id IS NULL AND created_at<=datetime('now','-30 minutes') LIMIT 100`).all()) releaseWinterReservation(o);
     winter.expire();
+    winter.notifyBudget().catch(e=>console.error('winter budget:',e.tgStatus || e.code || 'error'));
     for (const id of winter.dispatch()) {
       const o = db.prepare('SELECT * FROM orders WHERE id=?').get(id);
       supplierHistory.record(id,'paid');
@@ -5112,13 +5117,13 @@ const routes = {
       topup: PAYMENT_MODE === 'yookassa' ? null : { min: TOPUP_MIN, max: TOPUP_MAX },
       ref: rc.on ? { pct: rc.pct, discPct: rc.discPct, discMax: rc.discMax, holdDays: rc.holdDays, gamesOff: rc.gamesOff, gamesOffNames: refGameNames(rc) } : null };
   },
-  'GET /api/winter': ({ user }) => winter.state(user),
+  'GET /api/winter': ({ req,res,user }) => winter.state(user,winterContext(req,res,user)),
   'GET /api/winter/summary': ({ user }) => winter.summary(user),
-  'POST /api/winter': ({ req, user, body }) => {
+  'POST /api/winter': ({ req, res, user, body }) => {
     requireUser(user);
     if (rateLimited(req, 'winter-' + user.id, 80)) throw tooMany();
-    const result = winter.perform(user,body);
-    if (result.award && !result.repeat) setImmediate(winterTick);
+    const result = winter.perform(user,body,winterContext(req,res,user));
+    if ((result.award || result.gift) && !result.repeat) setImmediate(winterTick);
     return { result, state:winter.state(user) };
   },
   'GET /api/admin/winter': ({ user }) => {

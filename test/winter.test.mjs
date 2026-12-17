@@ -471,3 +471,235 @@ test('Для приглашения важна первая общая опла�
   db.prepare('UPDATE orders SET ny_returned=1 WHERE id=?').run(a);
   assert.equal(state().friends,0);
 });
+
+function otherBuyer(db,id=2) {
+  db.prepare("INSERT INTO users(id,name,created_at) VALUES(?,'Участник','2026-12-17')").run(id);
+  db.prepare("INSERT INTO identities VALUES(?,'telegram',?)").run(id,String(111*id));
+  return {id};
+}
+const visit = (ip,dev) => ({ip,dev});
+const joinAt = (w,user,ctx) => w.perform(user,{action:'join',accept:RULES,token:randomUUID()},ctx);
+
+test('Обмен доступен с 300 ₽ в сумме, даже если на руках уже есть снежинки и баллы',()=>{
+  const {db,w,join,act,buy,state,open,set}=fixture();
+  join(); act({action:'task',task:'tg'});
+  for(let d=1;d<=25;d++){
+    set(origin+(d-1)*DAY);
+    act({action:'day',day:d});
+  }
+  act({action:'task',task:'s7'});
+  for(let i=2;i<=6;i++){
+    const u=otherBuyer(db,i);
+    db.prepare('UPDATE users SET ref_by=1 WHERE id=?').run(i);
+    join(u);buy(300,{user:i});
+  }
+  act({action:'task',task:'friend'});
+  assert.deepEqual([state().pts,state().keys],[505,12]);
+  const key=()=>act({action:'shop',item:'key'});
+  const product=()=>act({action:'shop',item:'ml35',contact:{account:'123456789',extra:{zone:'1234'}}});
+  assert.throws(key,/300 ₽/);
+  buy(100,{fee:6});buy(199,{bonus:120});buy(300,{status:'paid'});buy(600,{game:'steam'});
+  assert.deepEqual([state().paid,state().pts,state().keys],[299,605,14]);
+  for(const f of [open,key,product,()=>act({action:'super',item:'b200'})])assert.throws(f,/Осталось 1 ₽/);
+  assert.equal(w.dashboard().opened,0);assert.equal(w.dashboard().prizes.length,0);
+  const last=buy(1);
+  assert.equal(w.summary(buyer).paid,300);
+  assert.equal(state().levels.first,0);
+  key();assert.equal(state().keys,16);
+  db.prepare("UPDATE orders SET status='refunded' WHERE id=?").run(last);
+  assert.throws(open,/Осталось 1 ₽/);
+  buy(1);open();assert(state().pending);
+});
+
+test('Прогресс для корзины до вступления совпадает с зачётом покупок после него',()=>{
+  const {w,buy,join,state}=fixture();
+  buy(180,{fee:9});buy(1500,{game:'steam'});buy(500,{status:'paid'});
+  assert.equal(w.summary(buyer).paid,180);
+  buy(120);
+  const before=w.summary(buyer);
+  assert.equal(before.paid,300);assert.equal(before.thresholds.first,0);
+  assert(!before.joined);
+  join();
+  assert.equal(state().paid,before.paid);
+  assert.deepEqual(w.summary(buyer).thresholds,before.thresholds);
+});
+
+test('Праздничная корзина на 300 ₽ без приглашений даёт два открытия с обменом и один товар за баллы',()=>{
+  const {db,join,buy,act,set,state,fund,open,choose}=fixture();
+  join();
+  for (let d=1;d<=25;d++) {
+    set(origin+(d-1)*DAY);
+    act({action:'day',day:d});
+    if (d===15) for (const n of [61,239]) {
+      const id=buy(n,{game:'mlbb'});
+      db.prepare("UPDATE orders SET cart_id='cart' WHERE id=?").run(id);
+      db.prepare("INSERT INTO reviews(order_id) VALUES(?)").run(id);
+    }
+  }
+  for (const [task,n] of Object.entries(state().levels)) if (n) act({action:'task',task});
+  const p=state();
+  assert.deepEqual([p.paid,p.friends,p.pts,p.keys],[300,0,905,9]);
+  fund([4,0,0,0,0,0]);
+  act({action:'shop',item:'key'});
+  act({action:'shop',item:'ml35',contact:{account:'123456789',extra:{zone:'1234'}}});
+  for (let i=0;i<2;i++) {open();choose('b50');}
+  assert.equal(state().pts,55);assert.equal(state().keys,0);
+  assert.equal(state().pool.left[0],2);assert.throws(open,/снежин/);
+});
+
+test('Одно совпадение переводит на проверку приз, двойное закрывает второй аккаунт, первый сохраняет доступ',()=>{
+  const {db,w,make,buy,state,open,fund}=fixture();
+  const second=otherBuyer(db),third=otherBuyer(db,3),fourth=otherBuyer(db,4);
+  const context=visit('192.0.2.1','first-browser');
+  joinAt(w,buyer,context);
+  assert.equal(w.state(second,context).blocked,true);
+  assert.throws(()=>joinAt(w,second,visit('192.0.2.2','second-browser')),/нескольких аккаунтов/);
+  assert.equal(make().state(second).blocked,true);
+  assert(!w.state(buyer,context).blocked && !state().manualReview);
+  assert.equal(w.dashboard().duplicates.length,1);
+  assert.throws(()=>joinAt(w,fourth,context),/нескольких аккаунтов/);
+  assert(make().state(fourth).blocked);
+  const pub=JSON.stringify(state(second));
+  assert(!pub.includes('first-browser')&&!pub.includes('192.0.2.1')&&!pub.includes('earlier'));
+  w.manage(admin,{action:'allowAccount',uid:2,note:'Проверены разные участники'});
+  joinAt(w,second,context);
+  assert(!state(second).blocked && state(second).manualReview);
+  joinAt(w,third,visit(context.ip,'another-browser'));
+  assert(!state(third).blocked && state(third).manualReview);
+  buy(1500,{user:3});
+  const result=w.perform(third,{action:'shop',item:'r50',contact:{account:'qa@example.com'},token:randomUUID()});
+  assert(result.review);
+  assert.equal(w.dispatch().length,0);
+  assert(w.state(third,context).blocked);
+  const a=w.dashboard().prizes[0];
+  assert.throws(()=>w.manage(admin,{action:'approve',id:a.id,updated:a.updated}),/совпадение/);
+  buy(500);fund([1,0,0,0,0,0]);open();assert(state().pending);
+});
+
+test('Метка браузера без общего IP, отдельные посещения и разные участники не дают ложной двойной блокировки',()=>{
+  const {db,w,buy,act,open,fund,choose,state}=fixture();
+  const u2=otherBuyer(db),u3=otherBuyer(db,3);
+  const a=visit('192.0.2.1','aaa'),b=visit('192.0.2.2','bbb'),c=visit('192.0.2.2','aaa');
+  joinAt(w,u2,a);w.state(u2,b);
+  joinAt(w,buyer,c);
+  assert(state().manualReview && !state().blocked);
+  joinAt(w,u3,visit('192.0.2.7','bbb'));
+  assert(state(u3).manualReview && !state(u3).blocked);
+  assert(!w.state(u2,c).blocked && !state(u2).manualReview);
+  buy(1200);fund([1,0,0,0,0,0]);
+  assert(!act({action:'shop',item:'key'}).review);
+  open();
+  assert(choose('b50').review);assert.equal(state().wallet.amount,0);
+  const a1=w.dashboard().prizes[0];w.manage(admin,{action:'approve',id:a1.id,updated:a1.updated});
+  assert.equal(state().wallet.amount,50);
+});
+
+test('Получатель приза на разных аккаунтах сверяется без учёта регистра почты, повтор у себя допустим',()=>{
+  const {db,w,buy,act,join,state}=fixture();
+  const second=otherBuyer(db);
+  join();join(second);buy(3000);buy(1500,{user:2});
+  const pack=(u,email)=>act({action:'shop',item:'r50',contact:{account:email}},u);
+  assert(!pack(buyer,'Test@example.com').review);
+  assert(!pack(buyer,'test@example.com').review);
+  assert(pack(second,' TEST@example.com ').review);
+  assert.equal(w.dashboard().prizes[0].sameRecipient,1);
+  assert.equal(w.dispatch().length,2);
+  assert(!JSON.stringify(state(second)).includes('sameRecipient'));
+});
+
+test('Одинаковые UID на разных серверах не совпадают. При одинаковом сервере приз попадает в очередь',()=>{
+  const {db,buy,act,join}=fixture();const second=otherBuyer(db);
+  join();join(second);buy(2400);buy(2400,{user:2});
+  const item=(u,zone)=>act({action:'shop',item:'ml35',contact:{account:'123456789',extra:{zone}}},u);
+  assert(!item(buyer,'1234').review);assert(!item(second,'2345').review);
+  assert(item(second,'1234').review);
+});
+
+test('Автовыбор после срока не обходит ручную проверку при совпадении сети',()=>{
+  const {db,w,buy,open,fund,state,set}=fixture();const second=otherBuyer(db);
+  joinAt(w,second,visit('192.0.2.1','a'));joinAt(w,buyer,visit('192.0.2.1','b'));
+  buy(500);fund([2,0,0,0,0,0]);open();set(END);w.expire();
+  assert.equal(state().wallet.amount,0);assert.equal(w.dashboard().prizes[0].state,'review');
+});
+
+test('Бюджет считает резерв открытия, оба заказа составного приза, баллы, курс и фактическую закупку без дублирования',()=>{
+  const {db,w,join,buy,fund,open,choose,act,state}=fixture({quote:it=>it.packageId==='r100'?88.71:it===IT.r50?46.49:null,rate:()=>80});
+  join();buy(2500);fund([0,0,1,0,0,0]);
+  const check=()=>w.dashboard().budget;
+  assert.equal(check().limit,30000);assert.equal(check().total,0);
+  assert(!('budget' in state()));
+  open();
+  assert.equal(check().by.open,177.42);
+  choose('r200',{account:'hello@example.com'});
+  assert.equal(check().by.open,0);assert.equal(check().by.gift,177.42);
+  assert.equal(check().actual,0);
+  const a=w.dashboard().prizes[0];w.manage(admin,{action:'approve',id:a.id,updated:a.updated});
+  const [id,id2]=w.dispatch();
+  db.prepare("UPDATE orders SET status='done',sup_status='completed',sup_cost_rub=90.21,sup_cost_usd=1 WHERE id=?").run(id);
+  assert.equal(check().total,178.92);assert.equal(check().actual,90.21);assert.equal(check().reserved,88.71);
+  db.prepare("UPDATE orders SET status='done',sup_status='completed',sup_cost_usd=1 WHERE id=?").run(id2);
+  assert.equal(check().total,170.21);assert.equal(check().reserved,0);
+  act({action:'shop',item:'r50',contact:{account:'hello@example.com'}});
+  assert.equal(check().by.shop,46.49);assert.equal(check().total,216.7);
+  assert.equal(check().actual,170.21);
+});
+
+test('Выданные бонусы учитываются один раз, включая резерв платежа, отмену, возврат, истечение и суперприз',()=>{
+  const {db,w,join,buy,fund,open,choose,act,inTx,set}=fixture();
+  join();buy(1500);fund([1,0,0,0,0,0]);open();choose('b50');
+  const budget=()=>w.dashboard().budget;
+  assert.equal(budget().total,50);assert.equal(budget().by.open,0);
+  for(let d=1;d<=14;d++){set(origin+(d-1)*DAY);act({action:'day',day:d});}
+  act({action:'super',item:'b200'});assert.equal(budget().by.bonus,250);
+  const o=buy(10,{bonus:50,status:'pending'});
+  inTx(()=>w.bonus.spend(1,o,50));
+  assert.equal(budget().total,250);assert.equal(budget().reserved,250);
+  db.prepare("UPDATE orders SET status='canceled' WHERE id=?").run(o);
+  assert.equal(budget().total,250);
+  const o2=buy(10,{bonus:150,status:'paid'});
+  inTx(()=>w.bonus.spend(1,o2,150));
+  assert.equal(budget().actual,150);assert.equal(budget().reserved,100);
+  db.prepare("UPDATE orders SET status='refunded' WHERE id=?").run(o2);
+  assert.equal(budget().actual,0);assert.equal(budget().total,250);
+  set(BONUS_END+10*DAY);assert.equal(budget().total,0);
+});
+
+test('Предмет за серию не уменьшает фонд. Отмена неподтверждённой выдачи снимает резерв',()=>{
+  const {w,join,buy,act,set,state}=fixture({quote:()=>260.1});
+  join();buy(1500);
+  for(let d=1;d<=14;d++){set(origin+(d-1)*DAY);act({action:'day',day:d});}
+  act({action:'super',item:'r300',contact:{account:'test@example.com'}});
+  assert.deepEqual(state().pool.left,INITIAL);
+  const a=w.dashboard().prizes[0];assert.equal(w.dashboard().budget.by.super,260.1);
+  w.manage(admin,{action:'return',id:a.id,updated:a.updated,note:'Замена'});
+  assert.equal(w.dashboard().budget.total,0);
+});
+
+test('Сигналы 50/75/90% переживают рестарт, не дублируются и не раскрывают данные покупателей',async()=>{
+  const log=[], {w,join,make,db}=fixture({sendNotice:async text=>log.push(text)});
+  join();
+  const add=amount=>db.prepare("INSERT INTO ny_credits(user_id,source,amount,remaining,issued,expires) VALUES(1,?,?,?,?,?)")
+    .run(randomUUID(),amount,amount,origin,BONUS_END);
+  add(14999);await w.notifyBudget();assert.equal(log.length,0);
+  add(1);await Promise.all([w.notifyBudget(),w.notifyBudget()]);
+  assert.equal(log.length,1);assert.match(log[0],/50%/);
+  const another=make();await another.notifyBudget();assert.equal(log.length,1);
+  add(7500);await another.notifyBudget();assert.match(log[1],/75%/);
+  add(4500);await another.notifyBudget();assert.match(log[2],/90%/);
+  assert.equal(log.length,3);assert(!log.join('').includes('Иван'));
+  assert(another.dashboard().budget.alerts.every(a=>a.sent===origin));
+  add(4000);await another.notifyBudget();assert.equal(log.length,3);
+  assert.equal(another.dashboard().budget.total,31000);
+});
+
+test('Один сигнал на скачок через несколько порогов, повтор после недоступности Telegram',async()=>{
+  const log=[];let offline=true;
+  const {w,make,join,set}=fixture({sendNotice:async text=>{if(offline)throw Error('offline');log.push(text)}});
+  join();w.bonus.grant(1,333,30000);
+  await assert.rejects(w.notifyBudget(),/offline/);
+  assert(w.dashboard().budget.alerts.every(a=>a.created && !a.sent));
+  offline=false;await w.notifyBudget();assert.equal(log.length,0);
+  set(origin+121000);await make().notifyBudget();
+  assert.equal(log.length,1);assert.match(log[0],/50%, 75%, 90%/);
+  await w.notifyBudget();assert.equal(log.length,1);
+});

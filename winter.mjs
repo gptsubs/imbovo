@@ -1,6 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { setupWinter, createBonusWallet } from './winter-db.mjs';
-import { IT, SHOP, SUPER, TIERS, CAP, CHECK, KEYS, RESTORES, DAY, MSK, END, BONUS_END, RULES, INITIAL,
+import { createWinterBudget } from './winter-budget.mjs';
+import { createWinterAccess } from './winter-access.mjs';
+import { REWARD_MIN, IT, SHOP, SUPER, TIERS, CAP, CHECK, KEYS, RESTORES, DAY, MSK, END, BONUS_END, RULES, INITIAL,
   day, doorPoints, midnight, distribution, digest, roll, recipient } from './winter-rules.mjs';
 
 const sum = (rows, key) => rows.reduce((v, r) => v + r[key], 0);
@@ -15,10 +17,14 @@ const keyRates = { first:2, ny:2, friend:2, s7:2 };
 const getTier = i => TIERS[i]?.id;
 const own = (obj, key) => typeof key === 'string' && Object.hasOwn(obj, key);
 
-export function createWinter({ db, inTx, httpError, getGame, availability = () => null, start, clock = Date.now }) {
+export function createWinter({ db, inTx, httpError, getGame, availability = () => null, quote, rate, sendNotice, start, clock = Date.now }) {
   setupWinter(db, inTx, start, clock());
   const fail = (message, code = 'WINTER') => { throw httpError(409, message, code); };
   const bonus = createBonusWallet(db, clock, fail);
+  const access = createWinterAccess(db);
+  const budget = createWinterBudget({db,clock,quote,rate,sendNotice});
+  const minimum = m => m?.rules==='ny-2027.1' ? 1 : REWARD_MIN;
+  const duplicate = 'Участие с нескольких аккаунтов недоступно. Войдите в первый аккаунт или обратитесь в поддержку.';
   const config = () => db.prepare('SELECT * FROM ny_config WHERE id=1').get();
   // Отдельная настройка оформления. Её изменение не затрагивает ревизию фонда
   // и не сбрасывает уже открытое у покупателя подтверждение подарка.
@@ -44,7 +50,7 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
       style, festive: style==='holiday' || (style==='auto' && now>=c.starts && now<END),
       day: Math.min(count, Math.max(1,day(now,c.starts))), active: !!active(c,now), paused: !!c.paused,
       pauseReason: c.paused ? c.reason : '', canClaim: !c.paused && now >= c.starts && now < until,
-      revision: c.revision, rules: RULES };
+      revision: c.revision, rules: RULES, rewardMin:minimum(m) };
   }
   function paidAt(paymentId) {
     const now = clock();
@@ -72,7 +78,7 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
       if (!o) return false;
       const total = o.cart_id ? basket.all(c.starts,END,x.id,o.cart_id).reduce((n,r) => n + amount(r),0)
         : o.status === 'done' ? amount(o) : 0;
-      return total >= 300 && !hasIssue(x.id);
+      return total >= 300 && !hasIssue(x.id) && !access.blocked(access.get(x.id));
     }).length;
   }
   function pausedDays(c, now) {
@@ -84,11 +90,24 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
     }
     return [...days];
   }
-  function progress(uid, c, m, now) {
+  function purchaseStats(uid, c) {
     const rows = db.prepare(paidSQL + " AND o.user_id=? AND o.status='done' ORDER BY o.ny_paid_at,o.rowid")
       .all(c.starts,END,uid).filter(x => amount(x)>0);
     const orders = rows.map(o => ({ id:o.id, cartId:o.cart_id, amt:amount(o), day:day(o.ny_paid_at,c.starts), game:o.game_id, reviewed:!!o.reviewed }));
-    const paid = sum(orders,'amt'), units = Math.floor(paid / 100), games = [...new Set(orders.map(o => o.game))];
+    // Условие доступа накопительное. Для заданий за одну покупку группируем позиции по счёту.
+    const purchases = new Map();
+    let largest = 0;
+    for (const o of orders) {
+      const key = o.cartId || o.id, total = (purchases.get(key) || 0) + o.amt;
+      purchases.set(key,total);
+      largest = Math.max(largest,total);
+    }
+    return { rows, orders, paid:sum(orders,'amt'),
+      thresholds:{ first:+(largest >= 300), c500:+(largest >= 500), c2500:+(largest >= 2500) } };
+  }
+  function progress(uid, c, m, now) {
+    const { rows, orders, paid, thresholds } = purchaseStats(uid,c);
+    const units = Math.floor(paid / 100), games = [...new Set(orders.map(o => o.game))];
     const visits = db.prepare('SELECT day,restored FROM ny_days WHERE user_id=? ORDER BY day').all(uid);
     let calendar = 0, streak = 0, best = 0, last = -1;
     const opened = {};
@@ -100,16 +119,7 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
       last = v.day;
     }
     const reviews = orders.filter(o => o.reviewed).length, invited = friends(uid,c);
-    // Один счёт = одна покупка для порогов. Игры, отзывы и возвраты остаются у позиций.
-    const purchases = new Map();
-    let largest = 0;
-    for (const o of orders) {
-      const key = o.cartId || o.id, total = (purchases.get(key) || 0) + o.amt;
-      purchases.set(key,total);
-      largest = Math.max(largest,total);
-    }
-    const levels = { tg:1, first:+(largest >= 300), c500:+(largest >= 500),
-      c2500:+(largest >= 2500), games:+(games.length >= 3), s7:+(best >= 7),
+    const levels = { tg:1, ...thresholds, games:+(games.length >= 3), s7:+(best >= 7),
       ny:+rows.some(o => o.ny_paid_at >= NY-DAY && o.ny_paid_at < NY+2*DAY),
       trees:+(rows.some(o => o.ny_paid_at < NY) && rows.some(o => o.ny_paid_at >= NY)),
       friend:Math.min(invited,5), review:Math.min(reviews,3) };
@@ -162,15 +172,18 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
     checkedAt=now;
     return warnings=pending;
   }
-  function state(user) {
+  function state(user, ctx) {
     const c = config(), now = clock();
     if (!c) return { enabled:false };
     const uid = user?.id, m = uid && member(uid);
     const pool = stock(c);
+    const check = uid && !user.isAdmin && now>=c.starts && now<allowUntil(c,m)
+      ? access.observe(uid,ctx,!!m,now) : null;
     const open = m && pending(uid);
     const changes = db.prepare(`SELECT at,action,details FROM ny_changes WHERE action IN ('fund','pause','resume') ORDER BY id DESC`)
       .all().map(r => ({ action:r.action, at:r.at, ...parse(r.details) }));
     return { ...schedule(c,m,now), pool, changes, initial:INITIAL, items:IT, shop:SHOP, tiers:TIERS, super:SUPER, delayed:Object.keys(delays(now)),
+      blocked:access.blocked(check), manualReview:!!check,
       signedIn:!!uid, admin:!!user?.isAdmin, linked:!!uid && !!telegram(uid), tg:!!m, cap:CAP,
       wallet:uid ? bonus.balance(uid) : { amount:0 }, ...(m ? { ...progress(uid,c,m,now), fair:proof(uid),
         pending:open ? { id:open.id, tier:getTier(open.tier), roll:open.roll, n:open.nonce, left:parse(open.stock), chance:distribution(parse(open.stock)).odds[open.tier] } : null,
@@ -181,7 +194,13 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
     if (!c) return { enabled:false };
     const m = user && member(user.id);
     const s = { ...schedule(c,m,now), remaining:stock(c).left.reduce((a,b)=>a+b,0) };
+    if (user) s.blocked = access.blocked(access.get(user.id));
     if (!m) {
+      // Корзина учитывает и покупки за период акции до подтверждения участия.
+      if (s.active && user && !user.isAdmin && !s.blocked) {
+        const { paid, thresholds } = purchaseStats(user.id,c);
+        Object.assign(s,{ paid, thresholds });
+      }
       // Даже за пределами обычного срока участник с поздним возвратом должен
       // видеть возможность списать бонусы в любой карточке товара.
       if (!user && now>=BONUS_END) s.keepWallet = !!db.prepare(`SELECT 1 FROM ny_credits WHERE remaining>0 AND expires>?
@@ -189,7 +208,7 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
       return s;
     }
     const p = progress(user.id,c,m,now);
-    return { ...s, joined:true, points:p.pts, keys:p.keys, wallet:bonus.balance(user.id),
+    return { ...s, joined:true, paid:p.paid, points:p.pts, keys:p.keys, wallet:bonus.balance(user.id),
       thresholds:{ first:p.levels.first, c500:p.levels.c500, c2500:p.levels.c2500 },
       review:!!db.prepare("SELECT 1 FROM ny_awards WHERE user_id=? AND state IN ('review','hold')").get(user.id) };
   }
@@ -287,10 +306,15 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
       const game = getGame(it.gameId);
       details = recipient(it,contact,game,httpError);
     }
-    const review = price>=CHECK || !!p.frozen || !!p.debt || !!delays(now)[item];
+    const target = access.recipient(uid,it,details);
+    // Обмен на снежинку не выдаёт ценность. Проверяется сам приз, включая
+    // бонусы и автоматический выбор при истечении срока.
+    const review = price>=CHECK || !!p.frozen || !!p.debt || !!delays(now)[item]
+      || (item!=='key' && (!!access.get(uid) || !!target?.earlier || p.paid<minimum(member(uid))));
     const row = db.prepare(`INSERT INTO ny_awards(user_id,origin,gift_id,item,price,points,contact,state,created,updated)
       VALUES(?,?,?,?,?,?,?,?,?,?) RETURNING *`).get(uid,origin,gift?.id || null,item,price,points,details ? JSON.stringify(details) : null,
         review ? 'review' : 'ready',now,now);
+    if (target) db.prepare('INSERT INTO ny_recipients(award_id,recipient,earlier) VALUES(?,?,?)').run(row.id,target.key,target.earlier);
     if (gift) {
       const claimed = db.prepare('UPDATE ny_gifts SET chosen=?,released=? WHERE id=? AND chosen IS NULL AND user_id=?')
         .run(row.id,+release,gift.id,uid);
@@ -326,7 +350,8 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
     if (b.action === 'day') return takeDay(uid,c,m,p,b.day,now);
     if (b.action === 'task') return task(uid,c,p,b.task,now);
     if (gift) fail('Сначала выберите приз из открытого подарка.');
-    if (!p.paid) fail('Нужна выполненная покупка за время акции.');
+    if (p.paid<minimum(m)) fail(minimum(m)===1 ? 'Нужна выполненная покупка за время акции.'
+      : 'Нужна покупка или несколько выполненных заказов на общую сумму от '+REWARD_MIN+' ₽. Осталось '+(REWARD_MIN-p.paid)+' ₽.');
     if (p.debt) fail('После возврата не хватает баллов или снежинок. Новые начисления восстановят остаток.');
     if (p.wonV>=CAP) fail('Лимит призов исчерпан.');
     if (b.action === 'open') return open(uid,c,p,b,now);
@@ -338,21 +363,27 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
     fail('Неизвестное действие.');
   }
 
-  function perform(user,b) {
+  function perform(user,b,ctx) {
     if (!b || typeof b.token!=='string' || !/^[\w-]{12,90}$/.test(b.token)) fail('Повторите действие на странице акции.');
-    return inTx(() => {
+    const response = inTx(() => {
+      const now = clock(), c = config(), m = member(user.id);
+      if (c && now>=c.starts && now<allowUntil(c,m) && !user.isAdmin && !user.isBanned &&
+          access.blocked(access.observe(user.id,ctx,!!m,now))) return null;
       const fingerprint = digest(JSON.stringify(b));
       const prev = db.prepare('SELECT digest,result FROM ny_actions WHERE user_id=? AND token=?').get(user.id,b.token);
       if (prev) {
         if (prev.digest!==fingerprint) fail('Идентификатор уже использован для другого действия.');
         return { ...parse(prev.result), repeat:true };
       }
-      const now = clock();
-      const result = action(user,config(),b,now);
+      const result = action(user,c,b,now);
+      if (b.action==='join') access.join(user.id,ctx);
       db.prepare('INSERT INTO ny_actions(user_id,token,action,digest,result,at) VALUES(?,?,?,?,?,?)')
         .run(user.id,b.token,b.action,fingerprint,JSON.stringify(result),now);
       return result;
     });
+    // Отказ не откатывает обнаруженное совпадение при прямом POST.
+    if (!response) fail(duplicate,'WINTER_DUPLICATE');
+    return response;
   }
 
   function flags(uid) {
@@ -365,6 +396,9 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
       ON b.user_id<>a.user_id AND b.contact=a.contact WHERE a.user_id=? AND a.contact IS NOT NULL LIMIT 20`).all(uid);
     const list = [...new Set(matches.map(r => (r.kind==='ip' ? 'IP' : 'Браузер') + ' с #' + r.uid)
       .concat(same.map(r => 'Получатель с #' + r.uid)))];
+    const check = access.get(uid);
+    if (check) list.unshift((access.blocked(check) ? 'Участие закрыто' : 'Ручная выдача')+' · '+
+      ({ip:'IP',dev:'Браузер',both:'IP и браузер'})[check.reason]+' с #'+check.earlier);
     if (hasIssue(uid)) list.push('Проверить возврат пополнения');
     return list;
   }
@@ -383,14 +417,16 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
         wallet:bonus.balance(m.user_id).amount, manualFreeze:m.frozen, debt:p.debt, flags:flags(m.user_id), frozen:p.frozen, until:allowUntil(c,m) };
     });
     const orders = db.prepare(`SELECT id,status,sup_status,ny_award FROM orders WHERE ny_award IS NOT NULL`).all();
-    const prizes = db.prepare(`SELECT * FROM ny_awards WHERE item<>'key' ORDER BY id DESC`).all()
+    const prizes = db.prepare(`SELECT a.*,r.earlier AS sameRecipient FROM ny_awards a
+      LEFT JOIN ny_recipients r ON r.award_id=a.id WHERE a.item<>'key' ORDER BY a.id DESC`).all()
       .map(x => ({ ...x, contact:x.contact && parse(x.contact).label, orders:orders.filter(o=>o.ny_award===x.id) }));
     const history = db.prepare('SELECT * FROM ny_changes ORDER BY id DESC LIMIT 150').all().map(r => ({ ...r, details:parse(r.details) }));
     const incidents = db.prepare('SELECT * FROM ny_incidents WHERE resolved IS NULL').all();
     const giftCost = db.prepare(`SELECT coalesce(sum(sup_cost_rub),0) rub, coalesce(sum(CASE WHEN sup_cost_rub IS NULL THEN sup_cost_usd END),0) usd FROM orders
       WHERE ny_award IS NOT NULL AND sup_status='completed'`).get();
     const spent = db.prepare(`SELECT coalesce(sum(ny_bonus),0) n FROM orders WHERE ny_bonus>0 AND status IN ('paid','processing','done')`).get().n;
-    return { ...schedule(c,null,now), pool, people, prizes, history, incidents, giftCost, spent, warnings:delays(now),
+    const duplicates = db.prepare("SELECT user_id,earlier FROM ny_matches WHERE reason='both' AND allowed=0 ORDER BY at DESC").all();
+    return { ...schedule(c,null,now), pool, people, prizes, history, incidents, duplicates, budget:budget.snapshot(), giftCost, spent, warnings:delays(now),
       tiers:TIERS, items:IT, initial:INITIAL, reviewCount:reviewCount(),
       opened:db.prepare('SELECT count(*) n FROM ny_gifts').get().n,
       waiting:db.prepare('SELECT count(*) n FROM ny_gifts WHERE chosen IS NULL').get().n };
@@ -404,6 +440,7 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
     if (a.user_id===admin.id) fail('Нельзя одобрить собственную заявку.');
     const check = ['review','hold'].includes(a.state);
     if (b.action==='approve' && check) {
+      if (access.blocked(access.get(a.user_id))) fail('Сначала проверьте совпадение аккаунтов.');
       if (member(a.user_id)?.frozen || hasIssue(a.user_id)) fail('Сначала завершите проверку участника.');
       if (db.prepare('SELECT is_banned FROM users WHERE id=?').get(a.user_id)?.is_banned) fail('Аккаунт заблокирован.');
       issue(a,now);
@@ -473,6 +510,12 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
         if (!issue) fail('Уведомление уже закрыто.');
         allowMore(issue.user_id,now);
         details = { ref:b.ref, uid:issue.user_id, note };
+      } else if (b.action==='allowAccount') {
+        if (!note || !Number.isSafeInteger(b.uid) || b.uid===admin.id) fail('Укажите участника и основание проверки.');
+        const changed = db.prepare("UPDATE ny_matches SET allowed=1 WHERE user_id=? AND reason='both' AND allowed=0").run(b.uid);
+        if (!changed.changes) fail('Блокировка уже снята или отсутствует.');
+        if (member(b.uid)) allowMore(b.uid,now);
+        details = { uid:b.uid,note };
       } else if (['freeze','unfreeze','extend','restore'].includes(b.action)) {
         const m = member(b.uid);
         if (!m || !note) fail('Проверьте участника и укажите причину.');
@@ -531,5 +574,5 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
     const c = config(), m = c && member(uid);
     return !!m && clock()<allowUntil(c,m);
   }
-  return { state,summary,perform,manage,dashboard,reviewCount,expire,dispatch,paidAt,locked,bonus,incident };
+  return { state,summary,perform,manage,dashboard,reviewCount,expire,dispatch,paidAt,locked,bonus,incident,notifyBudget:budget.notify };
 }

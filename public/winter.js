@@ -96,7 +96,7 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
       selected = null; special = null; previousGift = data.pending?.id;
       if (previousGift) tab = 'chest';
     }
-    st = { wonV:0,pts:0,keys:0,paid:0,orders:[],games:[],won:[],opened:{},cl:{},wk:{},levels:{},freeDays:[],
+    st = { rewardMin:FIRST_MIN, wonV:0,pts:0,keys:0,paid:0,orders:[],games:[],won:[],opened:{},cl:{},wk:{},levels:{},freeDays:[],
       revCl:0,frCl:0,friends:0,reviews:0,rest:0, ...data, pop:result.day,
       mode:data.pending ? 'prize':'ready',tier:data.pending?.tier, roll:data.pending,openChance:data.pending?.chance,
       s7:data.s7 ? 2 : data.best>=7 ? 1:0,s14:data.s14 ? 2 : data.best>=14 ? 1:0,
@@ -142,11 +142,13 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
   const restoreWhy = d => (!st.join || d < st.join ? 'до участия в ивенте — такие дни не возвращаются'
     : free(d) ? '' : st.rest >= RESTORE_MAX ? `вернуть можно не больше ${RESTORE_MAX} дней за ивент` : '');
   const restoreLeft = () => RESTORE_MAX - st.rest;
+  const toUnlock = () => Math.max(0,st.rewardMin - st.paid);
+  const unlockText = () => `До обмена баллов и открытия подарков осталось купить на ${rub(toUnlock())}. Учтено ${rub(st.paid)} из ${rub(st.rewardMin)}.`;
   function chestBlock() {
     if (lockText()) return lockText();
     if (!hasStock()) return 'Подарки закончились. Снежинки остались на счёте.';
     if (!st.tg) return 'Подтвердите участие с привязанным Telegram.';
-    if (!st.paid) return `После покупки от ${rub(FIRST_MIN)} заберите 2 снежинки в заданиях — хватит на подарок. Подходит и меньшая покупка, если снежинки уже есть.`;
+    if (toUnlock()) return unlockText();
     if (!st.fair?.hash) return 'Готовим ключ для следующего открытия…';
     if (st.wonV >= CAP) return `Лимит призов на человека — ${rub(CAP)} за ивент — исчерпан.`;
     return '';
@@ -246,8 +248,8 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
     }).join('');
   }
   function renderShop() {
-    const lock = lockText() || (!st.tg ? 'Для обмена привяжите Telegram и сделайте первую покупку по условиям акции.'
-      : !st.paid ? 'Обмен откроется после первой покупки по условиям акции.'
+    const lock = lockText() || (!st.tg ? `Подтвердите участие и наберите ${rub(st.rewardMin)} покупками за время акции.`
+      : toUnlock() ? unlockText()
       : st.mode !== 'ready' ? 'Сначала выберите приз в открытом подарке.' : '');
     $('#shopLock').hidden = !lock;
     $('#shopLock').textContent = lock;
@@ -286,7 +288,7 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
       btn.disabled = lack > 0 || !!block;
       btn.textContent = block
         ? lockText() || !hasStock() ? 'Открытие недоступно' : !st.tg ? 'Нужно участие'
-          : !st.paid ? 'После первой покупки' : capLeft() <= 0 ? 'Лимит исчерпан' : 'Готовим ключ…'
+          : toUnlock() ? `После покупок на ${rub(st.rewardMin)}` : capLeft() <= 0 ? 'Лимит исчерпан' : 'Готовим ключ…'
         : lack > 0 ? `Не хватает ${lack}${NB}${keyG(lack)}` : 'Открыть подарок';
       $('#fairLine').innerHTML = `${ico('shield')}<button type="button" class="lnk" data-fair>Как проверить результат открытия</button>`;
       return;
@@ -334,7 +336,7 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
     const menu = $('[data-nav="winter"]');
     if (menu) menu.hidden = data.now<data.start;
     wallet(data.wallet || empty());
-    const joined = data.joined || data.tg;
+    const joined = !data.blocked && (data.joined || data.tg);
     chip.hidden = !joined || (!data.canClaim && !data.wallet?.amount && !data.paused && !data.review);
     const value = data.wallet?.amount || 0;
     chip.querySelector('b').textContent = num(data.points ?? data.pts ?? 0);
@@ -359,13 +361,13 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
       $('#nyPitch').textContent = data.paused
         ? 'Акция приостановлена. Новые оплаты не участвуют. Ранее открытые подарки и полученные призы сохранены.'
         : remaining===0 ? 'Свободные подарки закончились. Ранее открытые подарки сохранены. Проверьте награды за баллы и состояние фонда.'
-        : `За каждые ${rub(KEY_RUB)} покупок получайте снежинку. Соберите пять и откройте подарок с донатом, пополнением Steam или бонусами. Уровень случайный, приз выбираете вы.`;
+        : `Получайте снежинку за каждые ${rub(KEY_RUB)} покупок. Для подарка нужны ${CHEST_KEYS} снежинок и покупки на ${rub(data.rewardMin)} в сумме. Уровень случайный, приз выбираете вы.`;
     }
   }
 
   function gate() {
     const box = $('#tgGate');
-    box.hidden = st.tg || !st.active && st.signedIn;
+    box.hidden = st.blocked || st.tg || !st.active && st.signedIn;
     if (box.hidden) { box.innerHTML = ''; return; }
     const label = !st.signedIn ? 'Войти' : !st.linked ? 'Привязать Telegram' : 'Участвовать';
     const title = st.admin ? 'Просмотр для администратора' : !st.active ? 'Уже участвовали в акции?' :
@@ -446,7 +448,11 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
   }
   function render() {
     $('#nyLoading').hidden = true;
-    $('#nyPanels').hidden = false;
+    $('#nyPanels').hidden = st.blocked;
+    $('#nyBlocked').hidden = !st.blocked;
+    $('.evh').hidden = st.blocked;
+    $('#nyUnlock').textContent = !st.tg ? `Открывать подарки и тратить баллы можно после покупок на ${rub(st.rewardMin)} в сумме.`
+      : toUnlock() ? unlockText() : `Учтено покупок на ${rub(st.paid)}. Условие для обмена баллов и открытия подарков выполнено.`;
     const left = DAYS-st.day+1, n = streak(), ok = st.tg && !st.admin && st.canClaim && !st.frozen;
     const points = `${num(st.pts)}${NB}${ptsW(Math.abs(st.pts))}`;
     for (const balance of $$('[data-pts]')) {
@@ -468,10 +474,11 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
       st.frozen && 'Проверка участия. '+(st.frozen||'')+' Обратитесь в поддержку по номеру заказа.',
       st.debt && 'После возврата получился отрицательный остаток. Дальнейшие начисления восполнят его.',
     ].filter(Boolean);
-    notice.textContent = info.join(' '); notice.hidden = !info.length;
+    if (st.manualReview && !st.blocked) info.push('Обнаружено совпадение сети или браузера. Вы можете участвовать. Выдачу призов проверит поддержка.');
+    notice.textContent = info.join(' '); notice.hidden = st.blocked || !info.length;
     $('#bdCal').hidden = !(ok && (!st.opened[st.day] && !ended() || st.s7===1 || st.s14===1 && st.paid>=SUPER_MIN && capLeft()>0));
     $('#bdTasks').textContent = ok && canCount() || '';
-    $('#bdShop').textContent = ok && st.paid && !st.pending && SHOP.filter(r=>st.pts>=r.price && IT[r.id] && IT[r.id].v<=capLeft()).length || '';
+    $('#bdShop').textContent = ok && !toUnlock() && !st.pending && SHOP.filter(r=>st.pts>=r.price && IT[r.id] && IT[r.id].v<=capLeft()).length || '';
     $('#bdKeys').textContent = st.keys ? num(st.keys) : '';
     gate(); history(); renderCal(); renderTasks(); renderShop(); renderStage(); renderKeys(); renderFair();
     for (const b of $$('[data-claim]')) b.disabled = !ok;
@@ -524,7 +531,7 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
     }
   }
   async function act(action, args = {}) {
-    if (busy || !active) return;
+    if (busy || !active || st?.blocked) return;
     const key = ++version, opening = action==='open';
     busy = true;
     root.setAttribute('aria-busy','true');
@@ -596,6 +603,7 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
     if (!st.linked) return connect();
     const accept = st.rules;
     confirmBox('Участие в акции',`<p>Один Telegram закрепляется за одним участником до конца акции. Заказы за время акции уже учитываются, календарь доступен со дня вступления.</p>
+      <p>Для обмена баллов и открытия подарков нужны выполненные покупки на <b>${rub(st.rewardMin)} в сумме</b>. Можно оплатить по отдельности. Участвовать можно с одного аккаунта.</p>
       <p>Подарки распределяются случайно. Фонд ограничен, его размер может меняться. Организатор вправе приостановить акцию.</p>
       <label class="ny-check"><input required type="checkbox" name="confirm"><span>Принимаю <a href="/new-year#rules" target="_blank" rel="noopener">правила</a>, соответствую требованиям участия и возраста. При необходимости у меня есть письменное согласие законного представителя.</span></label>`,
       'Подтверждаю',()=>act('join',{accept}));
@@ -623,11 +631,11 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
     const field = (name, f) => `<label>${esc(f.label)}${f.options
       ? `<select required name="${name}"><option value="">Выберите</option>${f.options.map(([k,label])=>`<option value="${esc(k)}">${esc(label)}</option>`).join('')}</select>`
       : `<input required name="${name}" maxlength="120" type="${f.format==='email'?'email':'text'}" placeholder="${esc(f.placeholder||'')}" autocomplete="off" spellcheck="false">`}</label>`;
-    const contact = g ? `<p>Проверьте регион и данные. Никому не передавайте пароль или коды входа.</p>${field('account',g.field)}${extra.map((f,i)=>field('extra'+i,f)).join('')}` : '';
+    const contact = g ? `<p>Проверьте регион и данные. Никому не передавайте пароль или коды входа. Если получатель совпадёт с получателем у другого участника, выдачу проверит поддержка.</p>${field('account',g.field)}${extra.map((f,i)=>field('extra'+i,f)).join('')}` : '';
     confirmBox(product ? 'Обменять баллы?' : 'Подтвердите выбор',`<div class="ny-prize-item">${gimg(it.g)}<span><b>${it.t}</b><small>${itSub(it)}${it.region ? ' · '+it.region : ''}</small></span></div>
       ${product ? `<p>Спишем ${num(product.price)} баллов из ${num(st.pts)}.</p>` : ''}
       <p>Из лимита призов вычтем <b>${rub(it.v)}</b>. Останется ${rub(capLeft()-it.v)}.</p>
-      ${it.slow ? '<p class="ny-warning">Выдача может занять больше времени. Поддержка проверит доступность. Если товар недоступен, вы сможете снова выбрать награду по правилам акции.</p>' : it.v>=CHECK_FROM || st.frozen || st.debt ? '<p>Заявка пройдёт проверку перед выдачей.</p>' : ''}
+      ${it.slow ? '<p class="ny-warning">Выдача может занять больше времени. Поддержка проверит доступность. Если товар недоступен, вы сможете снова выбрать награду по правилам акции.</p>' : it.v>=CHECK_FROM || st.manualReview || st.frozen || st.debt ? '<p>Заявка пройдёт проверку перед выдачей.</p>' : ''}
       ${contact || '<p>Бонусами можно оплатить товары сайта. Они действуют по 31 января 2027 года или не менее 7 полных дней с выдачи. Вывод деньгами недоступен.</p>'}
       ${g ? '<label class="ny-check"><input type="checkbox" required><span>Данные верны, товар подходит для моего аккаунта.</span></label>' : ''}`,
       'Забрать приз', form => {
@@ -703,7 +711,9 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
       wallet(empty());
       if (root) {
         dialog.close(); dialog.replaceChildren(); root.removeAttribute('aria-busy');
-        for (const el of $$('#nyPanels,#tgGate,#nyHistory,#nyNotice,#fair,.evh-stats')) el.hidden=true;
+        $('.evh').hidden=false;
+        $('#nyUnlock').textContent='';
+        for (const el of $$('#nyBlocked,#nyPanels,#tgGate,#nyHistory,#nyNotice,#fair,.evh-stats')) el.hidden=true;
         for (const el of $$('#stPts span,#stKeys span,#stStreak span,#nyFeedback,#nyHistory,#fbRes,#fbHash')) el.replaceChildren();
         $('#nyLoading').hidden=false;
       }

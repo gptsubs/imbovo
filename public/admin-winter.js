@@ -12,7 +12,7 @@ window.renderWinterAdmin = async function({box,esc,rub,toast,STATUS,current,stat
   const number = n => Number(n).toLocaleString('ru-RU',{maximumFractionDigits:2});
   const time = ms => new Date(ms).toLocaleString('ru-RU',{timeZone:'Europe/Moscow',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
   const styles = { classic:'Обычное', auto:'По датам ивента', holiday:'Новогоднее' };
-  const label = {pause:'Пауза',resume:'Возобновление',fund:'Остатки',approve:'Выдача',hold:'Уточнение',return:'Повторный выбор',freeze:'Проверка участия',unfreeze:'Снятие проверки',extend:'Продление',restore:'Восстановление дня',partial:'Коррекция возврата',resolve:'Проверка пополнения завершена'};
+  const label = {allowAccount:'Разрешить участие с ручной проверкой призов',pause:'Пауза',resume:'Возобновление',fund:'Остатки',approve:'Выдача',hold:'Уточнение',return:'Повторный выбор',freeze:'Проверка участия',unfreeze:'Снятие проверки',extend:'Продление',restore:'Восстановление дня',partial:'Коррекция возврата',resolve:'Проверка пополнения завершена'};
   const stateName = {review:'На проверке',hold:'Нужны уточнения',returned:'Возвращено',issued:'Оформлено'};
   const origin = {gift:'Подарок',shop:'За баллы',super:'Суперприз'};
   const btn = (act,title,id='',style='') => `<button type="button" data-ny-act="${act}" data-id="${esc(id)}" class="adm-btn adm-btn-sm ${style}">${title}</button>`;
@@ -32,11 +32,26 @@ window.renderWinterAdmin = async function({box,esc,rub,toast,STATUS,current,stat
       const it = data.items[a.item], p = people.get(a.user_id);
       const orders = a.orders.map(o=>`<small><a target="_blank" rel="noopener" href="/admin.html#order=${encodeURIComponent(o.id)}">${esc(o.id)} · ${STATUS[o.status]}</a></small>`).join('');
       return tr([`№${a.id} · ${origin[a.origin]}<small>${time(a.created)} МСК</small>`,
-        person(p)+flagList(p)+`<small>Учтено покупок на ${rub(p.paid)} · занято ${rub(p.used)} лимита</small>`,
+        person(p)+flagList(p)+`${a.sameRecipient ? '<small class="wa-alert">Совпадает получатель с #'+a.sameRecipient+'</small>':''}<small>Учтено покупок на ${rub(p.paid)} · занято ${rub(p.used)} лимита</small>`,
         `<b>${it ? esc(it.t) : 'Остаток бонусами'}</b><small>${it ? esc(it.gn)+' · ' : ''}${rub(a.price)}${a.points?' · '+number(a.points)+' баллов':''}</small>${esc(a.contact||'')}${data.warnings[a.item]?'<small class="wa-alert">'+esc(data.warnings[a.item])+'</small>':''}`,
         stateName[a.state]+orders+(a.note?' <small>'+esc(a.note)+'</small>':''),
         '<div class="wa-actions">'+actions(a,a.id)+'</div>']);
     }).join(''));
+  }
+  function budgetCard(b) {
+    const pct=b.total*100/b.limit, free=b.limit-b.total;
+    const money=n=>number(n)+' ₽';
+    return `<section class="wa-card" id="waBudget">
+      <div class="wa-line"><h3>Бюджет наград · ${number(pct)}%</h3><b>${money(b.total)} из ${money(b.limit)}</b></div>
+      <progress aria-label="Использование бюджета наград" max="${b.limit}" value="${Math.min(b.limit,b.total)}"></progress>
+      <div class="wa-line"><b>${free>=0 ? 'Свободно '+money(free) : 'Превышение '+money(-free)}</b>
+      <span>Потрачено ${money(b.actual)} · В резерве ${money(b.reserved)}</span></div>
+      <div class="wa-metrics">${metric('Товары из подарков',money(b.by.gift))}${metric('Товары за баллы',money(b.by.shop))}
+      ${metric('Товары за серию 14 дней',money(b.by.super))}${metric('Бонусы всех видов',money(b.by.bonus))}${metric('Ожидают выбора',money(b.by.open))}</div>
+      <p>В расходах учтены подтверждённые закупки и списанные скидки. Резерв включает заявки на проверке, ещё не использованные бонусы и товары по оценке закупки. Без котировки используем номинал. До выбора приза берём самый дорогой доступный вариант уровня.</p>
+      <div class="wa-line"><b>Telegram</b>${b.alerts.map(a=>`<span>${a.percent}% · ${money(a.threshold)} · ${a.sent ? 'отправлено '+time(a.sent) : a.created ? 'в очереди' : 'ожидается'}</span>`).join('')}</div>
+      <p>${!b.configured?'Получатель Telegram не настроен. ':''}Уведомления не приостанавливают выдачу. Реклама и оплаченные товары покупателей в бюджет наград не входят.</p>
+    </section>`;
   }
   function draw(d) {
     if (!valid()) return;
@@ -72,6 +87,11 @@ window.renderWinterAdmin = async function({box,esc,rub,toast,STATUS,current,stat
       </div>
       <p>Номинал включает бонусы и товары по оценке из правил. Закупки показывают расходы по исполненным поставщиками призовым заказам. Потраченные бонусы уже входят в номинал.</p>
     </section>
+    ${budgetCard(d.budget)}
+    ${d.duplicates.length ? `<section class="wa-card"><h3>Приостановлено участие · ${d.duplicates.length}</h3>
+      <p>IP и браузер совпали у разных аккаунтов. После проверки можно восстановить доступ второму аккаунту. Его призы останутся на ручной проверке.</p>
+      ${d.duplicates.map(x=>`<div class="wa-line"><span>${person({id:x.user_id,name:'Аккаунт'})} · первый участник #${x.earlier}</span>
+      ${btn('allowAccount','Разрешить участие',x.user_id)}</div>`).join('')}</section>` : ''}
     <section class="wa-card" id="waStyle">
       <div class="wa-line"><h3>Оформление сайта</h3>
         <div class="wa-actions" role="group" aria-label="Оформление сайта">
@@ -90,7 +110,7 @@ window.renderWinterAdmin = async function({box,esc,rub,toast,STATUS,current,stat
     </section>
     <section class="wa-card"><h3>Требуют проверки · ${d.reviewCount}</h3>
       ${inc}${queue.length ? prizeRows(queue) : '<p>Заявок на выдачу нет.</p>'}
-      <p>Совпадение сети, браузера или получателя — повод проверить историю вручную. Само по себе оно не доказывает нарушение. Комментарий к заявке увидит покупатель.</p>
+      <p>При совпадении сети, браузера или получателя у разных участников сверяйте историю заказов. Одно совпадение не доказывает нарушение. Комментарий к заявке увидит покупатель.</p>
     </section>
     <details class="wa-card" id="waPrizes"><summary>Все призы · ${d.prizes.length}</summary>${prizeRows(d.prizes)}</details>
     <details class="wa-card" id="waPeople"><summary>Участники · ${users.length}</summary>

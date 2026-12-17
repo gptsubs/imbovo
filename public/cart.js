@@ -80,9 +80,9 @@ window.createStoreCart = function ({ byId,icon,rub,esc,toast,newReqKey,getUser,l
     const key=draft.reqKey;
     API.quoteCart(request(false)).then(q=>{
       if (!q.event || q.event.preview || notice.hidden || key!==draft.reqKey) return;
-      const { next }=goalsFor(q);
+      const { next, unlock }=goalsFor(q);
       const note=document.createElement('small');
-      note.textContent='В зачёт акции '+rub(q.eventAmount)+(next ? ' · до '+rub(next[0])+' ещё '+rub(next[0]-q.eventAmount) : '');
+      note.textContent='В зачёт акции '+rub(q.eventAmount)+(unlock ? ' · '+unlock : next ? ' · до задания на '+rub(next[0])+' ещё '+rub(next[0]-q.eventAmount) : '');
       notice.appendChild(note);
     }).catch(()=>{});
 
@@ -129,11 +129,15 @@ window.createStoreCart = function ({ byId,icon,rub,esc,toast,newReqKey,getUser,l
   }
   function goalsFor(q) {
     const goals=[[300,'first'],[500,'c500'],[2500,'c2500']];
-    return { goals, next:goals.find(([min,key])=>!q.event.levels[key] && min>q.eventAmount) };
+    const missing=q.event.rewardMin-q.event.paid;
+    const unlock=missing>0 && !q.event.preview ? (missing>q.eventAmount
+      ? 'до доступа к наградам ещё '+rub(missing-q.eventAmount)
+      : 'после выдачи суммы хватит для доступа к наградам') : '';
+    return { goals, unlock, next:goals.find(([min,key])=>!q.event.levels[key] && min>q.eventAmount) };
   }
   function eventInfo(q) {
     if (!q.event) return '';
-    const n=q.eventAmount, {goals,next}=goalsFor(q);
+    const n=q.eventAmount, {goals,unlock,next}=goalsFor(q);
     const reached=goals.some(([min,key])=>!q.event.levels[key] && min<=n);
     const hint=next ? `Ещё <b>${rub(next[0]-n)}</b> до задания на ${rub(next[0])}`
       : reached ? 'Суммы хватает для всех трёх заданий' : 'Все три порога уже достигнуты';
@@ -141,7 +145,8 @@ window.createStoreCart = function ({ byId,icon,rub,esc,toast,newReqKey,getUser,l
       <strong>${rub(n)}</strong></div>
       <div class="cart-goals">${goals.map(([v,key])=>`<span class="${q.event.levels[key]?'met':n>=v?'ready':''}">
         ${q.event.levels[key] || n>=v ? svg('check'):''}${rub(v)}</span>`).join('')}</div>
-      <p>${hint}</p><small>Зачтём после выдачи. Считаем сумму после скидок без бонусов, комиссии и пополнения Steam.</small>
+      ${unlock ? '<p>'+unlock[0].toUpperCase()+unlock.slice(1)+'.</p>' : ''}
+      <p>${hint}${next ? " за один заказ" : ""}.</p><small>Зачтём после выдачи. Считаем сумму после скидок без бонусов, комиссии и пополнения Steam.</small>
       ${q.event.preview ? '<small>Тестовые платежи и покупки администраторов не участвуют.</small>' :
         !q.event.joined ? '<a href="/new-year">Вступить в акцию</a>' : ''}</section>`;
   }

@@ -5,7 +5,7 @@ export const DAY = 86_400_000, MSK = 3 * 3600_000;
 export const END = Date.parse('2027-01-11T00:00:00+03:00');
 export const BONUS_END = Date.parse('2027-02-01T00:00:00+03:00');
 export const CAP = 2500, CHECK = 250, KEYS = 5, RESTORES = 3;
-export const RULES = 'ny-2027.1';
+export const RULES = 'ny-2027.2', REWARD_MIN = 300;
 export const midnight = ms => Math.floor((ms + MSK) / DAY) * DAY - MSK;
 export const day = (ms, start) => Math.floor((midnight(ms) - midnight(start)) / DAY) + 1;
 export const doorPoints = ms => ['2026-12-31','2027-01-07'].includes(new Date(ms + MSK).toISOString().slice(0,10)) ? 30 : 15;

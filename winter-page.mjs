@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { DAY, KEYS, MSK, midnight } from './winter-rules.mjs';
+import { DAY, KEYS, MSK, REWARD_MIN, midnight } from './winter-rules.mjs';
 
 const read = file => readFileSync(new URL(`./winter/${file}.html`, import.meta.url), 'utf8');
 const symbols = read('symbols'), banner = read('banner');
@@ -42,7 +42,7 @@ export function winterPage(html, s, direct = false) {
   const weeks = [];
   for (let d=midnight(s.start);d<s.end;d+=7*DAY) weeks.push(short.format(d)+'–'+short.format(Math.min(s.end-1,d+6*DAY)));
   const fields = {
-    giftKeys:KEYS,
+    giftKeys:KEYS, rewardMin:REWARD_MIN,
     start:day.format(s.start), short:date.format(s.start),
     full:`${day.format(s.start)} ${new Date(s.start+MSK).getUTCFullYear()} года, ${time.format(s.start)}`,
     weeks:weeks.join(', '),

@@ -635,6 +635,10 @@ body.adm{min-height:100vh}
 .wa-line+.wa-line{margin-top:9px}
 .wa-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:9px}
 .wa-metrics>div{border-radius:15px;background:var(--field);display:grid;gap:6px;padding:13px}
+#waBudget progress{display:block;width:100%;height:12px;accent-color:var(--lime-2);margin:12px 0}
+#waBudget .wa-line{font-size:13px;overflow-wrap:anywhere}
+#waBudget .wa-metrics{margin-top:14px}
+#waBudget .wa-metrics b{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .wa-metrics b{font-size:19px;letter-spacing:-.03em}
 .wa-metrics small{font-size:12px;color:var(--muted)}
 .wa-card .adm-table{border-radius:13px;margin:12px 0}
