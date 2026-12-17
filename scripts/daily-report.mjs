@@ -153,7 +153,10 @@ async function metrika(cfg, date) {
   const goals = (await api(`/management/v1/counter/${ids}/goals`)).goals || [];
   const goalId = ident => goals.find(g => (g.conditions || []).some(c => c.url === ident))?.id;
   const gOrder = goalId('order_create'), gSignup = goalId('signup');
-  const base = { ids, accuracy: 'full', lang: 'ru', filters: "ym:s:isRobot=='No'", limit: 100 };
+  // Роботов отсекает сам счётчик (filter_robots = 2), фильтр isRobot — для надёжности там, где Метрика его принимает.
+  // Со страницей входа и поисковой фразой Метрика на любой фильтр isRobot отвечает пустым списком — там его нет.
+  const all = { ids, accuracy: 'full', lang: 'ru', limit: 100 };
+  const base = { ...all, filters: "ym:s:isRobot=='No'" };
   const d1 = addDays(date, -14);
   const metrics = ['ym:s:visits', 'ym:s:users', 'ym:s:newUsers', 'ym:s:bounceRate', 'ym:s:avgVisitDurationSeconds', gOrder && `ym:s:goal${gOrder}reaches`, gSignup && `ym:s:goal${gSignup}reaches`].filter(Boolean);
   const daily = await api('/stat/v1/data', { ...base, dimensions: 'ym:s:date', metrics: metrics.join(','), date1: d1, date2: date });
@@ -168,8 +171,9 @@ async function metrika(cfg, date) {
     ((days[k] ||= {}).src ||= {})[t] = r.metrics[0];
   }
   const engines = await api('/stat/v1/data', { ...base, dimensions: 'ym:s:lastSearchEngineRoot', metrics: 'ym:s:visits', date1: date, date2: date, filters: "ym:s:isRobot=='No' AND ym:s:lastTrafficSource=='organic'" });
-  const pages = await api('/stat/v1/data', { ...base, dimensions: 'ym:s:startURL', metrics: 'ym:s:visits', date1: date, date2: date, sort: '-ym:s:visits', limit: 5 });
-  const phrases = await api('/stat/v1/data', { ...base, dimensions: 'ym:s:lastSearchPhrase', metrics: 'ym:s:visits', date1: addDays(date, -6), date2: date, sort: '-ym:s:visits', limit: 8 });
+  // Входы — по пути страницы: в полном адресе Яндекс дописывает свою метку (?etext=…), и каждый визит выглядел бы отдельной страницей.
+  const pages = await api('/stat/v1/data', { ...all, dimensions: 'ym:s:startURLPath', metrics: 'ym:s:visits', date1: date, date2: date, sort: '-ym:s:visits', limit: 5 });
+  const phrases = await api('/stat/v1/data', { ...all, filters: "ym:s:lastTrafficSource=='organic'", dimensions: 'ym:s:lastSearchPhrase', metrics: 'ym:s:visits', date1: addDays(date, -6), date2: date, sort: '-ym:s:visits', limit: 8 });
   return {
     days,
     engines: (engines.data || []).map(r => ({ name: r.dimensions[0].name || 'не определено', visits: r.metrics[0] })),
@@ -344,7 +348,7 @@ function compose(date, F) {
     if (srcLine) L.push('• Откуда: ' + srcLine);
     const prevOrg = dd(prev).src?.organic ?? 0, wkOrg = avg(week.map(d => dd(d).src?.organic ?? 0));
     L.push(`• Из поиска ${cmp(s.organic || 0, prevOrg, wkOrg)}${M.engines.length ? ': ' + M.engines.map(e => `${e.name} ${fmt(e.visits)}`).join(', ') : ''}`);
-    if (M.pages.length) L.push('• Входы: ' + M.pages.map(p => `${p.url} ${fmt(p.visits)}`).join(' · '));
+    if (M.pages.length) L.push('• Входы: ' + M.pages.map(p => `${p.url === '/' ? 'главная' : p.url} ${fmt(p.visits)}`).join(' · '));
     if (M.phrases.length) L.push('• Фразы из поиска за 7 дней: ' + M.phrases.slice(0, 5).map(p => `«${p.phrase}» ${fmt(p.visits)}`).join(', '));
   }
 
