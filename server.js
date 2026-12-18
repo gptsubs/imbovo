@@ -5,7 +5,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
-import { createSupport } from './support.mjs';
+import { createSupport, ALBUM_DELAY } from './support.mjs';
+import { serveSupportFile, SUPPORT_CHUNK } from './support-media.mjs';
 import { winterPage, holidayPage } from './winter-page.mjs';
 import { createCartPayments, priceCart, digestCart, CART_LIMIT } from './cart.mjs';
 import { createWinter } from './winter.mjs';
@@ -3956,7 +3957,18 @@ async function refundAdjustment(o, body) {
   }
   return { refunded: o.amount };
 }
-const support = createSupport({ db, inTx, tgCall, operator: TG_HELPDESK, adminChat: TG_SUPPORT_CHAT, httpError });
+const support = createSupport({ db, inTx, tgCall, operator: TG_HELPDESK, adminChat: TG_SUPPORT_CHAT, httpError,
+  uploadDir: path.join(path.dirname(DB_PATH), 'support-uploads') });
+const supportActor = user => user.id + ':' + user.sess.id;
+function receiveSupport(msg) {
+  const result = support.receive(msg);
+  if (result === 'customer' || result === 'operator' || result === 'album') {
+    // Собираем части одного альбома. Интервал очереди также подхватит их после перезапуска.
+    if (msg.media_group_id) setTimeout(runSupportQueue, ALBUM_DELAY + 25).unref();
+    else runSupportQueue();
+  }
+  return result;
+}
 function runSupportQueue() {
   if (TG_TOKEN) support.flush().catch(e => console.error('support queue:', e.code || 'error'));
 }
@@ -4008,11 +4020,12 @@ const escHtml = s => String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<'
 async function tgCall(method, payload) {
   if (!TG_TOKEN) return null;
   const send = async body => {
+    const multipart = body instanceof FormData;
     const r = await fetch(`https://api.telegram.org/bot${TG_TOKEN}/${method}`, {
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(multipart ? 90000 : 15000),
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
+      headers: multipart ? {} : { 'Content-Type': 'application/json' },
+      body: multipart ? body : JSON.stringify(body),
     });
     const j = await r.json().catch(() => ({}));
     return { ok: r.ok && j.ok, status: r.status, j };
@@ -4126,6 +4139,8 @@ async function handleTelegramUpdate(u) {
     const chatId = String(cq.message?.chat?.id || '');
     const data = String(cq.data || '');
 
+    if (await support.answerButton(cq)) return;
+
     // Админ меняет статус заказа прямо из Telegram
     if (data.startsWith('ord:') && TG_SUPPORT_CHAT && chatId === TG_SUPPORT_CHAT) {
       const [, nextStatus, orderId] = data.split(':');
@@ -4186,7 +4201,7 @@ async function handleTelegramUpdate(u) {
   const text = (msg.text || msg.caption || '').trim();
 
   // Команда /myid — помогает владельцу узнать ID чата/группы для TELEGRAM_SUPPORT_CHAT_ID
-  if (/^\/myid(@\w+)?$/i.test(text)) {
+  if (msg.text && !msg.reply_to_message && /^\/myid(@\w+)?$/i.test(text)) {
     await tgCall('sendMessage', {
       chat_id: chatId, parse_mode: 'HTML',
       text: `${tgEmoji('vaigame')} ID этого чата: <code>${escHtml(chatId)}</code>\n<blockquote>Укажите его в <code>TELEGRAM_SUPPORT_CHAT_ID</code> на сервере, чтобы получать заказы и отвечать клиентам.</blockquote>`,
@@ -4196,10 +4211,10 @@ async function handleTelegramUpdate(u) {
 
   // Принимаем ответ только на конкретное сообщение бота в настроенном чате.
   if (chatId === TG_HELPDESK) {
-    const result = support.receive(msg);
-    if (result === 'operator') runSupportQueue();
+    if (await support.replyCommand(msg)) return;
+    const result = receiveSupport(msg);
     if (result === 'unlinked' && (msg.chat.type === 'private' || msg.reply_to_message?.from?.is_bot)) {
-      await tgCall('sendMessage', { chat_id: chatId, text: 'Чтобы ответить клиенту Vaigame, нажмите «Ответить» на его обращении в этом чате. Клиенту ничего не отправлено.' }).catch(() => {});
+      await tgCall('sendMessage', { chat_id: chatId, text: 'Клиенту ничего не отправлено. Нажмите «Ответить» под обращением и ответьте на приглашение бота. Для старого обращения отправьте /reply и его номер.' }).catch(() => {});
     }
     return;
   }
@@ -4217,10 +4232,9 @@ async function handleTelegramUpdate(u) {
     });
     return;
   }
-  if (support.receive(msg) === 'customer') {
-    runSupportQueue();
+  if (receiveSupport(msg) === 'customer') {
     // Подтверждаем запись в базу. Доставка оператору может ещё ожидать повтора.
-    tgCall('sendMessage', { chat_id: chatId, text: 'Сообщение сохранено. Ответ поддержки придёт в этот чат.' }).catch(() => {});
+    tgCall('sendMessage', { chat_id: chatId, text: msg.media_group_id ? 'Вложения получены. Ответ поддержки придёт в этот чат.' : 'Сообщение сохранено. Ответ поддержки придёт в этот чат.' }).catch(() => {});
   }
 }
 
@@ -5434,39 +5448,25 @@ const routes = {
   'POST /api/admin/support/:id': ({ user, params, body }) => {
     requireAdmin(user);
     if (body.action === 'reply' && !TG_TOKEN) throw httpError(503, 'Telegram-бот не подключён.');
-    const result = support.action(params.id, body);
+    const result = support.action(params.id, body, supportActor(user));
     logAdmin(user, 'support.' + body.action, params.id);
     if (result.id) runSupportQueue();
     return result;
   },
-  'GET /api/admin/support-files/:id': async ({ user, params, res }) => {
+  'POST /api/admin/support/:id/uploads': ({ req, user, params, body }) => {
     requireAdmin(user);
-    const file = db.prepare('SELECT file_id FROM support_messages WHERE id=? AND file_id IS NOT NULL').get(params.id);
-    if (!file) throw httpError(404, 'Вложение не найдено.');
-    // Файл отдаётся только через сервер, токен бота никогда не попадает в браузер.
-    let bytes, ext = 'bin';
-    try {
-      const info = await tgCall('getFile', { file_id: file.file_id });
-      if (!/^[\w/-]+\.[a-z0-9]+$/i.test(info?.file_path)) throw new Error();
-      const limit = 20 * 1024 * 1024;
-      if (info.file_size > limit) throw new Error();
-      const r = await fetch(`https://api.telegram.org/file/bot${TG_TOKEN}/${info.file_path}`, {
-        redirect: 'error', signal: AbortSignal.timeout(20000),
-      });
-      if (!r.ok || Number(r.headers.get('content-length')) > limit) throw new Error();
-      const chunks = [];
-      let size = 0;
-      for await (const chunk of r.body) {
-        size += chunk.length;
-        if (size > limit) throw new Error();
-        chunks.push(chunk);
-      }
-      bytes = Buffer.concat(chunks);
-      ext = info.file_path.match(/\.(jpe?g|png|webp|gif|pdf|mp4|ogg|mp3|mov|webm|m4a|txt)$/i)?.[1] || ext;
-    } catch { throw httpError(502, 'Файл недоступен. Откройте вложение в Telegram.'); }
-    res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'private, no-store',
-      'Content-Disposition': `attachment; filename="vaigame-${Number(params.id)}.${ext}"` });
-    res.end(bytes);
+    if (!TG_TOKEN) throw httpError(503, 'Telegram-бот не подключён.');
+    if (rateLimited(req, 'support-uploads', 80)) throw tooMany();
+    return support.uploads.start(params.id, supportActor(user), body);
+  },
+  'POST /api/admin/support/:id/uploads/:token': ({ user, url, params, rawBody }) => {
+    requireAdmin(user);
+    return support.uploads.append(params.id, supportActor(user), params.token, Number(url.searchParams.get('offset') ?? NaN), rawBody);
+  },
+  'GET /api/admin/support-files/:id': async ({ user, params, url, res }) => {
+    requireAdmin(user);
+    const file = support.fileOf(params.id, url.searchParams.get('part'));
+    await serveSupportFile({file, mode:url.searchParams.get('mode'), res, uploads:support.uploads, tgCall, token:TG_TOKEN, httpError});
   },
 
   'GET /api/admin/orders': ({ user, url }) => {
@@ -7136,9 +7136,9 @@ function matchRoute(method, pathname) {
   return null;
 }
 
-async function readRawBody(req) {
+async function readRawBody(req, limit = 256 * 1024) {
   let size = 0; const chunks = [];
-  for await (const c of req) { size += c.length; if (size > 256 * 1024) throw httpError(413, 'Слишком большой запрос.'); chunks.push(c); }
+  for await (const c of req) { size += c.length; if (size > limit) throw httpError(413, 'Слишком большой запрос.'); chunks.push(c); }
   return Buffer.concat(chunks);
 }
 function parseJsonBuf(buf) {
@@ -7218,7 +7218,8 @@ const server = http.createServer(async (req, res) => {
   try { realPath = path.posix.normalize(decodeURIComponent(url.pathname)); } catch {}
   const ym = !!METRIKA_ID && !realPath.startsWith('/api/') && !realPath.startsWith('/admin');
   if (!ym) res.setHeader('X-Frame-Options', 'DENY');
-  res.setHeader('Content-Security-Policy', ym ? CSP_YM : CSP);
+  const policy = realPath === '/admin.html' ? CSP.replace("img-src 'self'", "img-src 'self' blob:") : ym ? CSP_YM : CSP;
+  res.setHeader('Content-Security-Policy', policy);
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()');
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
   if (!url.pathname.startsWith('/api/')) {
@@ -7248,9 +7249,16 @@ const server = http.createServer(async (req, res) => {
     // Вебхуки платёжек и Telegram проверяются криптографическими подписями/токенами.
     const WEBHOOKS = new Set(['/api/payments/yookassa', '/api/payments/cispay', '/api/telegram/webhook']);
     if (req.method === 'POST' && !WEBHOOKS.has(url.pathname) && req.headers['x-vaigame'] !== '1') throw httpError(403, 'Запрос отклонён.');
-    const rawBody = req.method === 'POST' ? await readRawBody(req) : Buffer.alloc(0);
-    const body = req.method === 'POST' ? parseJsonBuf(rawBody) : {};
-    const data = await route.handler({ req, res, body, rawBody, url, params: route.params, user: currentUser(req, res) });
+    const upload = route.handler === routes['POST /api/admin/support/:id/uploads/:token'];
+    let user;
+    if (upload) {
+      user = currentUser(req, res);
+      requireAdmin(user);
+      if (req.headers['content-type'] !== 'application/octet-stream') throw httpError(415, 'Ожидается часть файла.');
+    }
+    const rawBody = req.method === 'POST' ? await readRawBody(req, upload ? SUPPORT_CHUNK : undefined) : Buffer.alloc(0);
+    const body = req.method === 'POST' && !upload ? parseJsonBuf(rawBody) : {};
+    const data = await route.handler({ req, res, body, rawBody, url, params: route.params, user: upload ? user : currentUser(req, res) });
     if (res.writableEnded) return;
     if (data && data.redirect) { res.writeHead(302, { Location: data.redirect, 'Cache-Control': 'no-store' }); return res.end(); }
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });

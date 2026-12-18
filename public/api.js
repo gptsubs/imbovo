@@ -20,12 +20,13 @@ window.API = (function () {
 
   async function real(method, path, body) {
     let r;
+    const binary = body instanceof Blob;
     try {
       r = await fetch('api/' + path, {
         method,
         credentials: 'same-origin',
-        headers: body ? { 'Content-Type': 'application/json', 'X-Vaigame': '1' } : { 'X-Vaigame': '1' },
-        body: body ? JSON.stringify(body) : undefined,
+        headers: body ? { 'Content-Type': binary ? 'application/octet-stream' : 'application/json', 'X-Vaigame': '1' } : { 'X-Vaigame': '1' },
+        body: binary ? body : body ? JSON.stringify(body) : undefined,
       });
     } catch (e) { throw Object.assign(new Error('Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.'), { code: 'NETWORK', status: 0 }); }
     const data = await r.json().catch(() => ({}));
@@ -416,6 +417,18 @@ window.API = (function () {
       support: q => call('GET', `admin/support?${new URLSearchParams(q)}`),
       supportHistory: (id, before) => call('GET', `admin/support/${id}${before ? '?before=' + before : ''}`),
       supportAction: (id, data) => call('POST', `admin/support/${id}`, data),
+      async supportUpload(id, file, progress) {
+        const path = `admin/support/${id}/uploads`;
+        const {token,chunk} = await call('POST',path,{name:file.name,size:file.size});
+        if (!token || !(chunk > 0)) throw new Error('Не удалось начать загрузку.');
+        for (let at=0; at<file.size; at+=chunk) {
+          const part = file.slice(at, at+chunk);
+          const data = await call('POST',`${path}/${token}?offset=${at}`,part);
+          if (data.received !== at+part.size) throw new Error('Файл загрузился не полностью.');
+          progress(data.received);
+        }
+        return token;
+      },
       orders: (status, q) => call('GET', `admin/orders?${new URLSearchParams({ status: status || '', q: q || '' })}`),
       createOrder: b => call('POST', 'admin/orders', b),
       setStatus: (id, status, force) => call('POST', `admin/orders/${encodeURIComponent(id)}/status`, force ? { status, force: true } : { status }),
