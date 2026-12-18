@@ -11,6 +11,7 @@ import { winterPage, holidayPage } from './winter-page.mjs';
 import { createCartPayments, priceCart, digestCart, CART_LIMIT } from './cart.mjs';
 import { createWinter } from './winter.mjs';
 import { createSupplierHistory, planPurchase, supplierReason } from './supplier-history.mjs';
+import { createCodeStock } from './supplier-code-stock.mjs';
 import { buyerFee as payFeeRub, cheapestCost, covers, createPriceBook, foxPayment, minimumPrice, proceeds } from './price-protection.mjs';
 import { createAdjustments, matchesCisInvoice } from './order-adjustments.mjs';
 import { createBrawlInventory } from './gordstore.mjs';
@@ -2109,6 +2110,20 @@ async function supplierFulfill(orderId, { force = false, only = null } = {}) {
 
   supBusy.add(o.id);
   try {
+    // Сначала проверяем уже оплаченные коды. Прямой выбор поставщика
+    // оператором и заказы с начатой закупкой в этот путь не попадают.
+    const gift = !force && !only && specs.find(s=>s.supplier==='resellcodes' && s.kind==='giftcards');
+    const useStock = () => {
+      if (!gift) return null;
+      const used = codeStock.claim(o,gift);
+      if (used) {
+        refTouch(o.id);
+        notifyCustomerOrderStatus(db.prepare('SELECT * FROM orders WHERE id=?').get(o.id),'done').catch(()=>{});
+      }
+      return used;
+    };
+    const fromStock = useStock();
+    if (fromStock) return fromStock;
     // Прошлая попытка у LootCodes закончилась без номера заказа (конфликт ключа, незнакомая ошибка, закупку остановили):
     // сначала ищем её заказ по ключу — если он у них есть, берём его, а не покупаем второй раз.
     if (o.sup_supplier === 'lootcodes' && o.sup_status === 'error' && o.sup_key && !o.sup_order_id && LOOTCODES_ON) {
@@ -2150,6 +2165,11 @@ async function supplierFulfill(orderId, { force = false, only = null } = {}) {
     // Сначала цена, затем возможность оплатить именно это предложение.
     const rate = usdRate(), quoteAt = Date.now();
     const quotes = await quoteAll(ready, o, force, rate);
+    // Пока загружали цены, отдельная закупка могла завершиться.
+    if (gift && supplierAutoOn(o.game_id,o.package_id) && !adjustments.locked(o.id) && supplierLot(o.game_id,o.package_id).pick===pick) {
+      const arrived = useStock();
+      if (arrived) return arrived;
+    }
     if (o.package_id && !force) rememberPrices(o, quotes, rate, quoteAt, 'paid');
     const { go, waiting, snapshot } = planPurchase({ quotes, suppliers: all.map(s => s.supplier), pick, force,
       amount: o.amount, feePct: shopFeeFor(o.pay_method), rate, maxLossPct: supMaxLossPct(), supplement: adjustments.extra(o.id), sponsored: o.ny_budget + o.ny_bonus });
@@ -2415,7 +2435,8 @@ async function rsSettle(o, req) {
 }
 // Наш заказ у ReSellCodes, отправленный после mark: номер больше, тот же товар и получатель, не занят другим нашим заказом.
 async function rsSearch(o, req) {
-  const taken = new Set(db.prepare(`SELECT sup_order_id FROM orders WHERE sup_supplier = 'resellcodes' AND sup_order_id IS NOT NULL AND id != ?`)
+  const taken = new Set(db.prepare(`SELECT sup_order_id FROM orders WHERE sup_supplier = 'resellcodes' AND sup_order_id IS NOT NULL AND id != ?
+    UNION SELECT supplier_order FROM supplier_code_stock WHERE supplier='resellcodes'`)
     .all(o.id).map(r => String(r.sup_order_id)));
   const mark = Number(req.mark) || 0, nums = [];
   let cursor = null;
@@ -2452,6 +2473,9 @@ function rsSame(x, req) {
 // Заказ у ReSellCodes есть: привязываем. Деньги вернулись сразу (refund) — можно к другому поставщику.
 async function rsAccept(o, ro, inPlan) {
   const so = rsNorm(ro);
+  if (codeStock.reservedForAnother(so.id,o.id)) {
+    return supplierFail(o, 'ReSellCodes вернул номер отдельной закупки из резерва. Проверьте заказ вручную.');
+  }
   db.prepare(`UPDATE orders SET sup_order_id = ?, sup_cost_usd = COALESCE(?, sup_cost_usd), sup_cost_rub = COALESCE(?, sup_cost_rub), sup_error = NULL,
     sup_updated_at = datetime('now') WHERE id = ?`).run(so.id, so.costUsd, so.costUsd && Math.round(so.costUsd * usdRate() * 100) / 100, o.id);
   if (so.status === 'refunded') {
@@ -2561,7 +2585,7 @@ function rsNorm(ro) {
   const error = status === 'failed' ? `${why || 'не выполнен'}; если деньги не вернутся на баланс ReSellCodes — напишите в их поддержку про заказ №${ro.number}`
     : status === 'refunded' ? why || 'не выполнен' : null;
   const usd = Number(ro.charged_usd);
-  return { id: String(ro.number), status, raw: ro.status, codes, codeDelivery: want > 0, error, costUsd: usd > 0 ? usd : null };
+  return { sid:'resellcodes', id: String(ro.number), status, raw: ro.status, codes, codeDelivery: want > 0, error, costUsd: usd > 0 ? usd : null };
 }
 // prio — для ReSellCodes: фоновая проверка не ждёт места в лимите запросов, проверка по кнопке в админке ждёт.
 async function supplierGet(o, prio = 'poll') {
@@ -2576,6 +2600,8 @@ async function supplierGet(o, prio = 'poll') {
 async function applySupplierOrder(orderId, so) {
   const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
   if (!o || !so) return;
+  // Не применять запоздавший ответ к заказу, который уже передали другому поставщику.
+  if (so.sid==='resellcodes' && (o.sup_supplier!==so.sid || o.sup_order_id!==so.id || codeStock.reservedForAnother(so.id,o.id))) return;
   const spec = supplierSpec(o.game_id, o.package_id, o.sup_supplier);
   // Товар активируется у нас на сайте (ByPrice): код покупателю не выдаём, а кладём в активацию — с ним сервер и активирует.
   const act = o.sup_supplier === 'byprice' ? actKindOf(o.game_id, o.package_id) : null;
@@ -3155,6 +3181,7 @@ const ageSec = s => s ? (Date.now() - Date.parse(s.replace(' ', 'T') + 'Z')) / 1
 async function supplierTick() {
   if (supTickBusy || !anySupplierReady()) return;
   supTickBusy = true;
+  if (RESELL_KEY) codeStock.poll().catch(e=>console.warn('supplier stock poll:',e.status || e.code || 'network'));
   try {
     const rows = db.prepare(`SELECT * FROM orders WHERE sup_status IN ('creating', 'pending', 'processing') ORDER BY sup_updated_at LIMIT 200`).all();
     // Не больше 10 запросов к поставщикам за проход (у них лимиты на частоту) и 5 — к одному: его сбои не задерживают заказы у других.
@@ -3723,6 +3750,11 @@ const winter = createWinter({ db, inTx, httpError, start:process.env.NY_EVENT_ST
   sendNotice:TG_TOKEN && TG_MANUAL_CHAT
     ? text=>tgCall('sendMessage',{chat_id:TG_MANUAL_CHAT,text,disable_web_page_preview:true}) : null,
   getGame:id => getEffectiveCatalog({ includeHidden:true }).games.find(g => g.id===id) });
+
+const codeStock = createCodeStock({
+  db, inTx, history: supplierHistory,
+  getOrder: number => resell('GET', `/orders/${encodeURIComponent(number)}`, {prio:'poll'}),
+});
 
 // Корзина использует тот же каталог, поля получателя и защиту цены, что и быстрая покупка.
 // Для предварительного расчёта не нужны ни UID, ни email, ни сервер игрока.

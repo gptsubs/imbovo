@@ -720,6 +720,13 @@
       <p class="mut">Для этого заказа сравнение предложений не записано.</p>`;
     const actions = {
       paid: 'Магазин подтвердил оплату', start: 'Начали закупку', accepted: 'Заказ принят', declined: 'Попытка не прошла', retry: 'Повторим запрос по тому же заказу',
+      stock_wait: 'Закупка отделена от заказа. Ждём код в резерв',
+      stock_ready: 'Код в резерве для следующего покупателя',
+      stock_assigned: 'Код из резерва выдан по другому заказу',
+      stock_used: 'Выдан код из резерва без повторной закупки',
+      stock_refunded: 'Поставщик вернул деньги за резервную закупку',
+      stock_failed: 'Резервная закупка не выполнена. Проверьте возврат у поставщика',
+      stock_review: 'Резервный код требует проверки. Автовыдача заблокирована',
       found: 'Нашли ранее созданный заказ', stopped: 'Закупка остановлена', exhausted: 'Нет подходящего предложения. Нужна ручная выдача',
       manual_review: 'Ручная проверка поставщиком', action_required: 'Нужно подтверждение у поставщика',
       check_failed: 'Не удалось проверить статус', skipped: 'Закупку не запускали',
@@ -745,7 +752,7 @@
         text = (e.sid ? name(e.sid) + ' · ' : '') + esc(label);
         const price = e.costUsd != null ? bhUsd(e.costUsd) : e.costRub != null ? bhRub(e.costRub) : e.amount ? bhRub(e.amount) : '';
         detail = [e.attempt && 'Попытка №' + e.attempt, price && (e.kind === 'status' ? 'Сумма у поставщика ' : '') + price,
-          e.supplierOrderId && '№ ' + e.supplierOrderId, buyReasons[e.reason], delivery[e.delivery]].filter(Boolean).map(esc).join(' · ');
+          e.supplierOrderId && '№ ' + e.supplierOrderId, e.relatedOrder && 'Связанный заказ ' + e.relatedOrder, buyReasons[e.reason], delivery[e.delivery]].filter(Boolean).map(esc).join(' · ');
       }
       return `<div class="bh-event"><time>${bhTime(e.at)}</time><div><b>${text}</b>${detail ? '<small>' + detail + '</small>' : ''}</div>${offers}</div>`;
     }).join('');
