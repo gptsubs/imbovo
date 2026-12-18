@@ -69,6 +69,29 @@ test('Комиссию удерживают со всего платежа, вк
   assert.equal(minimumPrice(1000, 4, 4), 1001);
 });
 
+test('Порядок завершения загрузки прайсов не меняет победителя. Свежая цена заказа приоритетнее кэша', () => {
+  const db = new DatabaseSync(':memory:');
+  const book = createPriceBook(db);
+  const a = {sid:'a', costRub:800}, b = {sid:'b', costRub:600};
+  const get = () => book.current('game','pack');
+  book.update('game','pack', a, 300, 'catalog');
+  book.update('game','pack', b, 100, 'catalog');
+  assert.equal(get().sid, 'b');
+  assert.equal(get().cost, 600);
+  assert.equal(get().at, 300);
+  for (const source of ['checkout','paid']) {
+    book.update('game','pack', a, 400, source);
+    for (const at of [200,400]) {
+      book.update('game','pack', b, at, 'catalog');
+      assert.equal(get().sid, 'a');
+      assert.equal(get().source, source);
+    }
+  }
+  book.update('game','pack', b, 410, 'catalog');
+  assert.equal(get().cost,600);
+  db.close();
+});
+
 test('История не хранит данные получателя, объединяет повторы и не затирает свежий порог', () => {
   const db = new DatabaseSync(':memory:');
   const b = createPriceBook(db), now = Date.now(), lot = 'game|pkg|';

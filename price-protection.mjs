@@ -60,10 +60,17 @@ export function createPriceBook(db) {
     ) WITHOUT ROWID;
     CREATE INDEX IF NOT EXISTS supplier_prices_seen ON supplier_prices(seen);
   `);
+  // Прайсы загружаются в разном порядке. Смена победителя среди свежих
+  // предложений каталога обновляет порог даже при более ранней метке цены.
+  // Время последней проверки не откатываем. Котировку заказа может заменить
+  // только более свежий прайс или другая проверка заказа.
   const save = db.prepare(`INSERT INTO price_floors (lot,cost,sid,at,source) VALUES (?,?,?,?,?)
-    ON CONFLICT(lot) DO UPDATE SET cost=excluded.cost,sid=excluded.sid,at=excluded.at,source=excluded.source
-    WHERE excluded.at>price_floors.at OR (excluded.at=price_floors.at AND
-      (excluded.cost<>price_floors.cost OR excluded.sid<>price_floors.sid OR excluded.source<>price_floors.source))`);
+    ON CONFLICT(lot) DO UPDATE SET cost=excluded.cost,sid=excluded.sid,
+      at=MAX(price_floors.at,excluded.at),source=excluded.source
+    WHERE excluded.at>price_floors.at
+      OR (excluded.source='catalog' AND price_floors.source='catalog' AND excluded.sid<>price_floors.sid)
+      OR (excluded.at=price_floors.at AND (price_floors.source='catalog' OR excluded.source<>'catalog')
+          AND (excluded.cost<>price_floors.cost OR excluded.sid<>price_floors.sid OR excluded.source<>price_floors.source))`);
   const remove = db.prepare('DELETE FROM price_floors WHERE lot=?');
   const get = db.prepare('SELECT * FROM price_floors WHERE lot=?');
   const all = db.prepare('SELECT * FROM price_floors');

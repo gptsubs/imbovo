@@ -4645,10 +4645,11 @@ const offeredAt = x => x.sid === 'foxreload' ? foxCache.prices.get(x.ref)?.at : 
 
 // Знаем ли, есть ли товар у поставщика: его данные свежие и по этой позиции что-то пришло.
 function offerKnown(x) {
-  if (!x.ready || !supFresh(x.sid) || x.offersError) return false;
+  if (!x.ready || x.offersError) return false;
+  // Полученная категория ReSellCodes уже пригодна для сравнения, пока грузятся остальные.
+  if (x.sid === 'resellcodes' && x.catAt !== undefined) return Date.now() - x.catAt < supMaxAge(x.sid);
+  if (!supFresh(x.sid)) return false;
   if (x.sid === 'foxreload') { const e = foxCache.prices.get(x.ref); return !!e && Date.now() - (e.at || 0) < supMaxAge(x.sid); }
-  // ReSellCodes: коды и пополнения — по категориям; не ответившая в прошлый раз категория держит старые цены — верим им, пока свежие.
-  if (x.sid === 'resellcodes' && x.catAt !== undefined && !(Date.now() - x.catAt < supMaxAge(x.sid))) return false;
   // Остаток активаций ByPrice обновляется отдельно, раз в минуту: «0» верим 15 минут, как и при оформлении (bpSoldOut).
   if (x.sid === 'byprice' && x.stock === 0) { const st = bpCache.stock.get(x.ref); return !!st && Date.now() - st.at < 15 * 60e3; }
   return !!x.missing || x.stock != null || x.cmpUsd != null;
