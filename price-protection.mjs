@@ -19,13 +19,28 @@ export function minimumPrice(cost, buyerPct, shopPct) {
   return lo;
 }
 
-// Прежде чем поднимать цену, проверяем резерв. Сортировку самой закупки
-// по долларам не меняем. Без денег у всех остаётся ручная выдача с
-// пополнением баланса, поэтому берём лучший из имеющихся прайсов.
+// Один порядок для витрины, админки и закупки. Средства влияют только
+// на выбор между предложениями с одинаковой фактической себестоимостью.
+export function rankedOffers(offers) {
+  const funded = x => x.payable === true ? 2 : x.payable === false ? 0 : 1;
+  return offers.filter(x => !x.error && x.available !== false && x.ready !== false && Number.isFinite(x.costRub) && x.costRub > 0)
+    .sort((a, b) => a.costRub - b.costRub || funded(b) - funded(a)
+      || String(a.sid || '').localeCompare(String(b.sid || '')));
+}
+
 export function cheapestCost(offers) {
-  const known = offers.filter(x => Number.isFinite(x.costRub) && x.costRub > 0 && !x.error);
-  const funded = known.filter(x => x.payable === true);
-  return (funded.length ? funded : known).reduce((a, x) => !a || x.costRub < a.costRub ? x : a, null);
+  return rankedOffers(offers)[0] || null;
+}
+
+// Сравниваем суммы к списанию после округления поставщиком. Исходную
+// десятичную строку оставляем для totalPrice в запросе FoxReload.
+export function foxPayment(usd, rub, rate, balances) {
+  return cheapestCost(['usd', 'rub'].map(cur => {
+    const total = cur === 'usd' ? usd : rub;
+    const costRub = cur === 'usd' ? Number(total) * rate : Number(total);
+    return { cur, total, costRub, cmpUsd: cur === 'usd' ? Number(total) : costRub / rate,
+      payable: balances?.[cur] == null ? null : balances[cur] >= Number(total) };
+  }));
 }
 
 const DAY = 86400_000;

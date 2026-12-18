@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { createSupplierHistory, planPurchase } from '../supplier-history.mjs';
+import { createSupplierHistory, planPurchase, supplierReason } from '../supplier-history.mjs';
 
 const fox = { sid: 'foxreload', cur: 'rub', cmpUsd: 5.3, costRub: 485.1234, balanceUsd: 0, balanceRub: 750.1234,
   payable: true, body: { items: [{ note: 'recipient' }] } };
@@ -13,26 +13,48 @@ test('Лимит ноль пропускает убыточный вариант
   const { go, snapshot } = plan();
   assert.deepEqual(go, [bulk]);
   assert.equal(snapshot.net, 480.00);
-  assert.deepEqual(snapshot.offers.map(x => x.reason), ['loss', 'first']);
-  assert.equal(snapshot.offers[0].balanceUsd, 0);
-  assert.equal(snapshot.offers[0].balanceRub, 750.1234);
-  assert.equal(snapshot.offers[0].profit.toFixed(2), '-5.12');
+  assert.deepEqual(snapshot.offers.map(x => x.reason), ['first', 'loss']);
+  assert.equal(snapshot.offers[1].balanceUsd, 0);
+  assert.equal(snapshot.offers[1].balanceRub, 750.1234);
+  assert.equal(snapshot.offers[1].profit.toFixed(2), '-5.12');
   assert.ok(!JSON.stringify(snapshot).includes('recipient'));
   assert.deepEqual(plan({ quotes: [fox] }).go, []);
   assert.equal(plan({ quotes: [{ ...fox, costRub: 480.00 }] }).go.length, 1);
   assert.equal(plan({ quotes: [{ ...fox, costRub: 480.0001 }] }).go.length, 0);
 });
 
-test('Сравнение в долларах сохраняется. Ручной запуск может обойти лимит, но не нехватку средств', () => {
+test('Приоритет у самой дешёвой закупки в рублях. Ручной запуск обходит только лимит убытка', () => {
   for (const opts of [{ force: true }, { maxLossPct: 5 }, { amount: 600 }]) {
     const { go, snapshot } = plan(opts);
-    assert.deepEqual(go, [fox, bulk]);
+    assert.deepEqual(go, [bulk, fox]);
     assert.deepEqual(snapshot.offers.map(x => x.reason), ['first', 'reserve']);
+    const empty = { ...bulk, payable: false, balanceUsd: 0 };
+    const stopped = plan({ ...opts, quotes: [fox, empty] });
+    assert.deepEqual(stopped.go, []);
+    assert.equal(stopped.waiting, empty);
+    assert.equal(stopped.snapshot.strategy, 'cheapest');
+    assert.deepEqual(stopped.snapshot.offers.map(x => [x.reason, x.selected]), [['funds', true], ['dearer', false]]);
   }
-  const { go, snapshot } = plan({ force: true, quotes: [{ ...fox, payable: false, balanceRub: 0 }, bulk] });
+});
+
+test('Резерв после отказа не перепрыгивает через более дешёвый вариант без денег', () => {
+  const next = { ...fox, payable: false, balanceRub: 0 };
+  const last = { ...bulk, sid: 'third', costRub: 510 };
+  const { go, waiting, snapshot } = plan({ quotes: [last, next, bulk], amount: 600 });
   assert.deepEqual(go, [bulk]);
-  assert.equal(snapshot.offers[0].reason, 'funds');
-  assert.equal(snapshot.offers[0].balanceRub, 0);
+  assert.equal(waiting, next);
+  assert.deepEqual(snapshot.offers.map(x => x.reason), ['first', 'funds', 'dearer']);
+  assert.deepEqual(plan({quotes: [next, {...bulk, costRub: next.costRub}], amount: 600}).go.map(x=>x.sid), ['bulkepin']);
+  assert.equal(plan({quotes: [next, last]}).snapshot.offers[0].reason, 'loss');
+});
+
+test('Распознаём подтверждённый отказ из-за средств, включая коды без текста', () => {
+  for (const e of [{status: 402}, {code: 'INSUFFICIENT_BALANCE'}, {code:'BALANCE_NOT_ENOUGH'},
+      'недостаточно средств', 'insufficient funds', 'not enough balance', 'Balance too low']) {
+    assert.equal(supplierReason(e), 'funds');
+  }
+  assert.equal(supplierReason({message:'нет в наличии'}), 'stock');
+  assert.equal(supplierReason({message:'не ответил за 15 секунд', transient:true}), 'timeout');
 });
 
 test('У исключённых и недоступных поставщиков видна причина, произвольные поля API не сохраняются', () => {
@@ -62,7 +84,7 @@ test('История переживает перезапуск, не смеши�
   history.record(id, 'start', { attempt: 2, sid: 'foxreload' });
   const events = start().list(id);
   assert.deepEqual(events.map(x => x.kind), ['quotes', 'start', 'declined', 'quotes', 'start']);
-  assert.equal(events[0].offers[0].reason, 'loss');
+  assert.equal(events[0].offers[1].reason, 'loss');
   assert.equal(events[3].offers[0].reason, 'first');
   assert.ok(events.every(e => Number.isFinite(Date.parse(e.at))));
   assert.deepEqual(history.list('VG-1234ABCD'), []);

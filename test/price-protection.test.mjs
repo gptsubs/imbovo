@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { minimumPrice, buyerFee, proceeds, cheapestCost, createPriceBook } from '../price-protection.mjs';
+import { minimumPrice, buyerFee, proceeds, cheapestCost, createPriceBook, foxPayment } from '../price-protection.mjs';
 import { planPurchase } from '../supplier-history.mjs';
 import { createAdjustments, matchesCisInvoice } from '../order-adjustments.mjs';
 
@@ -33,7 +33,7 @@ test('Порог учитывает округление комиссии и к�
   assert.throws(() => minimumPrice(15, 4, 100));
 });
 
-test('При выборе порога проверяем резерв и валюту, а при закупке сравниваем в долларах', () => {
+test('Порог витрины и закупка выбирают одну фактическую стоимость независимо от остатка денег', () => {
   const rub = { sid: 'a', cmpUsd: 5.3, costRub: 482.4293, payable: true };
   const usd = { sid: 'b', cmpUsd: 5.3821, costRub: 447.4554, payable: true };
   const err = { sid: 'c', costRub: 1, error: Error('сбой') };
@@ -41,10 +41,32 @@ test('При выборе порога проверяем резерв и вал
   const args = { quotes, suppliers: ['a','b','c'], amount: 491, feePct: 4, maxLossPct: 0 };
   assert.equal(cheapestCost(quotes), usd);
   assert.deepEqual(planPurchase(args).go, [usd]);
-  assert.deepEqual(planPurchase({ ...args, supplement: 12 }).go, [rub, usd]);
-  assert.equal(cheapestCost([{ ...usd, payable: false }, rub]), rub);
+  assert.deepEqual(planPurchase({ ...args, supplement: 12 }).go, [usd, rub]);
+  const unfunded = { ...usd, payable: false };
+  assert.equal(cheapestCost([unfunded, rub]), unfunded);
+  assert.equal(cheapestCost([unfunded, usd]), usd);
+  assert.equal(cheapestCost([{ ...usd, available: false }, rub]), rub);
+  assert.equal(cheapestCost([{ ...usd, ready: false }, rub]), rub);
   assert.equal(cheapestCost([{ ...usd, payable: false }, { ...rub, payable: false }]).sid, 'b');
   assert.equal(cheapestCost([err, { costRub: null }, { costRub: -2 }]), null);
+});
+
+test('FoxReload выбирает более дешёвую валюту даже при пустом кошельке и сохраняет точную сумму', () => {
+  const best = foxPayment('12.5985', '1141.7217', 83.436779, {usd: 0, rub: 3000});
+  assert.equal(best.cur, 'usd');
+  assert.equal(best.total, '12.5985');
+  assert.equal(best.costRub, 12.5985 * 83.436779);
+  assert.equal(best.payable, false);
+  assert.equal(foxPayment('12.5000', '990.0000', 80, {usd: 50, rub: 0}).cur, 'rub');
+  assert.equal(foxPayment('12.5000', '1000.0000', 80, {usd: 0, rub: 1000}).cur, 'rub');
+  assert.equal(foxPayment(null, '100.0000', 80, null).payable, null);
+  assert.equal(foxPayment('12.5000', null, 80, {}).cur, 'usd');
+  assert.equal(foxPayment(null, null, 80, {}), null);
+});
+
+test('Комиссию удерживают со всего платежа, включая надбавку покупателя', () => {
+  assert.equal(proceeds(1000 + buyerFee(1000, 4), 4), 998.4);
+  assert.equal(minimumPrice(1000, 4, 4), 1001);
 });
 
 test('История не хранит данные получателя, объединяет повторы и не затирает свежий порог', () => {

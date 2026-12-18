@@ -1,11 +1,13 @@
+import { rankedOffers } from './price-protection.mjs';
+
 // В историю попадают только данные расчёта. В запросах, кодах выдачи и тексте
 // ошибок поставщика могут быть данные покупателя. Не сериализуем их даже при сбое.
 export function supplierReason(error) {
   const text = String(error?.message ?? error ?? '');
+  if (error?.status === 402 || /не хватает (денег|средств|баланса)|недостаточно (денег|средств)|недостаточный баланс|(?:insufficient|not[ _-]enough|low)[ _-](?:balance|funds|money)|balance[ _-](?:not[ _-]enough|too[ _-]low|insufficient)/i.test(String(error?.code || '') + ' ' + text)) return 'funds';
   if (/не ответил за 15 секунд|таймаут/i.test(text)) return 'timeout';
   if (/нет в наличии|товар пропал|не продаёт|товар выключен|кончились активации/i.test(text)) return 'stock';
   if (/цена изменилась|цена выросла|price_changed/i.test(text)) return 'price';
-  if (/не хватает денег|недостаточно средств/i.test(text) || error?.status === 402) return 'funds';
   if (/поле|логин|получател|не указан|номинал|вне пределов|сумма меньше/i.test(text)) return 'details';
   if (/не назвал цену/i.test(text)) return 'no_price';
   if (error?.status === 429) return 'limit';
@@ -19,13 +21,17 @@ export function supplierReason(error) {
 export function planPurchase({ quotes, suppliers, pick, force, amount, feePct, rate, maxLossPct, supplement = 0, sponsored = 0 }) {
   const net = amount * (100 - feePct) / 100 + supplement + sponsored;
   const go = [], offers = [];
-  for (const q of quotes.filter(x => !x.error).sort((a, b) => a.cmpUsd - b.cmpUsd)) {
+  let waiting = null;
+  for (const q of rankedOffers(quotes)) {
     const profit = net - q.costRub;
     const loss = profit < -amount * maxLossPct / 100 - 1e-9;
-    const reason = !force && loss ? 'loss' : !q.payable ? 'funds' : go.length ? 'reserve' : 'first';
+    // После первого варианта без средств дороже не покупаем, даже если
+    // предыдущий поставщик отказал по наличию уже при создании заказа.
+    const reason = waiting ? 'dearer' : !force && loss ? 'loss' : q.payable === false ? 'funds' : go.length ? 'reserve' : 'first';
+    if (reason === 'funds') waiting = q;
     if (reason === 'first' || reason === 'reserve') go.push(q);
     offers.push({
-      sid: q.sid, reason, cmpUsd: q.cmpUsd, cur: q.cur, costRub: q.costRub, profit,
+      sid: q.sid, reason, selected: offers.length === 0, cmpUsd: q.cmpUsd, cur: q.cur, costRub: q.costRub, profit,
       balanceUsd: q.balanceUsd ?? null, balanceRub: q.balanceRub ?? null,
       payable: q.payable, cachedBalance: !!q.cachedBalance,
     });
@@ -36,7 +42,7 @@ export function planPurchase({ quotes, suppliers, pick, force, amount, feePct, r
   for (const sid of suppliers) {
     if (!quotes.some(q => q.sid === sid)) offers.push({ sid, reason: pick && pick !== sid ? 'excluded' : 'disabled' });
   }
-  return { go, snapshot: { pick, force, amount, feePct, net, rate, maxLossPct, offers, ...(supplement ? { supplement } : {}), ...(sponsored ? { sponsored } : {}) } };
+  return { go, waiting, snapshot: { strategy: 'cheapest', pick, force, amount, feePct, net, rate, maxLossPct, offers, ...(supplement ? { supplement } : {}), ...(sponsored ? { sponsored } : {}) } };
 }
 
 // Для чата ручной выдачи — только номер заказа, общая причина и ссылка под 2FA.
@@ -44,7 +50,7 @@ export function planPurchase({ quotes, suppliers, pick, force, amount, feePct, r
 const noticeText = {
   refund: 'Покупатель запросил возврат. Проверьте сумму в админке. Выдача приостановлена.',
   loss: 'Автозакупка остановлена из-за риска убытка. Проверьте резерв и предложение доплаты или возврата в админке.',
-  funds: 'Недостаточно средств у поставщиков. Пополните баланс и повторите закупку или выдайте вручную.',
+  funds: 'Не хватает средств у выбранного поставщика. Поставщик и сумма указаны в заказе. Пополните баланс и повторите закупку в админке.',
   manual: 'Автозакупка отключена или недоступна для товара. Нужна ручная выдача.',
   exhausted: 'Нет доступного предложения. Нужна ручная выдача или повтор закупки.',
   stopped: 'Не удалось подтвердить закупку. Сначала проверьте заказ у поставщика, чтобы исключить повторную выдачу.',
