@@ -38,6 +38,17 @@ probe() { curl --silent --show-error --output /dev/null --max-time 8 --resolve "
 for i in 1 2 3 4; do
     sleep 1
     if [[ $(probe /api/lab) == 401 && $(probe /) == 302 ]]; then
+        # Убираем только управляемую ссылку стенда. Основной www на 443 не меняется.
+        fallback=/etc/nginx/sites-enabled/vaigame-test-temporary
+        config=/etc/nginx/sites-available/vaigame-test-temporary
+        if [[ -L $fallback && $(readlink "$fallback") == "$config" ]]; then
+            unlink "$fallback"
+            if ! nginx -t || ! systemctl reload nginx; then
+                ln -s "$config" "$fallback"
+                nginx -t && systemctl reload nginx
+                exit 1
+            fi
+        fi
         touch "$marker"
         systemctl stop --no-block vaigame-test-tls.timer
         echo "Enabled https://$host"

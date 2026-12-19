@@ -22,7 +22,7 @@ if sudo -n systemctl restart vaigame-test.service; then
     for attempt in {1..15}; do
         if sudo -n -u www-data test -S /run/vaigame-test/shop.sock &&
            sudo -n -u vaigame-test test -s /var/lib/vaigame-test/storefront.json; then
-            echo "test.vaigame.com $tree"
+            echo "vaigame-test $tree"
             exit 0
         fi
         sleep 1

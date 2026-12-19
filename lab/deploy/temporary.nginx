@@ -1,0 +1,15 @@
+# Только на время ожидания DNS. Обычный www на 443 продолжает перенаправлять в магазин.
+server {
+    listen 8443 ssl default_server;
+    ssl_reject_handshake on;
+    return 421;
+}
+server {
+    listen 8443 ssl;
+    server_name www.vaigame.com;
+    ssl_certificate /etc/letsencrypt/live/vaigame.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/vaigame.com/privkey.pem;
+    set $lab_authority www.vaigame.com:8443;
+    if ($http_host != $lab_authority) { return 421; }
+    include /etc/nginx/snippets/vaigame-test-proxy.conf;
+}

@@ -15,6 +15,7 @@ import { createCodeStock } from './supplier-code-stock.mjs';
 import { buyerFee as payFeeRub, cheapestCost, covers, createPriceBook, foxPayment, minimumPrice, proceeds } from './price-protection.mjs';
 import { createAdjustments, matchesCisInvoice } from './order-adjustments.mjs';
 import { createBrawlInventory } from './gordstore.mjs';
+import { activeOrigin, isLabOrigin } from './lab/origins.mjs';
 import { fileURLToPath } from 'node:url';
 import { seoGames, gameBySlug, aliasOf, slugOf, renderLanding, renderHome, sitemapXml, fingerprint, homeFingerprint, llmsTxt, GIFTS, giftGames, renderGifts, giftsFingerprint } from './seo.mjs';
 
@@ -24,7 +25,7 @@ const PUBLIC = path.join(ROOT, 'public');
 const LAB_SOCKET = process.env.BUYER_LAB_SOCKET;
 if (LAB_SOCKET) {
   if (!process.send || !path.isAbsolute(LAB_SOCKET) || process.env.PAYMENT_MODE!=='test' ||
-      process.env.FULFILLMENT_MODE!=='auto_demo' || process.env.PUBLIC_URL!=='https://test.vaigame.com' ||
+      process.env.FULFILLMENT_MODE!=='auto_demo' || !isLabOrigin(process.env.PUBLIC_URL) ||
       !/\/owner-[1-9]\d*\/shop\.db$/.test(process.env.DB_PATH || '') ||
       Object.keys(process.env).some(k=>/TOKEN|SECRET|API_KEY|METRIKA|WEBHOOK/.test(k))) throw Error('Invalid lab configuration');
   globalThis.fetch=async()=>{ throw Error('Внешние запросы в тестовом магазине отключены.'); };
@@ -5129,7 +5130,7 @@ async function seoSync() {
 }
 function sendHtml(res, html) {
   if (lab) html=lab.html(html);
-  else if (buyerAccess && html.includes('id="buyerTest"') && testReady()) html=html.replace('id="buyerTest"','id="buyerTest" data-ready');
+  else if (buyerAccess && html.includes('id="buyerTest"') && activeOrigin()) html=html.replace('id="buyerTest"','id="buyerTest" data-ready');
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
   res.end(withMetrika(withAssetVersions(html)));
 }
@@ -7262,9 +7263,8 @@ function serveStatic(pathname, res) {
 }
 function send(res, status, text) { res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end(text); }
 
-const testReady = () => fs.existsSync('/etc/vaigame-test.ready');
 const buyerAccess = !lab && process.env.BUYER_TEST==='1' && PUBLIC_URL==='https://vaigame.com' &&
-  (await import('./lab/access.mjs')).createAccess({origin:'https://test.vaigame.com',store:PUBLIC_URL,
+  (await import('./lab/access.mjs')).createAccess({store:PUBLIC_URL,
     currentUser,read:readRawBody,cookies:parseCookies,
     valid(hash,req) {
       const s=db.prepare(`SELECT s.user_id,s.adm_until,s.adm_seen,s.adm_net,s.adm_ua,s.expires_at
@@ -7278,7 +7278,6 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   const url = new URL(req.url, 'http://x');
   if (buyerAccess && (url.pathname==='/api/admin/buyer-test' || url.pathname.startsWith('/api/buyer-test/'))) {
-    if (url.pathname==='/api/admin/buyer-test' && !testReady()) return send(res,503,'Тестовый магазин пока недоступен.');
     try { return await buyerAccess(req,res,url.pathname); }
     catch { return send(res,403,'Доступ закрыт'); }
   }

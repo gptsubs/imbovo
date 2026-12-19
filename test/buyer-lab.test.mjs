@@ -9,16 +9,18 @@ import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as wait} from 'node:timers/promises';
 import {createAccess} from '../lab/access.mjs';
+import {activeOrigin,permanent,temporary} from '../lab/origins.mjs';
 
 const origin='https://test.vaigame.com', store='https://vaigame.com';
 
 test('Вход в тестовый магазин требует 2FA, одноразового пропуска и действующей сессии',async()=>{
   let now=1000,admin=false,active=true;
-  const access=createAccess({origin,store,now:()=>now,
+  let destination=origin;
+  const access=createAccess({resolveOrigin:()=>destination,store,now:()=>now,
     currentUser:()=>({isAdmin:true,sess:{adm:admin,hash:'synthetic'}}),
     valid:h=>active && h==='synthetic' && 38,read:req=>req.body,cookies:req=>req.cookies});
-  async function send(url,{body='',cookie='',from=store}={}) {
-    const headers={},req={headers:{origin:from,host:new URL(url.startsWith('/api/admin')?store:origin).host},
+  async function send(url,{body='',cookie='',from=store,to=origin}={}) {
+    const headers={},req={headers:{origin:from,host:new URL(url.startsWith('/api/admin')?store:to).host},
       method:body?'POST':'GET',body,cookies:{'__Host-buyer-test':cookie}};
     const res={headers,setHeader(k,v){headers[k]=v;},writeHead(s,h){this.status=s;Object.assign(headers,h);},end(text){this.text=text;}};
     await access(req,res,url);
@@ -44,6 +46,29 @@ test('Вход в тестовый магазин требует 2FA, однор
   assert.equal((await send(check,{cookie})).status,401);
   active=true;
   assert.equal((await send(check,{cookie})).status,401);
+  destination=null;
+  assert.equal((await send(start)).status,503);
+  destination=temporary;
+  const form=await send(start);
+  assert.ok(form.text.includes('action="'+temporary+'/__enter"'));
+  assert.ok(form.headers['Content-Security-Policy'].includes('form-action '+temporary+';'));
+  const temp=await send(enter,{body:await ticket(),to:temporary});
+  const creds={cookie:temp.headers['Set-Cookie'].split(';')[0].split('=')[1],to:temporary};
+  assert.equal((await send(check,creds)).status,204);
+  assert.equal((await send(check,{cookie:creds.cookie})).status,401);
+  const inFlight=await ticket();
+  destination=permanent;
+  assert.equal((await send(check,creds)).status,401);
+  assert.equal((await send(check,{cookie:creds.cookie})).status,401);
+  assert.equal((await send(enter,{body:inFlight})).headers['Set-Cookie'],undefined);
+  assert.ok((await send(start)).text.includes('action="'+permanent+'/__enter"'));
+});
+
+test('Временный вход доступен до проверки HTTPS основного тестового домена',()=>{
+  assert.equal(activeOrigin(()=>false),null);
+  assert.equal(activeOrigin(file=>file.endsWith('/vaigame-test-temporary')),temporary);
+  assert.equal(activeOrigin(()=>true),permanent);
+  assert.equal(activeOrigin(file=>file.endsWith('/vaigame-test.ready')),permanent);
 });
 
 async function fixture(t) {
@@ -89,6 +114,27 @@ async function fixture(t) {
 }
 const lab='/api/lab', me='/api/me',reset='/api/lab/reset';
 const setting=(delivery='auto',decline=false,delay=0)=>({action:'settings',delivery,decline,delay});
+
+test('Смена домена сохраняет заказы и баланс, проверяет Origin и обновляет ссылки',async t=>{
+  const api=await fixture(t),first=api(91);
+  const headers={host:new URL(temporary).host,origin:temporary};
+  const interim=(url,body)=>first(url,body,headers);
+  await assert.rejects(first(me,null,{host:'vaigame.com:8443'}),/403/);
+  await assert.rejects(first(lab,{action:'balance',value:1},{...headers,origin}),/403/);
+  await interim(me);
+  await interim(lab,{action:'profile',key:'member'});
+  await interim(lab,{action:'balance',value:2999});
+  assert.equal(new URL((await interim('/api/ref')).link).origin,temporary);
+  const before=await interim(lab);
+  const next=api(91);
+  assert.equal((await next(me)).user.balance,2999);
+  assert.equal(new URL((await next('/api/ref')).link).origin,permanent);
+  const after=await next(lab);
+  assert.equal(after.profile,'member');
+  assert.equal(after.points,before.points);
+  assert.deepEqual(after.orders,before.orders);
+  await assert.rejects(next(lab,{action:'balance',value:0},{origin:temporary}),/403/);
+});
 
 test('Отдельное хранилище, сохранение при повторном входе и сброс только своей копии',async t=>{
   const api=await fixture(t),a=api(21),b=api(22);
