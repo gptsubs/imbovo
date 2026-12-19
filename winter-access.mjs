@@ -34,11 +34,11 @@ export function createWinterAccess(db) {
   const previous = db.prepare(`SELECT a.user_id FROM ny_recipients r JOIN ny_awards a ON a.id=r.award_id
     WHERE r.recipient=? AND a.state<>'returned' AND a.user_id<>? ORDER BY r.award_id LIMIT 1`);
   function recipient(uid,it,details) {
-    if (!details) return null;
+    // У кода в профиле и активации нет внешнего получателя на этапе выбора.
+    if (!details?.data.account) return null;
     const { account, sum, currency, ...extra } = details.data;
-    const email = ['roblox','minecraft','fortnite'].includes(it.gameId);
     // Для Steam сумма не является частью логина, а для игровых UID важны игра и сервер.
-    const key = digest(JSON.stringify([email?'email':it.gameId,account.toLowerCase(),extra]));
+    const key = digest(JSON.stringify([it.gameId,account.toLowerCase(),extra]));
     return { key, earlier:previous.get(key,uid)?.user_id || null };
   }
   return { observe, blocked, recipient, get:uid=>match.get(uid),

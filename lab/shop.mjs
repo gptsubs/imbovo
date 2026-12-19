@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
-import { TIERS, RULES, END, DAY, MSK } from '../winter-rules.mjs';
+import { IT, TIERS, RULES, END, DAY, MSK } from '../winter-rules.mjs';
 
 const start = Date.parse('2026-12-17T00:00:00+03:00');
 const dayOf = ms => new Date(ms+MSK).toISOString().slice(0,10);
@@ -47,6 +47,12 @@ export function createShop({db,inTx,httpError,snapshot,publicUser,onOrderPaid,cr
     return Date.now()>=start && Date.now()<END ? Date.now() : start+12*3600e3;
   };
   const adjustment=uid=>db.prepare('SELECT points,keys FROM lab_rewards WHERE uid=?').get(uid) || {points:0,keys:0};
+  // После сброса акции старые заказы остаются в профиле. Номер их приза
+  // нельзя повторно выдать новой заявке, даже если таблица наград опустела.
+  const nextAwardId=()=>db.prepare(`SELECT max(
+    coalesce((SELECT max(id) FROM ny_awards),0),
+    coalesce((SELECT max(ny_award) FROM orders WHERE ny_award IS NOT NULL),0)
+  )+1 AS id`).get().id;
   const testRoll=(ranges,uid)=>{
     const level=get('level-'+uid);
     if (!level) return;
@@ -117,7 +123,9 @@ export function createShop({db,inTx,httpError,snapshot,publicUser,onOrderPaid,cr
     const o=getOrder(id);
     if (!o || !['processing','paid'].includes(o.status)) return;
     const game=snapshot.catalog.games.find(g=>g.id===o.game_id);
-    if (game?.recordWarning && !actKindOf(o.game_id,o.package_id)) {
+    // Предупреждение о записи экрана может быть выключено и у ключа Minecraft.
+    const giveCode = game?.recordWarning || (o.ny_award && JSON.parse(o.account_data || '{}')?.delivery==='code');
+    if (giveCode && !actKindOf(o.game_id,o.package_id)) {
       db.prepare("UPDATE orders SET code=?,code_set_at=datetime('now') WHERE id=? AND code IS NULL").run('TEST-'+stamp()+'-'+stamp(),id);
     }
     moveStatus(id,['paid','processing'],'done');
@@ -164,7 +172,8 @@ export function createShop({db,inTx,httpError,snapshot,publicUser,onOrderPaid,cr
       ...plan(),snapshot:snapshot.at,
       orders:uid ? db.prepare(`SELECT o.id,o.title,o.amount,o.status,j.state,o.ny_award as gift FROM orders o
         LEFT JOIN lab_jobs j ON j.id=o.id WHERE user_id=? ORDER BY o.rowid DESC LIMIT 25`).all(uid) : [],
-      review:uid ? db.prepare("SELECT id,item,price,updated FROM ny_awards WHERE user_id=? AND state IN ('review','hold')").all(uid) : [],
+      review:uid ? db.prepare("SELECT id,item,price,updated FROM ny_awards WHERE user_id=? AND state IN ('review','hold')").all(uid)
+        .map(a=>({...a,title:IT[a.item]?.t || 'Бонусы'})) : [],
       help:db.prepare('SELECT msg FROM lab_help WHERE uid=? ORDER BY id DESC LIMIT 15').all(uid||0).reverse()
     };
   }
@@ -307,5 +316,5 @@ export function createShop({db,inTx,httpError,snapshot,publicUser,onOrderPaid,cr
     }
     return false;
   }
-  return {clock,adjustment,testRoll,install,activation,dispatch,intercept,html,catalogSync};
+  return {clock,adjustment,testRoll,nextAwardId,install,activation,dispatch,intercept,html,catalogSync};
 }

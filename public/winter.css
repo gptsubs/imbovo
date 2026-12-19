@@ -165,7 +165,7 @@
 .ny-wrap .task.done .ic,.ny-wrap .task.done .tx,.ny-wrap .task.done .rw{opacity:.55}
 /* Награды */
 .ny-wrap .shop{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,305px),1fr));gap:0 28px;margin-top:16px}
-.ny-wrap .rwd{display:grid;grid-template-columns:40px minmax(0,1fr) auto;grid-template-rows:auto auto;align-content:center;gap:2px 10px;padding:13px 0;border-top:1px solid var(--panel-line)}
+.ny-wrap .rwd{display:grid;grid-template-columns:40px minmax(0,1fr) auto;grid-template-rows:auto auto 1fr auto;gap:2px 10px;padding:13px 0;border-top:1px solid var(--panel-line)}
 .ny-wrap .rwd .pic,.ny-wrap .rwd .price{grid-row:1/3;align-self:center}
 .ny-wrap .rwd .pic{grid-column:1}
 .ny-wrap .rwd .pic :is(svg,img.gi){display:block;width:40px;height:40px;border-radius:11px}
@@ -176,11 +176,18 @@
 .ny-wrap .rwd.sold-out .rbtn{font-weight:600}
 .ny-wrap .rwd .price{grid-column:3;display:inline-flex;align-items:center;gap:4px;font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap}
 .ny-wrap .price svg{width:18px;height:18px}
-.ny-wrap .rbtn{grid-column:2/-1;display:flex;align-items:center;gap:6px;margin-top:4px;font-size:13px;font-variant-numeric:tabular-nums}
+.ny-wrap .rbtn{grid-area:4/2/5/-1;display:flex;align-items:center;gap:6px;margin-top:6px;font-size:13px;font-variant-numeric:tabular-nums}
 .ny-wrap .rbtn svg{width:18px;height:18px}
 .ny-wrap .rbtn.go{background:var(--vg);color:white;min-height:42px;border-radius:11px;font-size:14px;font-weight:600;justify-content:center}
 .ny-wrap .rbtn.go:hover,.ny-wrap .tbtn.go:hover:not(:disabled){background:var(--lime-hover)}
 .ny-wrap .rbtn.no{color:var(--mut)}
+.ny-wrap .r-progress{flex-direction:column;justify-content:center;align-items:stretch;min-height:42px;color:var(--ink-2)}
+.ny-wrap .r-progress span{display:flex;align-items:baseline;justify-content:space-between;gap:2px 6px;flex-wrap:wrap}
+.ny-wrap .r-progress strong{color:var(--gold);font-size:14px;font-weight:650}
+.ny-wrap .r-progress progress{appearance:none;display:block;width:100%;height:5px;border:0;border-radius:6px;overflow:hidden;background:var(--panel-line);color:var(--gold)}
+.ny-wrap .r-progress progress::-webkit-progress-bar{background:var(--panel-line)}
+.ny-wrap .r-progress progress::-webkit-progress-value{background:linear-gradient(90deg,#ed9d39,var(--gold));border-radius:6px}
+.ny-wrap .r-progress progress::-moz-progress-bar{background:linear-gradient(90deg,#ed9d39,var(--gold));border-radius:6px}
 .ny-wrap .shop-note{margin-top:auto;padding-top:12px;font-size:13px;color:var(--mut)}
 .ny-wrap .lnk{color:var(--vg-2);font-weight:600;text-decoration:underline;text-underline-offset:3px}
 /* Выбор подарка */
@@ -540,7 +547,7 @@
 .ny-points,.ny-bonus{display:inline-flex;align-items:center;justify-content:center;flex:none;gap:6px;min-height:44px;padding:0 12px;font-weight:700;font-size:14px;letter-spacing:-.02em;border-radius:14px;background:var(--surface);color:var(--ink);border:1px solid var(--line);white-space:nowrap}
 .ny-points svg{width:24px;height:24px}
 .ny-bonus{color:#5c3500;background:#ffcb52;border-color:transparent}
-.ny-wrap :is(#tabs,#fair,#nyHistory,#nyPanels,.rules-more,.rules-doc h3){scroll-margin-top:100px}
+.ny-wrap :is(#tabs,#fair,#nyHistory,#nyPanels,.rules-more,.rules-doc h3){scroll-margin-top:calc(100px + var(--lab-height,0px))}
 .ny-wrap :is(.ny-notice,.ny-loading,.ny-history){margin-top:14px;padding:16px 18px;font-size:14px;border:1px solid var(--line);border-radius:18px;background:var(--surface);overflow-wrap:anywhere}
 .ny-wrap .ny-notice{background:color-mix(in srgb,#ffcb52 12%,var(--surface));border-color:#ffcb5266}
 .ny-wrap :is(.ny-history,.ny-dialog) a{color:var(--vg-2);text-decoration:underline;text-underline-offset:3px}
@@ -558,6 +565,7 @@
 .ny-dialog form{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
 .ny-dialog h2{font:650 21px/1.26 var(--display);letter-spacing:-.025em}
 .ny-dialog p,.ny-dialog summary,.ny-dialog label{font-size:14px}
+.ny-dialog .ny-delivery{border-left:3px solid var(--vg-hi);padding-left:12px}
 .ny-dialog :is(input:not([type=checkbox]),select){width:100%;margin-top:6px;display:block;padding:13px;border:1px solid var(--line);border-radius:13px;color:var(--ink);background:var(--field);font:inherit;font-size:16px}
 .ny-dialog .ny-check{display:flex;align-items:flex-start;gap:10px;cursor:pointer}
 .ny-check input{flex:none;width:19px;height:19px;margin:2px 0 0;accent-color:var(--lime)}

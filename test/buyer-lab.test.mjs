@@ -234,6 +234,64 @@ test('Календарь, выбор уровня, выдача бонуса п�
   assert.equal(after.points,0);
 });
 
+test('Призы в профиле. Код Roblox, ключ Minecraft и активация Crew из подарков и обмена',async t=>{
+  const a=(await fixture(t))(53), winter='/api/winter';
+  await a(me);
+  await a(lab,{action:'profile',key:'member'});
+  await a(lab,setting());
+  const act=body=>a(winter,{token:randomUUID(),...body});
+  const claim=async(item,level,price=0)=>{
+    await a(lab,{action:'event',keys:10,points:3000,level});
+    let request={action:'shop',item};
+    if (level) {
+      const {fair,pool,revision}=await a(winter);
+      const {state}=await act({action:'open',hash:fair.hash,nonce:fair.n+1,odds:pool.odds,revision});
+      request={action:'choose',gift:state.pending.id,item};
+    }
+    const {result,state}=await act(request);
+    assert.equal(state.pending,null);
+    assert.equal(state.pts,3000-price);
+    assert.equal(state.keys,level?5:10);
+    assert.equal(state.won[0].item,item);
+    if (level) await assert.rejects(act(request),/409/);
+    if (item!=='r50') {
+      assert.equal(result.review,true);
+      assert.equal(state.won[0].orders.length,0);
+      const review=(await a(lab)).review.find(x=>x.id===result.award);
+      assert.equal(review.title,state.items[item].t);
+      await a(lab,{action:'approve',id:result.award});
+    }
+    const after=await a(winter);
+    assert.equal(after.pending,null);
+    assert.equal(after.won[0].orders.length,1);
+    const orders=(await a('/api/orders')).orders.filter(o=>o.winterPrize===result.award);
+    assert.equal(orders.length,1);
+    assert.equal(orders[0].amount,0);
+    assert(!orders[0].account.includes('@'));
+    return orders[0];
+  };
+  for (const [item,tier,points] of [['r50','d1'],['r50','',700],['mc','d6']]) {
+    const order=await claim(item,tier,points);
+    assert.equal(order.hasCode,true);
+    assert(!order.act && !order.code);
+    const url='/api/orders/'+order.id+'/reveal';
+    const {order:revealed}=await a(url,{confirm:true});
+    assert.match(revealed.code,/^TEST-/);
+  }
+  for (const [tier,points] of [['d4'],['',2700]]) {
+    const order=await claim('crew',tier,points);
+    assert.equal(order.act.kind,'fortnite');
+    assert.equal(order.act.state,'confirm');
+    assert.equal(order.hasCode,false);
+    const url='/api/orders/'+order.id+'/act';
+    const {order:done}=await a(url,{action:'confirm'});
+    assert.equal(done.status,'done');
+    assert.equal(done.act.state,'done');
+    await assert.rejects(a(url,{action:'confirm'}),/400/);
+  }
+  assert.equal((await a(lab)).balance,10000);
+});
+
 test('Привязка тестового Telegram и повторный вход сохраняют покупки того же профиля',async t=>{
   const a=(await fixture(t))(53);
   await a(me);
@@ -249,4 +307,27 @@ test('Привязка тестового Telegram и повторный вхо�
   assert.equal((await a(me)).user.id,uid);
   assert.equal((await a(lab)).paid,716);
   assert.deepEqual((await a(lab)).help,[{msg:'Срок выдачи?'}]);
+});
+
+test('После сброса акции старые заказы не попадают в новую выдачу и не заменяют активацию',async t=>{
+  const a=(await fixture(t))(54), winter='/api/winter';
+  await a(me);
+  await a(lab,{action:'profile',key:'member'});
+  await a(lab,setting());
+  const shop=item=>a(winter,{token:randomUUID(),action:'shop',item});
+  await a(lab,{action:'event',keys:0,points:700,level:''});
+  const first=(await shop('r50')).result.award;
+  await a(lab,{action:'forgetEvent',confirm:true});
+  await a(lab,{action:'join'});
+  await a(lab,{action:'sample',amount:300});
+  await a(lab,{action:'event',keys:0,points:2700,level:''});
+  const {result,state}=await shop('crew');
+  assert.equal(state.won[0].orders.length,0);
+  assert.notEqual(result.award,first);
+  await a(lab,{action:'approve',id:result.award});
+  const [prize]=(await a(winter)).won;
+  assert.equal(prize.orders.length,1);
+  const purchases=(await a('/api/orders')).orders;
+  assert(purchases.find(o=>o.winterPrize===first).hasCode);
+  assert.equal(purchases.find(o=>o.id===prize.orders[0].id).act.kind,'fortnite');
 });

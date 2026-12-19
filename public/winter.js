@@ -39,7 +39,7 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
   };
   const capt = id => (IT[id].g === 'bal' ? [rub(IT[id].v), 'бонусами'] : CAPT[id] || [IT[id].t, '']);
   const itSub = it => it.gn + (it.sub ? ' · ' + it.sub : '') + (it.slow ? ' · на проверке перед выдачей' : '');
-  const prizeName = it => it.g === 'bal' ? `${rub(it.v)} бонусами` : `${it.t} (${itSub(it)})`;
+  const prizeName = it => it.g === 'bal' ? `${rub(it.v)} бонусами` : it.delivery==='activation' ? `${it.t} ${it.sub}` : `${it.t} (${itSub(it)})`;
   const TABS = ['cal', 'tasks', 'shop', 'chest'];
   const MON = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
   const MON3 = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
@@ -248,6 +248,14 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
       </div>`;
     }).join('');
   }
+  function pointsLeft(price) {
+    const need = price - st.pts;
+    const unit = need % 10 === 1 && need % 100 !== 11 ? 'балла' : 'баллов';
+    return `<div class="rbtn r-progress">
+      <span>Не хватает <strong>${num(need)}&nbsp;${unit}</strong></span>
+      <progress value="${st.pts}" max="${price}" aria-label="Накоплено баллов" aria-valuetext="${num(st.pts)} из ${num(price)}"></progress>
+    </div>`;
+  }
   function renderShop() {
     const lock = lockText() || (!hasStock() ? 'Свободных призов не осталось. Обмен баллов закрыт.' : !st.tg ? 'Подтвердите участие для обмена баллов.' + (toUnlock() ? ' '+unlockText() : '')
       : toUnlock() ? unlockText()
@@ -262,7 +270,7 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
         : out ? '<span class="rbtn no">Закончились</span>'
         : lock ? ''
         : over ? '<span class="rbtn no">Лимит призов</span>'
-        : `<span class="rbtn no">Не хватает ${num(r.price - st.pts)}</span>`;
+        : pointsLeft(r.price);
       return `<div class="rwd${out ? ' sold-out' : ''}" data-reward="${r.id}">
         <div class="pic">${it ? gimg(it.g) : use(r.pic)}</div>
         <b>${it ? it.t : r.t}</b><small>${it ? itSub(it) : r.sub}</small>
@@ -281,6 +289,7 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
     $('#giftBalance').textContent = st.tg ? 'У вас ' + num(st.keys) : '';
     btn.setAttribute('aria-describedby', st.mode === 'ready' ? 'giftCost cpSub' : 'cpSub');
     if (st.mode === 'ready') {
+      $('#pick').replaceChildren();
       const lack = CHEST_KEYS - st.keys, block = chestBlock();
       stage.className = `stage ${lack > 0 || block ? 'is-locked' : 'is-idle'} rar-common`;
       title.textContent = 'Новогодний подарок';
@@ -466,8 +475,14 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
     const won = st.won.map(a => {
       const itemName = a.item === 'key' ? '1 снежинка' : a.item === 'rest' ? rub(a.price)+' бонусами' : prizeName(IT[a.item]);
       const origin = a.origin === 'shop' ? num(a.points)+' баллов' : a.origin === 'gift' ? 'Подарок №'+a.gift_id : 'Календарь';
-      const details = a.orders.map(o => `<a href="#/account">${esc(o.id)} · ${status[o.status]||'проверяем'}</a>`).join(' · ');
-      return `<li><div><b>${itemName}</b> · ${a.price ? rub(a.price)+' · ' : ''}${details && a.state==='issued' ? 'Заказ создан' : label[a.state]}</div><small>№${a.id} · ${stamp(a.created)} · ${origin}</small>${details ? '<div>'+details+'</div>' : ''}${a.note ? '<p>'+esc(a.note)+'</p>' : ''}</li>`;
+      const it = IT[a.item];
+      const details = a.orders.map(o => {
+        const action = it?.delivery==='activation' && ['paid','processing'].includes(o.status) ? 'Открыть активацию'
+          : it?.delivery==='code' && o.status==='done' ? 'Код в «Моих покупках»' : status[o.status] || 'проверяем';
+        return `<a href="#/account?prize=${encodeURIComponent(o.id)}">${esc(o.id)} · ${action}</a>`;
+      }).join(' · ');
+      const hint = a.state==='review' && it?.delivery ? '<p>'+deliveryText(it)+'</p>' : '';
+      return `<li><div><b>${itemName}</b> · ${a.price ? rub(a.price)+' · ' : ''}${details && a.state==='issued' ? 'Заказ создан' : label[a.state]}</div><small>№${a.id} · ${stamp(a.created)} · ${origin}</small>${hint}${details ? '<div>'+details+'</div>' : ''}${a.note ? '<p>'+esc(a.note)+'</p>' : ''}</li>`;
     });
     const purchases = st.orders.slice().reverse().map(o => `<li><a href="#/account">${esc(o.id)}</a>${o.cartId ? ' · '+esc(o.cartId) : ''} · ${dm(o.day)} · ${rub(o.amt)}</li>`);
     const w = st.wallet;
@@ -621,11 +636,22 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
     const key = ++version, opening = action==='open';
     busy = true;
     root.setAttribute('aria-busy','true');
+    // При выдаче ждём подтверждения сервера. Если реквизиты не прошли
+    // проверку, сохраняем введённые значения и показываем причину в форме.
+    const form = dialog.open && (action==='choose' || action==='shop') ? dialog.querySelector('form') : null;
+    const submit = form?.querySelector('[type=submit]'), label = submit?.textContent;
+    if (submit) {
+      submit.disabled = true;
+      submit.textContent = 'Отправляем…';
+      form.querySelector('[data-close]').disabled = true;
+      form.querySelector('[role=alert]').hidden = true;
+    } else if (dialog.open) dialog.close();
     const before = {pts:st.pts,keys:st.keys};
     if (opening) $('#stage').className = 'stage is-shake rar-common';
     try {
       const token = rndHex(18), {result, state} = await API.winterAction({action, ...args, token});
       if (key !== version) return;
+      if (form) dialog.close();
       if (opening && !RM) {
         await new Promise(resolve => later(530,resolve));
         if (key !== version) return;
@@ -637,7 +663,7 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
         feedback(tier ? 'Подарок открыт. Выберите приз на уровне «'+tier.name+'».' : 'Состояние подарков обновлено.');
       } else if (result.award) {
         const item = result.item;
-        const text = result.review ? 'Заявка №'+result.award+' на проверке. Статус появится в «Моих наградах».'
+        const text = result.review ? 'Выбор сохранён. Заявка №'+result.award+' на проверке.'
           : item==='key' ? 'Получена одна снежинка' : item==='rest' || IT[item]?.g==='bal' ? 'На бонусный баланс зачислено '+rub(result.price) : 'Приз оформлен. Статус выдачи — в «Моих покупках».';
         feedback(text);
         if (item!=='key') {
@@ -653,6 +679,14 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
     } catch (ex) {
       if (key!==version) return;
       const msg = ex.status ? ex.message : 'Не удалось подтвердить результат. Проверьте текущее состояние и историю наград.';
+      if (form && dialog.open && ex.status===400) {
+        const error = form.querySelector('[role=alert]');
+        error.textContent = msg;
+        error.hidden = false;
+        error.focus();
+        return;
+      }
+      if (form) dialog.close();
       feedback(msg);
       try {
         const data = await API.winter();
@@ -665,6 +699,11 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
         }
       }
     } finally {
+      if (submit) {
+        submit.disabled = false;
+        submit.textContent = label;
+        form.querySelector('[data-close]').disabled = false;
+      }
       if (key===version) { busy = false; root.removeAttribute('aria-busy'); }
     }
   }
@@ -672,12 +711,11 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
   function confirmBox(title, body, label, onConfirm) {
     if (dialog.open || busy) return;
     dialog.innerHTML = `<form class="ym-hide-content" autocomplete="off"><h2 id="nyDialogTitle">${esc(title)}</h2>${body}
+      <p class="err" role="alert" tabindex="-1" hidden></p>
       <div class="ny-action"><button type="button" class="tbtn ghost" data-close>Отмена</button><button type="submit" class="ny-cta">${esc(label)}</button></div></form>`;
     dialog.querySelector('form').onsubmit = e => {
       e.preventDefault();
-      const form = new FormData(e.target);
-      dialog.close();
-      onConfirm(form);
+      onConfirm(new FormData(e.target));
     };
     dialog.showModal();
   }
@@ -703,6 +741,11 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
       <details><summary>Отпечаток ключа · открытие №${params.nonce}</summary><code>${params.hash}</code><p>Ваш ключ <code>${st.fair.cs}</code></p></details>`,
       `Открыть за ${CHEST_KEYS} снежинок`,()=>act('open',params));
   }
+  function deliveryText(it) {
+    if (it.delivery==='activation') return 'После проверки откройте «Мои покупки», нажмите «Активировать» и подтвердите аккаунт Epic Games, к которому хотите подключить подписку.';
+    return it.quantity>1 ? 'В «Моих покупках» появятся два заказа по 100 Robux. Откройте код в каждом заказе.'
+      : 'Код появится в профиле в разделе «Мои покупки». Откройте заказ и нажмите «Получить код».';
+  }
   function choose(action, item) {
     const it = IT[item], g = it && byId[it.gameId], product = action==='shop' && SHOP.find(x=>x.id===item);
     const gift = st.pending?.id;
@@ -712,19 +755,20 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
     }
     if (!it || it.v>capLeft()) return;
     if (it.gameId && !g) return feedback('Товар временно недоступен. Выберите другой приз или напишите в поддержку.');
+    const needsAccount = g && !it.delivery;
     const extra = g?.extra || [];
     const field = (name, f) => `<label>${esc(f.label)}${f.options
       ? `<select required name="${name}"><option value="">Выберите</option>${f.options.map(([k,label])=>`<option value="${esc(k)}">${esc(label)}</option>`).join('')}</select>`
-      : `<input required name="${name}" maxlength="120" type="${f.format==='email'?'email':'text'}" placeholder="${esc(f.placeholder||'')}" autocomplete="off" spellcheck="false">`}</label>`;
-    const contact = g ? `<p>Проверьте регион и данные. Никому не передавайте пароль или коды входа. Если получатель совпадёт с получателем у другого участника, выдачу проверит поддержка.</p>${field('account',g.field)}${extra.map((f,i)=>field('extra'+i,f)).join('')}` : '';
+      : `<input required name="${name}" maxlength="120" type="text" placeholder="${esc(f.placeholder||'')}" autocomplete="off" spellcheck="false">`}</label>`;
+    const contact = needsAccount ? `<p>Проверьте регион и данные. Никому не передавайте пароль или коды входа. Если получатель совпадёт с получателем у другого участника, выдачу проверит поддержка.</p>${field('account',g.field)}${extra.map((f,i)=>field('extra'+i,f)).join('')}
+      <label class="ny-check"><input type="checkbox" required><span>Данные верны, товар подходит для моего аккаунта.</span></label>` : '';
     confirmBox(product ? 'Обменять баллы?' : 'Подтвердите выбор',`<div class="ny-prize-item">${gimg(it.g)}<span><b>${it.t}</b><small>${itSub(it)}${it.region ? ' · '+it.region : ''}</small></span></div>
       ${product ? `<p>Спишем ${num(product.price)} баллов из ${num(st.pts)} и зарезервируем один приз уровня ${product.tier+1}.</p>` : ''}
       <p>Из лимита призов вычтем <b>${rub(it.v)}</b>. Останется ${rub(capLeft()-it.v)}.</p>
-      ${it.slow ? '<p class="ny-warning">Выдача может занять больше времени. Поддержка проверит доступность. Если товар недоступен, вы сможете снова выбрать награду по правилам акции.</p>' : it.v>=CHECK_FROM || st.manualReview || st.frozen || st.debt ? '<p>Заявка пройдёт проверку перед выдачей.</p>' : ''}
-      ${contact || '<p>Бонусами можно оплатить товары сайта. Они действуют по 31 января 2027 года или не менее 7 полных дней с выдачи. Вывод деньгами недоступен.</p>'}
-      ${g ? '<label class="ny-check"><input type="checkbox" required><span>Данные верны, товар подходит для моего аккаунта.</span></label>' : ''}`,
+      ${it.slow ? '<p class="ny-warning">Выдача может занять больше времени. Поддержка проверит доступность. Если товар недоступен, вы сможете снова выбрать награду по правилам акции.</p>' : it.delivery!=='activation' && (it.v>=CHECK_FROM || st.manualReview || st.frozen || st.debt) ? '<p>Заявка пройдёт проверку перед выдачей.</p>' : ''}
+      ${it.delivery ? '<p class="ny-delivery">'+deliveryText(it)+'</p>' : contact || '<p>Бонусами можно оплатить товары сайта. Они действуют по 31 января 2027 года или не менее 7 полных дней с выдачи. Вывод деньгами недоступен.</p>'}`,
       'Забрать приз', form => {
-        const contact = g ? {account:form.get('account'),extra:Object.fromEntries(extra.map((f,i)=>[f.key,form.get('extra'+i)]))} : undefined;
+        const contact = needsAccount ? {account:form.get('account'),extra:Object.fromEntries(extra.map((f,i)=>[f.key,form.get('extra'+i)]))} : undefined;
         act(action,{item,contact,gift:action==='choose' ? gift : undefined});
       });
   }

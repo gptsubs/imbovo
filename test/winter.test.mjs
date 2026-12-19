@@ -178,8 +178,7 @@ test('Составной приз на проверке резервирует �
   const {w,db,state,buy,join,open,choose,fund}=fixture();join();buy(1000);
   fund([0,0,1,0,0,0]);open();
   assert.throws(()=>choose('b1000'));
-  assert.throws(()=>choose('r200',{account:'bad'}));
-  choose('r200',{account:'mail@example.com'});
+  choose('r200');
   const a=w.dashboard().prizes[0];
   assert.equal(a.price,258);assert.equal(state().wonV,258);
   assert.equal(a.state,'review');assert.equal(w.dispatch().length,0);
@@ -650,17 +649,61 @@ test('Метка браузера без общего IP, отдельные п�
   assert.equal(state().wallet.amount,50);
 });
 
-test('Получатель приза на разных аккаунтах сверяется без учёта регистра почты, повтор у себя допустим',()=>{
+test('Одинаковые логины Steam без учёта регистра сверяются между аккаунтами, повтор у себя допустим',()=>{
   const {db,w,buy,act,join,state}=fixture();
   const second=otherBuyer(db);
-  join();join(second);buy(3000);buy(1500,{user:2});
-  const pack=(u,email)=>act({action:'shop',item:'r50',contact:{account:email}},u);
-  assert(!pack(buyer,'Test@example.com').review);
-  assert(!pack(buyer,'test@example.com').review);
-  assert(pack(second,' TEST@example.com ').review);
+  join();join(second);buy(5000);buy(2500,{user:2});
+  const pack=(u,account)=>act({action:'shop',item:'st100',contact:{account}},u);
+  assert(!pack(buyer,'Test_123').review);
+  assert(!pack(buyer,'test_123').review);
+  assert(pack(second,' TEST_123 ').review);
   assert.equal(w.dashboard().prizes[0].sameRecipient,1);
   assert.equal(w.dispatch().length,2);
   assert(!JSON.stringify(state(second)).includes('sameRecipient'));
+});
+
+test('Коды выдаются владельцу заказа. Почта из старой формы не сохраняется и не связывает разных участников',()=>{
+  const {db,w,buy,act,join}=fixture(), second=otherBuyer(db);
+  for (const u of [buyer,second]) {
+    join(u);buy(1500,{user:u.id});
+    const result=act({action:'shop',item:'r50',contact:{account:'unused@example.org'}},u);
+    assert(!result.review);
+    const order=db.prepare('SELECT * FROM orders WHERE ny_award=?').get(result.award);
+    assert.equal(order.user_id,u.id);
+    assert.match(order.account,/Код в «Моих покупках»/);
+    assert.deepEqual(JSON.parse(order.account_data),{delivery:'code'});
+  }
+  assert.equal(db.prepare('SELECT count(*) n FROM ny_recipients').get().n,0);
+  assert(!db.prepare("SELECT 1 FROM ny_awards WHERE contact LIKE '%unused%'").get());
+  assert.equal(w.dispatch().length,2);
+});
+
+test('Fortnite Crew закрывает подарок до проверки. Одобрение создаёт единственный заказ на активацию',()=>{
+  const {db,w,join,buy,fund,open,act,state,make}=fixture();
+  join();buy(1000);fund([0,0,0,2,0,0]);open();
+  const gift=state().pending.id;
+  const request={action:'choose',gift,item:'crew',token:randomUUID()};
+  const result=act(request);
+  assert(result.review);
+  assert.equal(state().pending,null);
+  assert.equal(make().state(buyer).pending,null);
+  assert.equal(state().pool.left[3],1);
+  assert.equal(state().keys,5);
+  assert.equal(act(request).repeat,true);
+  assert.throws(()=>act({action:'choose',gift,item:'b200'}),/открытый подарок/);
+  assert.equal(state().won.length,1);
+  assert.equal(w.dispatch().length,0);
+  const a=w.dashboard().prizes[0];
+  assert.equal(a.contact,'Активация через Epic Games');
+  w.manage(admin,{action:'approve',id:a.id,updated:a.updated});
+  const [id]=w.dispatch();
+  const order=db.prepare('SELECT * FROM orders WHERE id=?').get(id);
+  assert.equal(order.game_id,'fortnite');assert.equal(order.package_id,'crew1m');
+  assert.equal(order.amount,0);assert.equal(order.user_id,buyer.id);
+  assert.deepEqual(JSON.parse(order.account_data),{delivery:'activation'});
+  assert.equal(state().won[0].orders.length,1);
+  assert.equal(state().pending,null);
+  assert.equal(state().wonV,269);
 });
 
 test('Одинаковые UID на разных серверах не совпадают. При одинаковом сервере приз попадает в очередь',()=>{
@@ -784,9 +827,9 @@ test('Каждый из 16 обменов списывает ровно одно
   for (const item of SHOP.filter(p=>p.id!=='key')) {
     const {w,join,act,buy,state}=fixture();
     join();buy(11000);
-    const email=['roblox','fortnite'].includes(IT[item.id].gameId);
-    const contact={account:email?'qa@example.org':'123456789',extra:{zone:'1234',server:'europe'}};
-    assert.throws(()=>act({action:'shop',item:item.id,contact:{account:''}}));
+    const profile=['roblox','fortnite'].includes(IT[item.id].gameId);
+    const contact=profile ? undefined : {account:'123456789',extra:{zone:'1234',server:'europe'}};
+    if (!profile) assert.throws(()=>act({action:'shop',item:item.id,delivery:'code',contact:{account:''}}));
     assert.deepEqual(state().pool.left,INITIAL);
     act({action:'shop',item:item.id,contact});
     const after=state();

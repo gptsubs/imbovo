@@ -820,10 +820,12 @@
       <h2>Перед открытием кода</h2>
       <p class="sub-t">${esc(order.title)} · заказ <b>${esc(order.id)}</b></p>
       <div class="rec-warn">
+        ${order.winterPrize ? `<p>Перед открытием кода рекомендуем включить запись экрана. Если код не сработает, видео с номером заказа и попыткой активации поможет поддержке разобраться.</p>
+        <p>Обратиться в поддержку можно и без записи.</p>` : `
         <p><b>1. Включите запись экрана прямо сейчас</b>, до нажатия кнопки ниже.</p>
         <p><b>2. На видео должно быть видно:</b> номер заказа ${esc(order.id)}, момент открытия кода и его активацию — без пауз и обрезки.</p>
         <p><b>3. Без видеозаписи претензии «код уже активирован» не принимаются.</b></p>
-        <p><b>4. После открытия кода возврат невозможен</b> — кроме случая, когда на записи видно, что код был активирован до вас.</p>
+        <p><b>4. После открытия кода возврат невозможен</b> — кроме случая, когда на записи видно, что код был активирован до вас.</p>`}
       </div>
       <details class="rec-how"><summary>Как включить запись экрана</summary>
         <p><b>iPhone:</b> Пункт управления → круглая кнопка записи (если её нет: Настройки → Пункт управления → добавить «Запись экрана»).</p>
@@ -831,7 +833,7 @@
         <p><b>Windows:</b> Win + Alt + R (Xbox Game Bar) или Win + Shift + S → «Запись». <b>Mac:</b> Cmd + Shift + 5.</p>
       </details>
       <p class="err" id="revErr" hidden></p>
-      <button class="cta" id="revYes" type="button">Я записываю экран — показать код</button>
+      <button class="cta" id="revYes" type="button">${order.winterPrize ? 'Показать код приза' : 'Я записываю экран — показать код'}</button>
       <button class="btn-line rev-later" data-close type="button">Позже — код останется в «Моих покупках»</button>`;
     $('#payModal').hidden = false;
     $('#revYes').onclick = () => doReveal(order, $('#revYes'));
@@ -896,7 +898,8 @@
   const actWhoText = a => a.kind === 'roblox'
     ? (a.account ? (a.account.displayName && a.account.name && a.account.displayName !== a.account.name ? `${a.account.displayName} (@${a.account.name})` : a.account.name || a.account.displayName || '') : '')
     : a.epicName || '';
-  const actItem = o => String(o.title || '').replace(/^[^:]+:\s*/, ''); // «Fortnite: 800 V-Bucks» → «800 V-Bucks»
+  const crewPrize = o => o.winterPrize && o.gameId === 'fortnite' && o.packageId === 'crew1m';
+  const actItem = o => crewPrize(o) ? 'Fortnite Crew на месяц' : String(o.title || '').replace(/^[^:]+:\s*/, '');
   let actTimer = null, actOff = null; // опрос и обработчики открытого окна активации: окно одно, прошлое снимаем
   function showAct(order) {
     clearTimeout(actTimer);
@@ -928,12 +931,12 @@
       if (o.status === 'done' || a.state === 'done') return `
         <div class="big-ok"><svg class="i"><use href="#i-check"/></svg></div>
         <h2>Готово!</h2>
-        <p class="sub-t">${esc(item)} — ${a.kind === 'fortnite' ? 'зачислено' : 'подключено'}${who ? ` на аккаунт <b>${esc(who)}</b>` : ''}.${a.credited ? ` Начислено ${esc(Number(a.credited).toLocaleString('ru-RU'))} V-Bucks.` : ''}</p>
+        <p class="sub-t">${crewPrize(o) ? 'Подписка Fortnite Crew на месяц подключена' : esc(item)+' — '+(a.kind === 'fortnite' ? 'зачислено' : 'подключено')}${who ? ` на аккаунт <b>${esc(who)}</b>` : ''}.${a.credited ? ` Начислено ${esc(Number(a.credited).toLocaleString('ru-RU'))} V-Bucks.` : ''}</p>
         <div id="actRewards" hidden></div>
         <a class="cta" href="#/account" data-close>Мои покупки</a>`;
       const head = `<h2>Активация</h2><p class="sub-t">${esc(item)} · заказ <b>${esc(o.id)}</b></p>`;
       if (!actOpen(o)) return head + `<div class="pay-box">Заказ не в работе (${esc(ST[o.status] || o.status)}) — активировать его нельзя. Вопрос можно задать в поддержке.</div>${help}`;
-      if (a.state === 'prep') return head + wait(`Обрабатываем платёж — обычно это до минуты. Сразу после этого здесь появится вход в ${acc}.`)
+      if (a.state === 'prep') return head + wait(o.winterPrize ? `Готовим приз. Здесь появится вход в ${acc}.` : `Обрабатываем платёж — обычно это до минуты. Сразу после этого здесь появится вход в ${acc}.`)
         + `<p class="note">Окно можно закрыть: активация будет ждать вас в «Моих покупках».</p>`;
       if (a.busy) return head + wait('Выполняем шаг — иногда это занимает до минуты. Окно можно не закрывать.');
       if (a.state === 'queued') return head + wait(`${a.kind === 'fortnite' ? 'Зачисляем' : 'Подключаем Roblox Plus'}${who ? ` на аккаунт <b>${esc(who)}</b>` : ''} — обычно это несколько минут.`)
@@ -946,11 +949,11 @@
         if (a.state === 'relogin') return head + `<p class="act-lead">Epic Games попросил войти ещё раз — в тот же аккаунт. Покупка не потеряется.</p>` + epicForm(a, 'reauth', 'Отправить');
         if (a.state === 'confirm') {
           const till = a.until ? new Date(a.until).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) : '';
-          return head + `<p class="act-lead">Зачислить ${esc(item)} на этот аккаунт?</p>
+          return head + `<p class="act-lead">${crewPrize(o) ? 'Подключить подписку к этому аккаунту?' : 'Зачислить '+esc(item)+' на этот аккаунт?'}</p>
             <div class="act-who"><b>${esc(a.epicName || '—')}</b><small>Аккаунт Epic Games</small></div>
             ${a.sent && !a.error ? wait('Отправили подтверждение — ждём ответа…') : `
             ${errP(a)}
-            <button class="cta" type="button" data-step="confirm">${a.sent ? 'Подтвердить ещё раз' : 'Да, зачислить'}</button>
+            <button class="cta" type="button" data-step="confirm">${a.sent ? 'Подтвердить ещё раз' : crewPrize(o) ? 'Подключить Fortnite Crew' : 'Да, зачислить'}</button>
             ${a.sent ? '' : alt('Это не мой аккаунт')}`}
             <p class="note">Проверьте ник: после подтверждения покупку нельзя перенести на другой аккаунт.${till && !a.sent ? ` Подтвердите до ${till}.` : ''}</p>`;
         }
@@ -1030,7 +1033,12 @@
       if (keep.actLogin && !keep.actEmail && keep.actLogin.includes('@')) keep.actEmail = keep.actLogin;
       shownKey = key;
       body.innerHTML = `${btnX}<div data-act-box>${content(a)}</div>`;
-      if (o.status === 'done' && $('#actRewards')) winterUI?.receipt($('#actRewards'),[o.id]);
+      if (o.status === 'done' && $('#actRewards')) {
+        // Пока открыто окно, опрос профиля приостановлен. Сразу убираем
+        // кнопку активации у выданного приза, не дожидаясь следующего опроса.
+        if (o.winterPrize && !$('#view-account').hidden) renderAccount();
+        winterUI?.receipt($('#actRewards'),[o.id]);
+      }
       for (const [id, v] of Object.entries(keep)) { const el = document.getElementById(id); if (el && v) el.value = v; }
       $('#payModal').hidden = false;
       const first = body.querySelector('[data-act-box] input');
@@ -1620,14 +1628,14 @@
     if (['refund','refunding'].includes(o.adjustment?.state)) return '<span class="st act">Запрошен возврат</span>';
     const paying = !!payingSince(o) || (actOpen(o) && o.act.state === 'prep');
     if (actTurn(o)) return `<span class="st act">Ждёт активации</span>`;
-    const label = paying ? 'Обработка платежа' : actOpen(o) ? (o.act.state === 'failed' ? 'Разбираемся' : 'Активация') : ST[o.status] || o.status;
+    const label = paying ? (o.winterPrize ? 'Готовим приз' : 'Обработка платежа') : actOpen(o) ? (o.act.state === 'failed' ? 'Разбираемся' : 'Активация') : ST[o.status] || o.status;
     return `<span class="st ${paying ? 'paying' : o.status}">${inWork(o) ? '<span class="spinner"></span>' : ''}${label}</span>`;
   }
   // Ход заказа с активацией на сайте: обработка платежа (на деле покупаем код) → активация (вход и подключение) → готово.
   function actTrackHtml(o) {
     const a = o.act, since = payingSince(o), prep = since || a.state === 'prep', acc = ACT_ACC[a.kind] || 'аккаунт', who = actWhoText(a);
-    const steps = ['Обработка платежа', 'Активация', 'Готово'], step = prep ? 0 : 1;
-    const note = since
+    const steps = [o.winterPrize ? 'Выдача приза' : 'Обработка платежа', 'Активация', 'Готово'], step = prep ? 0 : 1;
+    const note = o.winterPrize && prep ? `Готовим приз. Здесь появится кнопка активации через ${acc}.` : since
       ? (Date.now() - since > 10 * 60e3
         ? `Банк подтверждает платёж дольше обычного. Если деньги уже списались — заказ не потеряется, статус обновится сам. Вопрос можно задать в поддержке, номер заказа ${esc(o.id)}.`
         : 'Банк подтверждает платёж — обычно это занимает до пары минут. Страница обновится сама.')
@@ -1649,8 +1657,8 @@
     if (!inWork(o)) return '';
     if (o.act) return actTrackHtml(o);
     const g = byId[o.gameId], code = !!g?.recordWarning, since = payingSince(o), step = since ? 0 : 1;
-    const steps = ['Обработка платежа', code ? 'Выдача кода' : 'Пополнение аккаунта', 'Готово'];
-    const note = since
+    const steps = o.winterPrize ? ['Приз выбран', 'Выдача приза', 'Готово'] : ['Обработка платежа', code ? 'Выдача кода' : 'Пополнение аккаунта', 'Готово'];
+    const note = o.winterPrize ? 'Готовим награду. Статус обновится автоматически.' : since
       ? (Date.now() - since > 10 * 60e3
         ? `Банк подтверждает платёж дольше обычного. Если деньги уже списались — заказ не потеряется, статус обновится сам. Вопрос можно задать в поддержке, номер заказа ${esc(o.id)}.`
         : 'Банк подтверждает платёж — обычно это занимает до пары минут. Страница обновится сама.')
@@ -1710,7 +1718,7 @@
   }
   function orderHtml(o) {
     const g = byId[o.gameId];
-    return `<div class="order">
+    return `<div class="order"${o.winterPrize ? ` data-prize-order="${esc(o.id)}"` : ''}>
             <img src="${g ? icon(g) : 'assets/icon.svg'}" alt="" width="52" height="52">
             <div><b>${esc(o.title)}</b><small>${esc(o.id)} · <span class="ym-hide-content">${esc(o.account)}</span> · ${fmtDate(o.createdAt)}</small>
               ${o.bonus ? `<small>${['refunded','canceled'].includes(o.status)?'Возвращено':o.status==='pending'?'В резерве':'Списано'} бонусами ${rub(o.bonus)}</small>` : ''}
@@ -1720,7 +1728,7 @@
             ${adjustmentHtml(o)}
             ${o.hasCode && !['canceled', 'refunded'].includes(o.status) ? (o.code
               ? `<div class="code-box"><span>Ваш код</span><code class="ym-hide-content">${esc(o.code)}</code><button class="btn-line" data-copy="${esc(o.id)}" type="button">Копировать</button><small>Открыт ${fmtDate(o.codeRevealedAt)}</small></div>`
-              : `<div class="code-box locked"><span>Код готов</span><button class="cta" data-reveal="${esc(o.id)}" type="button">Получить код</button><small>Пока код не открыт, деньги можно вернуть через поддержку.</small></div>`) : ''}
+              : `<div class="code-box locked"><span>Код готов</span><button class="cta" data-reveal="${esc(o.id)}" type="button">Получить код</button><small>${o.winterPrize ? 'Код приза сохранится в этом заказе.' : 'Пока код не открыт, деньги можно вернуть через поддержку.'}</small></div>`) : ''}
             ${o.review ? `<div class="my-rv">${starsHtml(o.review.rating)}<span>${o.review.hidden ? 'Ваш отзыв скрыт модератором' : o.review.text ? esc(o.review.text.length > 90 ? o.review.text.slice(0, 90) + '…' : o.review.text) : 'Ваша оценка'}</span><button type="button" data-review="${esc(o.id)}">Изменить</button></div>${o.review.reply && !o.review.hidden ? rvReplyHtml(o.review.reply, 'my-rv-reply') : ''}` : ''}
             <div class="act">
               ${o.status==='pending' && !o.cartId && o.bonus ? `<button type="button" class="btn-line" data-freebonus="${esc(o.id)}">Отменить и вернуть бонусы</button>` : ''}
@@ -1900,6 +1908,16 @@
     $('#logout').onclick = async () => { await API.logout().catch(() => {}); user = null; renderUser(); refreshOrdersDot(); loadHomeReviews(); toast('Вы вышли из аккаунта'); location.hash = '#/'; };
     renderDevices();
     const list = $('#accOrders');
+    // Переход из «Моих наград» не подтверждает платёж и не раскрывает код.
+    const prizeId = qs.get('prize');
+    if (prizeId && !paidId && !failedId && !v.hidden && location.hash === '#/account?prize=' + encodeURIComponent(prizeId)) {
+      const prize = orders.find(o => o.winterPrize && o.id === prizeId);
+      if (prize) {
+        history.replaceState(null, '', location.pathname + location.search + '#/account');
+        list.querySelector(`[data-prize-order="${CSS.escape(prize.id)}"]`)?.scrollIntoView({block:'center',behavior:'instant'});
+        if (actOpen(prize)) showAct(prize);
+      }
+    }
     const receipt = $('#accRewards');
     const receiptIds = paidCart ? orders.filter(o=>o.cartId===paidCart).map(o=>o.id) : paidId ? [paidId] : [];
     winterUI?.receipt(receipt,receiptIds);

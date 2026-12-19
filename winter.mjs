@@ -341,8 +341,8 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
     // бонусы и автоматический выбор при истечении срока.
     const review = price>=CHECK || !!p.frozen || !!p.debt || !!delays(now)[item]
       || (item!=='key' && (!!access.get(uid) || !!target?.earlier || p.paid<minimum(member(uid))));
-    const row = db.prepare(`INSERT INTO ny_awards(user_id,origin,gift_id,stock_tier,item,price,points,contact,state,created,updated)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?) RETURNING *`).get(uid,origin,gift?.id || null,product?.tier ?? null,item,price,points,details ? JSON.stringify(details) : null,
+    const row = db.prepare(`INSERT INTO ny_awards(id,user_id,origin,gift_id,stock_tier,item,price,points,contact,state,created,updated)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?) RETURNING *`).get(simulation?.nextAwardId() ?? null,uid,origin,gift?.id || null,product?.tier ?? null,item,price,points,details ? JSON.stringify(details) : null,
         review ? 'review' : 'ready',now,now);
     if (target) db.prepare('INSERT INTO ny_recipients(award_id,recipient,earlier) VALUES(?,?,?)').run(row.id,target.key,target.earlier);
     if (gift) {

@@ -15,13 +15,13 @@ export const roll = (secret, client, n) => createHmac('sha256', secret).update(`
 export const INITIAL = [150, 65, 30, 15, 10, 3];
 const NB = '\u00a0', num = n => n.toLocaleString('ru-RU'), KEY_PRICE = 250;
 export const IT = {
-  r50: { t: '50 Robux', g: 'roblox', gn: 'Roblox', v: 68 },
+  r50: { t: '50 Robux', g: 'roblox', gn: 'Roblox', v: 68, delivery: 'code' },
   u60: { t: '60 UC', g: 'pubg', gn: 'PUBG Mobile', v: 85 },
   ml35: { t: '35 алмазов', s: '35 алмазов MLBB', g: 'mlbb', gn: 'Mobile Legends', v: 61 },
   ff110: { t: '110 алмазов', s: '110 алмазов Free Fire', g: 'ff', gn: 'Free Fire', v: 79 },
   mr100: { t: '100 Lattice', g: 'mr', gn: 'Marvel Rivals', v: 79 },
   df60: { t: '60 монет', s: '60 монет Delta Force', g: 'df', gn: 'Delta Force', v: 79 },
-  r100: { t: '100 Robux', g: 'roblox', gn: 'Roblox', v: 129 },
+  r100: { t: '100 Robux', g: 'roblox', gn: 'Roblox', v: 129, delivery: 'code' },
   prime: { t: 'PUBG Prime', sub: 'на месяц', g: 'pubg', gn: 'PUBG Mobile', v: 96 },
   c60: { t: '60 кристаллов', s: '60 кристаллов Genshin', g: 'genshin', gn: 'Genshin Impact', v: 99 },
   ml55: { t: '55 алмазов', s: '55 алмазов MLBB', g: 'mlbb', gn: 'Mobile Legends', v: 92 },
@@ -29,17 +29,17 @@ export const IT = {
   ffw: { t: 'Недельный абонемент', s: 'недельный абонемент Free Fire', g: 'ff', gn: 'Free Fire', v: 157 },
   st100: { t: '100 ₽ в Steam', sub: 'пополнение', g: 'steam', gn: 'Steam', v: 100 },
   st150: { t: '150 ₽ в Steam', sub: 'пополнение', g: 'steam', gn: 'Steam', v: 150 },
-  r200: { t: '200 Robux', sub: '2 кода по 100', g: 'roblox', gn: 'Roblox', v: 258, how: 'оба кода будут там же' },
+  r200: { t: '200 Robux', sub: '2 кода по 100', g: 'roblox', gn: 'Roblox', v: 258, delivery: 'code' },
   u120: { t: '120 UC', g: 'pubg', gn: 'PUBG Mobile', v: 170 },
-  crew: { t: 'Fortnite Crew', sub: 'на месяц', g: 'fortnite', gn: 'Fortnite', v: 269 },
-  r300: { t: '300 Robux', g: 'roblox', gn: 'Roblox', v: 369 },
+  crew: { t: 'Fortnite Crew', sub: 'на месяц', g: 'fortnite', gn: 'Fortnite', v: 269, delivery: 'activation' },
+  r300: { t: '300 Robux', g: 'roblox', gn: 'Roblox', v: 369, delivery: 'code' },
   ff341: { t: '341 алмаз', s: '341 алмаз Free Fire', g: 'ff', gn: 'Free Fire', v: 240 },
   st250: { t: '250 ₽ в Steam', sub: 'пополнение', g: 'steam', gn: 'Steam', v: 250 },
-  r500: { t: '500 Robux', g: 'roblox', gn: 'Roblox', v: 519 },
+  r500: { t: '500 Robux', g: 'roblox', gn: 'Roblox', v: 519, delivery: 'code' },
   welkin: { t: 'Благословение полой луны', s: 'Благословение луны', g: 'genshin', gn: 'Genshin Impact', v: 489 },
   u325: { t: '325 UC', g: 'pubg', gn: 'PUBG Mobile', v: 420 },
   st500: { t: '500 ₽ в Steam', sub: 'пополнение', g: 'steam', gn: 'Steam', v: 500 },
-  mc: { t: 'Ключ Minecraft', sub: 'для ПК', g: 'mc', gn: 'Java & Bedrock', v: 1562 },
+  mc: { t: 'Ключ Minecraft', sub: 'для ПК', g: 'mc', gn: 'Java & Bedrock', v: 1562, delivery: 'code' },
   tgp: { t: 'Telegram Premium', s: 'Telegram Premium', sub: '3 месяца', g: 'tg', gn: 'Telegram', v: 1170 },
   st1000: { t: '1 000 ₽ в Steam', sub: 'пополнение', g: 'steam', gn: 'Steam', v: 1000 },
 };
@@ -109,6 +109,16 @@ for (const [id, it] of Object.entries(IT)) {
 
 export function recipient(it, contact, game, httpError) {
   if (!game || game.id !== it.gameId) throw httpError(409, 'Товар временно недоступен. Выберите другой вариант или обратитесь в поддержку.');
+  // Получатель кода и активации — владелец заказа. Игнорируем даже данные
+  // из старой вкладки, которая ещё предлагает ввести почту для связи.
+  if (it.delivery === 'code' || it.delivery === 'activation') {
+    const pkg = game.packages?.find(p => p.id === it.packageId);
+    const activation = it.delivery === 'activation';
+    if (!pkg || (activation ? pkg.act !== 'fortnite' : pkg.act)) {
+      throw httpError(409, 'Не удалось подтвердить способ выдачи. Обновите страницу или напишите в поддержку.');
+    }
+    return { label: activation ? 'Активация через Epic Games' : 'Код в «Моих покупках»', data: { delivery: it.delivery } };
+  }
   const value = v => typeof v === 'string' ? v.trim() : '';
   let account = value(contact?.account);
   if (!account || account.length > 120 || /[\u0000-\u001f]/.test(account)) throw httpError(400, 'Проверьте данные получателя.');
@@ -117,8 +127,6 @@ export function recipient(it, contact, game, httpError) {
   } else if (game.field.format === 'tg') {
     account = '@' + account.replace(/^@/, '');
     if (!/^@[a-zA-Z][a-zA-Z0-9_]{3,31}$/.test(account)) throw httpError(400, 'Проверьте имя пользователя Telegram.');
-  } else if (['roblox','minecraft','fortnite'].includes(it.gameId)) {
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(account)) throw httpError(400, 'Проверьте email для связи.');
   } else if (!/^\d{3,24}$/.test(account)) throw httpError(400, 'Проверьте игровой ID. Используйте только цифры.');
   const data = { account }, label = [account];
   if (it.g === 'steam') Object.assign(data, { sum: it.v, currency: 'RUB' });

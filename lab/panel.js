@@ -115,7 +115,7 @@
       <div class="row">${button('event','Сохранить','primary')}${button('forgetEvent','Сбросить ивент','danger')}</div>`:
       `<p>До вступления накоплено ${s.keys} ❄ и ${s.points} ★. Привязку и подтверждение правил можно пройти на странице акции.</p>
       ${button('join','Привязать и вступить','primary')}`}`)
-      +(s.review.length?card('На проверке',s.review.map(a=>`<div class="line">Приз №${a.id} · ${money(a.price)}<button data-approve="${a.id}">Одобрить</button></div>`).join('')):''));
+      +(s.review.length?card('На проверке',s.review.map(a=>`<div class="line"><span>№${a.id} · ${escape(a.title)} · ${money(a.price)}</span><button data-approve="${a.id}">Одобрить</button></div>`).join('')):''));
   }
   function help(){
     return card('Проверка обращения',`<p>Сообщения останутся в этом тестовом профиле. Администратор и Telegram их не получат.</p>
@@ -142,6 +142,9 @@
     if(body.action==='profile') {
       sessionStorage.removeItem('vaigame-cart-v1-guest');
       localStorage.removeItem('vaigame-after-auth');
+    }
+    if (body.action==='approve' && location.pathname==='/new-year' && !location.hash.startsWith('#/')) {
+      history.replaceState(null,'','#nyHistory');
     }
     location.reload();
   }
