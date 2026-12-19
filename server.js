@@ -7264,7 +7264,7 @@ function serveStatic(pathname, res) {
 function send(res, status, text) { res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end(text); }
 
 const buyerAccess = !lab && process.env.BUYER_TEST==='1' && PUBLIC_URL==='https://vaigame.com' &&
-  (await import('./lab/access.mjs')).createAccess({store:PUBLIC_URL,
+  (await import('./lab/access.mjs')).createAccess({db,store:PUBLIC_URL,
     currentUser,read:readRawBody,cookies:parseCookies,
     valid(hash,req) {
       const s=db.prepare(`SELECT s.user_id,s.adm_until,s.adm_seen,s.adm_net,s.adm_ua,s.expires_at

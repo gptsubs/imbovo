@@ -7,16 +7,27 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
+import {DatabaseSync} from 'node:sqlite';
 import {setTimeout as wait} from 'node:timers/promises';
 import {createAccess} from '../lab/access.mjs';
 import {activeOrigin,permanent,temporary} from '../lab/origins.mjs';
 
 const origin='https://test.vaigame.com', store='https://vaigame.com';
 
-test('Вход в тестовый магазин требует 2FA, одноразового пропуска и действующей сессии',async()=>{
+function sessionDb(file=':memory:') {
+  const db=new DatabaseSync(file);
+  db.exec(`PRAGMA foreign_keys=ON;
+    CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY,adm_until INTEGER);
+    INSERT OR IGNORE INTO sessions VALUES('synthetic',90000000)`);
+  return db;
+}
+
+test('Вход в тестовый магазин требует 2FA, одноразового пропуска и действующей сессии',async t=>{
+  const db=sessionDb();
+  t.after(()=>db.close());
   let now=1000,admin=false,active=true;
   let destination=origin;
-  const access=createAccess({resolveOrigin:()=>destination,store,now:()=>now,
+  const access=createAccess({db,resolveOrigin:()=>destination,store,now:()=>now,
     currentUser:()=>({isAdmin:true,sess:{adm:admin,hash:'synthetic'}}),
     valid:h=>active && h==='synthetic' && 38,read:req=>req.body,cookies:req=>req.cookies});
   async function send(url,{body='',cookie='',from=store,to=origin}={}) {
@@ -62,6 +73,56 @@ test('Вход в тестовый магазин требует 2FA, однор
   assert.equal((await send(check,{cookie:creds.cookie})).status,401);
   assert.equal((await send(enter,{body:inFlight})).headers['Set-Cookie'],undefined);
   assert.ok((await send(start)).text.includes('action="'+permanent+'/__enter"'));
+});
+
+test('Перезапуск сохраняет только действующий допуск к стенду до выхода, новой 2FA или истечения срока',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'vg-access-'));
+  const file=path.join(dir,'store.db');
+  let db,access,now=1000;
+  t.after(()=>{db?.close();fs.rmSync(dir,{recursive:true,force:true});});
+  const restart=()=>{
+    db?.close();
+    db=sessionDb(file);
+    access=createAccess({db,store,now:()=>now,resolveOrigin:()=>origin,
+      currentUser:()=>({isAdmin:true,sess:{adm:true,hash:'synthetic'}}),
+      valid:(hash,req)=>hash==='synthetic' && req.sameNetwork && 38,read:req=>req.body,cookies:req=>req.cookies});
+  };
+  async function send(action,cookie,body,sameNetwork=true) {
+    const start=action==='start',headers={};
+    const req={method:body?'POST':'GET',body,sameNetwork,cookies:{'__Host-buyer-test':cookie},
+      headers:{host:new URL(start?store:origin).host,origin:action==='exit'?origin:store}};
+    const res={headers,setHeader(k,v){headers[k]=v;},writeHead(s,h){this.status=s;Object.assign(headers,h);},end(text){this.text=text;}};
+    await access(req,res,start?'/api/admin/buyer-test':'/api/buyer-test/'+action);
+    return res;
+  }
+  const enter=async()=>{
+    const ticket=(await send('start')).text.match(/name="ticket" value="([^"]+)"/)[1];
+    const res=await send('enter',null,'ticket='+ticket);
+    return res.headers['Set-Cookie'].split(';')[0].split('=')[1];
+  };
+  restart();
+  const first=await enter();
+  assert(!JSON.stringify(db.prepare('SELECT * FROM buyer_test_access').all()).includes(first));
+  restart();
+  assert.equal((await send('check',first)).headers['X-Buyer-Owner'],'38');
+  assert.equal((await send('exit',first,'{}')).status,204);
+  restart();
+  assert.equal((await send('check',first)).status,401);
+  const changed=await enter();
+  restart();
+  assert.equal((await send('check',changed,null,false)).status,401);
+  assert.equal((await send('check',changed)).status,401);
+  const locked=await enter();
+  db.exec('UPDATE sessions SET adm_until=0; UPDATE sessions SET adm_until=89000000');
+  restart();
+  assert.equal((await send('check',locked)).status,401);
+  const last=await enter();
+  now+=12*3600e3;
+  restart();
+  assert.equal((await send('check',last)).status,401);
+  await enter();
+  db.exec('DELETE FROM sessions');
+  assert.equal(db.prepare('SELECT count(*) n FROM buyer_test_access').get().n,0);
 });
 
 test('Временный вход доступен до проверки HTTPS основного тестового домена',()=>{
