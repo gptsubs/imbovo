@@ -1,0 +1,11 @@
+[Unit]
+Description=Check DNS for test.vaigame.com until HTTPS is available
+ConditionPathExists=!/etc/vaigame-test.ready
+
+[Timer]
+OnBootSec=1min
+OnCalendar=*:0/5
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target

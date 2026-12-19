@@ -197,6 +197,8 @@
     };
   }
   $('#admLock').hidden = false;
+  const buyerTest = $('#buyerTest[data-ready]');
+  if (buyerTest) buyerTest.hidden = false;
   $('#admLock').onclick = async () => { await API.admin.tfaLock().catch(() => {}); location.href = './'; };
 
   $('#me').textContent = `${me.name}${me.email ? ' · ' + me.email : ''}`;

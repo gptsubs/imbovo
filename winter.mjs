@@ -21,7 +21,7 @@ const keyRates = { first:2, ny:2, friend:2, ...Object.fromEntries(STREAK.map(r=>
 const getTier = i => TIERS[i]?.id;
 const own = (obj, key) => typeof key === 'string' && Object.hasOwn(obj, key);
 
-export function createWinter({ db, inTx, httpError, getGame, availability = () => null, quote, rate, sendNotice, start, clock = Date.now }) {
+export function createWinter({ db, inTx, httpError, getGame, availability = () => null, quote, rate, sendNotice, start, clock = Date.now, simulation }) {
   setupWinter(db, inTx, start, clock());
   const fail = (message, code = 'WINTER') => { throw httpError(409, message, code); };
   const bonus = createBonusWallet(db, clock, fail);
@@ -142,6 +142,11 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
       const n = Math.min(r.amount,levels[r.task] || 0);
       if (r.task.startsWith('week')) { wk[r.task.slice(4)] = n; pts += 50*n; }
       else { cl[r.task] = n; pts += (taskRates[r.task] || 0)*n; keys += (keyRates[r.task] || 0)*n; }
+    }
+    if (simulation) {
+      const delta = simulation.adjustment(uid);
+      pts += delta.points;
+      keys += delta.keys;
     }
     const wins = db.prepare(`SELECT coalesce(sum(price),0) used,coalesce(sum(points),0) spent,
       sum(item='key') exchanges FROM ny_awards WHERE user_id=? AND state<>'returned'`).get(uid);
@@ -268,7 +273,7 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
       fail('Условия или ключи изменились. Проверьте их и подтвердите открытие ещё раз.', 'WINTER_CHANGED');
     }
     const nonce = current.nonce + 1;
-    const r = roll(current.secret,current.client,nonce);
+    const r = simulation?.testRoll(pool.ranges,uid) ?? roll(current.secret,current.client,nonce);
     const tier = pool.ranges.find(x => r<=x.to).tier;
     if (tier < 0 || !pool.left[tier]) fail('Этот уровень уже разобрали. Обновите страницу.');
     db.prepare('UPDATE ny_pairs SET nonce=? WHERE id=?').run(nonce,current.id);

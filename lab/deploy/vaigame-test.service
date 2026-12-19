@@ -1,0 +1,36 @@
+[Unit]
+Description=Vaigame isolated buyer test store
+After=vaigame-test-catalog.service
+Wants=vaigame-test-catalog.service
+
+[Service]
+User=vaigame-test
+Group=www-data
+WorkingDirectory=/opt/vaigame-test/app
+ExecStart=/usr/local/bin/node lab/gateway.mjs
+Restart=on-failure
+RestartSec=4s
+RuntimeDirectory=vaigame-test
+RuntimeDirectoryMode=0750
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+ProtectProc=invisible
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictSUIDSGID=yes
+LockPersonality=yes
+IPAddressDeny=any
+InaccessiblePaths=/opt/vaigame
+ReadWritePaths=/var/lib/vaigame-test
+MemoryMax=768M
+TasksMax=256
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,13 @@
+server {
+    listen 80;
+    listen [::]:80;
+    server_name test.vaigame.com;
+    location ^~ /.well-known/acme-challenge/ { root /var/www/vaigame-acme; }
+    location / { return 301 https://test.vaigame.com$request_uri; }
+}
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name test.vaigame.com;
+    ssl_reject_handshake on;
+}

@@ -1,0 +1,13 @@
+[Unit]
+Description=Enable HTTPS and admin entry after test.vaigame.com DNS is ready
+After=network-online.target nginx.service vaigame.service vaigame-test.service
+ConditionPathExists=!/etc/vaigame-test.ready
+
+[Service]
+Type=oneshot
+StateDirectory=vaigame-test-tls
+StateDirectoryMode=0700
+ExecStart=/usr/local/sbin/vaigame-test-tls
+TimeoutStartSec=3min
+PrivateTmp=yes
+ProtectHome=yes

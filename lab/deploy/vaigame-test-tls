@@ -1,0 +1,48 @@
+#!/bin/bash
+# Устанавливается отдельной копией от root. Доступа к DNS и ключей API нет.
+set -euo pipefail
+umask 022
+host=test.vaigame.com
+ip=159.195.65.17
+cert=/etc/letsencrypt/live/$host
+state=/var/lib/vaigame-test-tls
+site=/etc/nginx/sites-available/$host
+marker=/etc/vaigame-test.ready
+if [[ -f $marker ]]; then exit 0; fi
+for ns in austin.ns.cloudflare.com 1.1.1.1; do
+    if [[ $(dig +time=4 +tries=1 +short "@$ns" "$host" A) != "$ip" ]] ||
+       [[ -n $(dig +time=4 +tries=1 +short "@$ns" "$host" AAAA) ]]; then
+        echo "Waiting for DNS only A record for $host"
+        exit 0
+    fi
+done
+systemctl is-active --quiet vaigame vaigame-test nginx
+test -S /run/vaigame-test/shop.sock
+test -s /var/lib/vaigame-test/storefront.json
+if [[ ! -s $cert/fullchain.pem || ! -s $cert/privkey.pem ]]; then
+    if [[ -f $state/attempt ]] && (( $(date +%s) - $(stat -c %Y "$state/attempt") < 3600 )); then exit 0; fi
+    touch "$state/attempt"
+    certbot certonly --non-interactive --webroot -w /var/www/vaigame-acme --keep-until-expiring \
+        --cert-name "$host" -d "$host" --deploy-hook 'systemctl reload nginx'
+fi
+openssl x509 -in "$cert/fullchain.pem" -noout -checkhost "$host" -checkend 3600
+cp "$site" "$state/previous"
+install -m 0644 "$site.tls" "$site.next"
+mv -f "$site.next" "$site"
+if ! nginx -t || ! systemctl reload nginx; then
+    install -m 0644 "$state/previous" "$site"
+    nginx -t && systemctl reload nginx
+    exit 1
+fi
+probe() { curl --silent --show-error --output /dev/null --max-time 8 --resolve "$host:443:127.0.0.1" --write-out '%{http_code}' "https://$host$1"; }
+for i in 1 2 3 4; do
+    sleep 1
+    if [[ $(probe /api/lab) == 401 && $(probe /) == 302 ]]; then
+        touch "$marker"
+        systemctl stop --no-block vaigame-test-tls.timer
+        echo "Enabled https://$host"
+        exit 0
+    fi
+done
+echo 'Unexpected response, admin entry not enabled' >&2
+exit 1

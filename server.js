@@ -20,7 +20,15 @@ import { seoGames, gameBySlug, aliasOf, slugOf, renderLanding, renderHome, sitem
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
-loadEnv(path.join(ROOT, '.env'));
+// Тестовый процесс запускает только lab/gateway.mjs с пустым окружением.
+const LAB_SOCKET = process.env.BUYER_LAB_SOCKET;
+if (LAB_SOCKET) {
+  if (!process.send || !path.isAbsolute(LAB_SOCKET) || process.env.PAYMENT_MODE!=='test' ||
+      process.env.FULFILLMENT_MODE!=='auto_demo' || process.env.PUBLIC_URL!=='https://test.vaigame.com' ||
+      !/\/owner-[1-9]\d*\/shop\.db$/.test(process.env.DB_PATH || '') ||
+      Object.keys(process.env).some(k=>/TOKEN|SECRET|API_KEY|METRIKA|WEBHOOK/.test(k))) throw Error('Invalid lab configuration');
+  globalThis.fetch=async()=>{ throw Error('Внешние запросы в тестовом магазине отключены.'); };
+} else loadEnv(path.join(ROOT, '.env'));
 
 const PORT = Number(process.env.PORT || 3000);
 const PUBLIC_URL = (process.env.PUBLIC_URL || `http://localhost:${PORT}`).replace(/\/$/, '');
@@ -51,7 +59,8 @@ if (PAYMENT_MODE === 'cispay' && (!CISPAY_SHOP_ID || !CISPAY_API_KEY)) {
   process.exit(1);
 }
 
-const catalog = JSON.parse(fs.readFileSync(path.join(PUBLIC, 'catalog.json'), 'utf8'));
+const snapshot = LAB_SOCKET && JSON.parse(fs.readFileSync(process.env.BUYER_LAB_CATALOG,'utf8'));
+const catalog = snapshot?.catalog || JSON.parse(fs.readFileSync(path.join(PUBLIC, 'catalog.json'), 'utf8'));
 const gamesById = new Map(catalog.games.map(g => [g.id, g]));
 
 // ───────── База данных ─────────
@@ -409,6 +418,7 @@ const newPkgId = () => 'm' + crypto.randomBytes(4).toString('hex');
 
 // ───────── Динамический каталог (оверрайды цен и скрытия из SQLite) ─────────
 function getEffectiveCatalog({ includeHidden = false } = {}) {
+  if (snapshot) return snapshot.catalog;
   const ovRows = db.prepare('SELECT * FROM catalog_overrides').all();
   const ovMap = new Map(ovRows.map(r => [r.game_id, r]));
   const pc = pricingCtx();
@@ -734,6 +744,10 @@ const moveStatus = (id, from, to) => {
 
 // После оплаты: в тестовом режиме имитируем выдачу; в боевом (manual) — оставляем на ручную выдачу и шлём алерт админу в ТГ.
 function markPaid(orderId, paymentId, at, cartId = null) {
+  if (lab && paymentId?.startsWith('test-')) {
+    paymentId='sim-'+orderId;
+    at=winter.paidAt(paymentId);
+  }
   // Атомарно и один раз: вебхук и фоновая сверка могут прийти одновременно.
   const r = db.prepare(`UPDATE orders SET status = 'paid', payment_id = COALESCE(?, payment_id), updated_at = datetime('now'),
     ny_paid_at=CASE WHEN game_id<>'steam' AND amount>coalesce(pay_fee,0) AND coalesce(payment_id,'') NOT LIKE 'manual-%'
@@ -747,6 +761,7 @@ function onOrderPaid(orderId, paymentId) {
 function dispatchPaid(orderId) {
   const o = db.prepare('SELECT o.*, u.name user_name, u.email user_email FROM orders o JOIN users u ON u.id = o.user_id WHERE o.id = ?').get(orderId);
   if (o?.promo_code && !o.cart_id) db.prepare('UPDATE promos SET uses = uses + 1 WHERE code = ?').run(o.promo_code); // в админке — число оплат
+  if (lab) return lab.dispatch(orderId);
   if (o) {
     notifyAdminOrder(o).catch(e => console.error('tg admin notify:', e.message));
     notifyCustomerOrderStatus(o, 'paid').catch(e => console.error('tg customer notify:', e.message));
@@ -3673,6 +3688,7 @@ const ACT_PUBLIC = ['pstate', 'account', 'media', 'choices', 'question', 'accept
 function publicAct(o) {
   const kind = actKindOf(o.game_id, o.package_id);
   if (!kind) return undefined;
+  if (lab) return lab.activation(o,kind);
   const a = actRow(o.id);
   if (!a) return { kind, state: 'prep' };
   const i = actInfo(a), cur = actBusy.get(o.id);
@@ -3744,8 +3760,11 @@ function winterAvailability(item) {
   }
   return null;
 }
-const winterContext = (req,res,user) => user && !user.isAdmin ? { dev:devOf(req,res), ip:clientIp(req) } : null;
+const lab = LAB_SOCKET && (await import('./lab/shop.mjs')).createShop({db,inTx,httpError,snapshot,publicUser,onOrderPaid,
+  createSession,setCookie,SID,moveStatus,changeOrderStatus,balanceMove,refTouch,publicOrder,actKindOf});
+const winterContext = (req,res,user) => lab ? null : user && !user.isAdmin ? { dev:devOf(req,res), ip:clientIp(req) } : null;
 const winter = createWinter({ db, inTx, httpError, start:process.env.NY_EVENT_START, availability:winterAvailability,
+  ...(lab ? {clock:lab.clock,simulation:lab} : {}),
   quote:it=>priceBook.current(it.gameId,it.packageId)?.cost, rate:usdRate,
   sendNotice:TG_TOKEN && TG_MANUAL_CHAT
     ? text=>tgCall('sendMessage',{chat_id:TG_MANUAL_CHAT,text,disable_web_page_preview:true}) : null,
@@ -3883,7 +3902,7 @@ function calculateCart({ req,res,user,body },recipient=false,commitCosts=null) {
   const w = winter.summary(user);
   return { ...q, items, method, methods:opts, quote:token, ref, promo:promo?.code || typed?.ref_code || null,
     bonusAvailable:available, balance:user ? balanceOf(user.id) : 0,
-    event:w.active && !w.blocked ? { joined:!!w.joined, levels:w.thresholds || {}, paid:w.paid||0, rewardMin:w.rewardMin, preview:!!user?.isAdmin || PAYMENT_MODE==='test' } : null };
+    event:w.active && !w.blocked ? { joined:!!w.joined, levels:w.thresholds || {}, paid:w.paid||0, rewardMin:w.rewardMin, preview:!!user?.isAdmin || (PAYMENT_MODE==='test' && !lab) } : null };
 }
 
 const carts = createCartPayments({ db,inTx,httpError,balanceMove,balanceOf,bonus:winter.bonus,markPaid,
@@ -3911,6 +3930,7 @@ function winterTick() {
     winter.expire();
     winter.notifyBudget().catch(e=>console.error('winter budget:',e.tgStatus || e.code || 'error'));
     for (const id of winter.dispatch()) {
+      if (lab) { lab.dispatch(id); continue; }
       const o = db.prepare('SELECT * FROM orders WHERE id=?').get(id);
       supplierHistory.record(id,'paid');
       if (FULFILLMENT_MODE === 'auto_demo') {
@@ -5108,6 +5128,8 @@ async function seoSync() {
   } else if (retry) seoRetryLater();
 }
 function sendHtml(res, html) {
+  if (lab) html=lab.html(html);
+  else if (buyerAccess && html.includes('id="buyerTest"') && testReady()) html=html.replace('id="buyerTest"','id="buyerTest" data-ready');
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
   res.end(withMetrika(withAssetVersions(html)));
 }
@@ -7240,10 +7262,26 @@ function serveStatic(pathname, res) {
 }
 function send(res, status, text) { res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end(text); }
 
+const testReady = () => fs.existsSync('/etc/vaigame-test.ready');
+const buyerAccess = !lab && process.env.BUYER_TEST==='1' && PUBLIC_URL==='https://vaigame.com' &&
+  (await import('./lab/access.mjs')).createAccess({origin:'https://test.vaigame.com',store:PUBLIC_URL,
+    currentUser,read:readRawBody,cookies:parseCookies,
+    valid(hash,req) {
+      const s=db.prepare(`SELECT s.user_id,s.adm_until,s.adm_seen,s.adm_net,s.adm_ua,s.expires_at
+        FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND u.is_admin=1 AND u.is_banned=0`).get(hash);
+      const now=Date.now();
+      return s && s.expires_at>now && s.adm_until>now && now-s.adm_seen<ADM_IDLE &&
+        s.adm_net===netOf(clientIp(req)) && s.adm_ua===sha(uaOf(req)) && s.user_id;
+    }});
 const server = http.createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   const url = new URL(req.url, 'http://x');
+  if (buyerAccess && (url.pathname==='/api/admin/buyer-test' || url.pathname.startsWith('/api/buyer-test/'))) {
+    if (url.pathname==='/api/admin/buyer-test' && !testReady()) return send(res,503,'Тестовый магазин пока недоступен.');
+    try { return await buyerAccess(req,res,url.pathname); }
+    catch { return send(res,403,'Доступ закрыт'); }
+  }
   // Страницы магазина — с Метрикой (если задан счётчик). Админка и API — без неё, и во фрейм их не встроить никому.
   // Путь — тот, что откроет serveStatic: раскодированный и без ../ (/%61dmin.html — тоже админка).
   let realPath = url.pathname;
@@ -7254,6 +7292,7 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('Content-Security-Policy', policy);
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()');
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  if (lab && lab.intercept(req,res,url,realPath)) return;
   if (!url.pathname.startsWith('/api/')) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method Not Allowed');
     // Ссылка приглашения: короткая /r/КОД ведёт на главную с ?ref=КОД; там код запоминается в cookie на 30 дней.
@@ -7326,7 +7365,26 @@ if (process.argv[2] === 'make-admin') {
 }
 
 // Зарегистрировать вебхук Telegram-бота поддержки: node server.js set-tg-webhook
-if (process.argv[2] === 'set-tg-webhook') {
+if (lab) {
+  lab.catalogSync(({fees,ref})=>{
+    gamesById.clear();
+    for (const g of catalog.games) gamesById.set(g.id,g);
+    payCaps=fees.map(({method,fee})=>({method,active:true,sysFee:fee,custShare:0}));
+    payMethods=payCaps.map(c=>c.method);
+    setSetting('ref_on',ref?'1':'0');
+    if (ref) {
+      setSetting('ref_pct',String(ref.pct));
+      setSetting('ref_disc_pct',String(ref.discPct));
+      setSetting('ref_disc_max',String(ref.discMax));
+      setSetting('ref_games_off',JSON.stringify(ref.gamesOff));
+      setSetting('ref_hold_days','0');
+    }
+  });
+  lab.install(routes,winter,winterTick);
+  void carts.drain();
+  server.listen(LAB_SOCKET,()=>process.send('ready'));
+  process.on('disconnect',()=>process.exit(0));
+} else if (process.argv[2] === 'set-tg-webhook') {
   if (!TG_TOKEN) { console.error('Не задан TELEGRAM_BOT_TOKEN'); process.exit(1); }
   const hookUrl = `${PUBLIC_URL}/api/telegram/webhook`;
   tgCall('setWebhook', { url: hookUrl, secret_token: TG_WEBHOOK_SECRET, allowed_updates: ['message', 'callback_query'] })

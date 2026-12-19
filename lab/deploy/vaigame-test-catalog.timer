@@ -1,0 +1,9 @@
+[Unit]
+Description=Update public catalog in Vaigame test store every 15 minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=15min
+
+[Install]
+WantedBy=timers.target

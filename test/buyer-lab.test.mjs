@@ -1,0 +1,206 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {fork} from 'node:child_process';
+import {once} from 'node:events';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import {randomUUID} from 'node:crypto';
+import {setTimeout as wait} from 'node:timers/promises';
+import {createAccess} from '../lab/access.mjs';
+
+const origin='https://test.vaigame.com', store='https://vaigame.com';
+
+test('Вход в тестовый магазин требует 2FA, одноразового пропуска и действующей сессии',async()=>{
+  let now=1000,admin=false,active=true;
+  const access=createAccess({origin,store,now:()=>now,
+    currentUser:()=>({isAdmin:true,sess:{adm:admin,hash:'synthetic'}}),
+    valid:h=>active && h==='synthetic' && 38,read:req=>req.body,cookies:req=>req.cookies});
+  async function send(url,{body='',cookie='',from=store}={}) {
+    const headers={},req={headers:{origin:from,host:new URL(url.startsWith('/api/admin')?store:origin).host},
+      method:body?'POST':'GET',body,cookies:{'__Host-buyer-test':cookie}};
+    const res={headers,setHeader(k,v){headers[k]=v;},writeHead(s,h){this.status=s;Object.assign(headers,h);},end(text){this.text=text;}};
+    await access(req,res,url);
+    return res;
+  }
+  const enter='/api/buyer-test/enter',check='/api/buyer-test/check',start='/api/admin/buyer-test';
+  assert.equal((await send(start)).status,303);
+  admin=true;
+  const ticket=async()=>'ticket='+(await send(start)).text.match(/name="ticket" value="([^"]+)"/)[1];
+  const expired=await ticket();
+  now+=46000;
+  assert.equal((await send(enter,{body:expired})).headers['Set-Cookie'],undefined);
+  const body=await ticket();
+  assert.equal((await send(enter,{body,from:origin})).status,403);
+  const response=await send(enter,{body});
+  const header=response.headers['Set-Cookie'];
+  assert.match(header,/^__Host-buyer-test=.+; Path=\/; HttpOnly; Secure; SameSite=Strict/);
+  const cookie=header.split(';')[0].split('=')[1];
+  assert.equal((await send(enter,{body})).headers['Set-Cookie'],undefined);
+  assert.equal((await send(check)).status,401);
+  assert.equal((await send(check,{cookie})).headers['X-Buyer-Owner'],'38');
+  active=false;
+  assert.equal((await send(check,{cookie})).status,401);
+  active=true;
+  assert.equal((await send(check,{cookie})).status,401);
+});
+
+async function fixture(t) {
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'vg-lab-'));
+  const socketPath=path.join(dir,'shop.sock');
+  const catalog=JSON.parse(fs.readFileSync(new URL('../public/catalog.json',import.meta.url)));
+  fs.writeFileSync(path.join(dir,'storefront.json'),JSON.stringify({
+    catalog,icons:{},at:Date.now(),fees:[{method:'SBP',fee:4}],
+    ref:{pct:5,discPct:5,discMax:200,gamesOff:['steam']}
+  }));
+  const gateway=fork(new URL('../lab/gateway.mjs',import.meta.url),[],{
+    execArgv:[],env:{LAB_DATA:dir,LAB_RUN:dir}});
+  t.after(async()=>{
+    if (gateway.exitCode===null && !gateway.signalCode) {
+      const closed=once(gateway,'exit');gateway.kill();await closed;
+    }
+    fs.rmSync(dir,{recursive:true,force:true});
+  });
+  for (let i=0;i<200 && !fs.existsSync(socketPath);i++) await wait(25);
+  assert.ok(fs.existsSync(socketPath));
+  return uid=>{
+    const jar=new Map();
+    return (url,body,more={})=>new Promise((resolve,reject)=>{
+      const data=body?JSON.stringify(body):'';
+      const req=http.request({socketPath,path:url,method:body?'POST':'GET',agent:false,headers:{
+        host:'test.vaigame.com','x-buyer-owner':uid,'x-vaigame':'1',origin,
+        'content-type':'application/json','content-length':Buffer.byteLength(data),
+        cookie:[...jar].map(x=>x.join('=')).join('; '),...more}},res=>{
+        for (const c of res.headers['set-cookie']||[]) {
+          const [k,v]=c.split(';')[0].split('=');jar.set(k,v);
+        }
+        const chunks=[];
+        res.on('data',d=>chunks.push(d));res.on('end',()=>{
+          let b=Buffer.concat(chunks).toString();
+          try { b=JSON.parse(b); } catch {}
+          if (res.statusCode>=400) reject(Error(res.statusCode+' '+url+' '+b.error));
+          else resolve(b);
+        });
+      });
+      req.on('error',reject);req.end(data);
+    });
+  };
+}
+const lab='/api/lab', me='/api/me',reset='/api/lab/reset';
+const setting=(delivery='auto',decline=false,delay=0)=>({action:'settings',delivery,decline,delay});
+
+test('Отдельное хранилище, сохранение при повторном входе и сброс только своей копии',async t=>{
+  const api=await fixture(t),a=api(21),b=api(22);
+  await assert.rejects(api('')('/'),/403/);
+  await assert.rejects(a('/admin.html'),/404/);
+  await assert.rejects(a('/api/admin/orders'),/404/);
+  await assert.rejects(a('/api/payments/cispay',{}),/404/);
+  await assert.rejects(a(lab,{action:'profile',key:'member'},{origin:store}),/403/);
+  const page=await a('/');
+  assert.match(page,/lab-scope/);
+  assert.ok(page.indexOf('api.js?')<page.indexOf('/lab.js') && page.indexOf('/lab.js')<page.indexOf('app.js?'));
+  assert.equal((await a(me)).user.isAdmin,false);
+  await b(me);
+  await b(lab,{action:'balance',value:9876});
+  await a(lab,{action:'profile',key:'history'});
+  assert.equal((await a(lab)).paid,716);
+  await a(lab,{action:'balance',value:45});
+  assert.equal((await api(21)(me)).user.balance,45);
+  await a(lab,{action:'profile',key:'guest'});
+  assert.equal((await a(me)).user,null);
+  await a(lab,{action:'profile',key:'history'});
+  assert.equal((await a(lab)).balance,45);
+  await assert.rejects(a(reset,{}),/400/);
+  await a(reset,{},{'x-confirm-reset':'reset-my-test-store'});
+  assert.equal((await a(me)).user.balance,10000);
+  assert.notEqual((await a('/')).match(/lab-scope" content="([^"]+)/)[1],page.match(/lab-scope" content="([^"]+)/)[1]);
+  assert.equal((await a(lab)).orders.length,0);
+  assert.equal((await b(lab)).balance,9876);
+});
+
+test('Покупки в копии магазина, отказ оплаты, сбой поставщика, возврат, тестовый код и корзина',async t=>{
+  const a=(await fixture(t))(41);
+  await a(me);
+  const sku={gameId:'pubg',packageId:'u60',account:'5432112345'};
+  const create='/api/orders',bal={...sku,payMethod:'BALANCE'};
+  await a(lab,setting('auto',true));
+  await assert.rejects(a(create,bal),/отклонил/);
+  assert.equal((await a(lab)).balance,10000);
+  await a(lab,setting('error'));
+  const {order}=await a(create,bal);
+  assert.equal((await a(lab)).orders[0].state,'error');
+  await a(lab,{action:'order',id:order.id,step:'refund'});
+  assert.equal((await a(lab)).balance,10000);
+  await assert.rejects(a(lab,{action:'order',id:order.id,step:'refund'}),/400/);
+  await a(lab,setting('manual'));
+  const online=await a(create,{...sku,payMethod:'SBP'});
+  const id=online.order.id;
+  assert.equal((await a(create+'/'+id+'/pay',{})).order.status,'processing');
+  await a(lab,{action:'order',step:'done',id});
+  assert.equal((await a(lab)).paid,order.amount);
+  const topup=await a('/api/balance/topup',{amount:200,payMethod:'SBP'});
+  assert.equal(topup.balance,10200);
+  assert.equal((await a(lab)).paid,order.amount);
+  await a(lab,setting());
+  const code=await a(create,{gameId:'roblox',packageId:'r50',account:'qa@test.invalid',payMethod:'BALANCE'});
+  assert.equal(code.order.hasCode,true);
+  const reveal=create+'/'+code.order.id+'/reveal';
+  await assert.rejects(a(reveal,{}),/400/);
+  assert.match((await a(reveal,{confirm:true})).order.code,/^TEST-/);
+  const cart={items:[{...sku,quantity:2}],payMethod:'BALANCE',reqKey:randomUUID()};
+  const q=await a('/api/cart/quote',cart);
+  const c=await a('/api/cart/checkout',{...cart,quote:q.quote,expectedTotal:q.total});
+  assert.equal(c.orders.length,2);
+  assert.equal((await a(lab)).balance,10200-code.order.amount-q.total);
+  assert.equal((await a(lab)).paid,order.amount+code.order.amount+q.total);
+  await a(lab,{action:'friend',amount:500});
+  assert.equal((await a('/api/ref')).stats.buyers,1);
+});
+
+test('Календарь, выбор уровня, выдача бонуса после проверки и отдельный сброс акции',async t=>{
+  const a=(await fixture(t))(52);
+  await a(me);
+  await a(lab,{action:'date',date:'2026-12-31'});
+  await a(lab,{action:'profile',key:'member'});
+  const winter='/api/winter';
+  const act=body=>a(winter,{token:randomUUID(),...body});
+  const {day,pts}=await a(winter);
+  await act({action:'day',day});
+  assert.equal((await a(lab)).points,pts+30);
+  await a(lab,{action:'event',keys:12,points:800,level:'d6'});
+  await a(lab,{action:'profile',key:'history'});
+  assert.equal((await a(lab)).level,'');
+  await a(lab,{action:'profile',key:'member'});
+  const {fair,pool,revision}=await a(winter);
+  const {state}=await act({action:'open',hash:fair.hash,nonce:fair.n+1,odds:pool.odds,revision});
+  assert.equal(state.pending.tier,'d6');
+  assert.equal((await a(lab)).level,'');
+  await act({action:'choose',gift:state.pending.id,item:'b1000'});
+  const [review]=(await a(lab)).review;
+  await a(lab,{action:'approve',id:review.id});
+  assert.equal((await a(winter)).wallet.amount,1000);
+  await a(lab,{action:'forgetEvent',confirm:true});
+  const after=await a(lab);
+  assert.equal(after.paid,0);
+  assert.equal(after.orders.length,2);
+  assert.equal(after.joined,false);
+  assert.equal(after.points,0);
+});
+
+test('Привязка тестового Telegram и повторный вход сохраняют покупки того же профиля',async t=>{
+  const a=(await fixture(t))(53);
+  await a(me);
+  await a(lab,{action:'profile',key:'history'});
+  const uid=(await a(me)).user.id;
+  await a('/api/auth/telegram/start?link=1');
+  assert.equal((await a(lab)).linked,true);
+  await a(lab,{action:'help',message:'Срок выдачи?'});
+  await a(lab,{action:'friend',amount:300});
+  await a('/api/auth/logout',{});
+  assert.equal((await a(me)).user,null);
+  await a('/api/auth/telegram/start');
+  assert.equal((await a(me)).user.id,uid);
+  assert.equal((await a(lab)).paid,716);
+  assert.deepEqual((await a(lab)).help,[{msg:'Срок выдачи?'}]);
+});
