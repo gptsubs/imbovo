@@ -860,15 +860,23 @@
       ${order.bonus ? `<p class="pay-fee">Списано бонусами ${rub(order.bonus)}</p>` : ''}
       ${order.payMethod === 'BALANCE' ? `<p class="pay-fee">Списано с баланса ${rub(order.amount)}, осталось ${rub(user?.balance || 0)}</p>` : ''}
       <div class="pay-box" id="payStatus"><span class="spinner"></span>Заказ <b>${esc(order.id)}</b> принят в выдачу, обычно это занимает пару минут.</div>
+      <div id="payRewards" hidden></div>
       <a class="cta" href="#/account" data-close>Мои покупки</a>
       <a class="btn-line" href="${supportUrl('order_' + order.id)}" target="_blank" rel="noopener" style="display:block;text-align:center;margin-top:10px">Поддержка по заказу</a>`;
+    const status = $('#payStatus'), rewards = $('#payRewards');
+    const done = () => {
+      status.textContent = '✅ Готово! Заказ выполнен.';
+      winterUI?.receipt(rewards,[order.id]);
+    };
+    if (order.status === 'done') return done();
     const poll = setInterval(async () => {
-      if ($('#payModal').hidden) return clearInterval(poll);
+      if ($('#payModal').hidden || !status.isConnected) return clearInterval(poll);
       try {
         const { orders } = await API.orders();
+        if ($('#payModal').hidden || !status.isConnected) return clearInterval(poll);
         refreshOrdersDot(orders);
         const o = orders.find(x => x.id === order.id);
-        if (o && o.status === 'done') { clearInterval(poll); $('#payStatus').innerHTML = '✅ Готово! Донат уже на аккаунте.'; }
+        if (o?.status === 'done') { clearInterval(poll); done(); }
       } catch (e) {}
     }, 1500);
   }
@@ -921,6 +929,7 @@
         <div class="big-ok"><svg class="i"><use href="#i-check"/></svg></div>
         <h2>Готово!</h2>
         <p class="sub-t">${esc(item)} — ${a.kind === 'fortnite' ? 'зачислено' : 'подключено'}${who ? ` на аккаунт <b>${esc(who)}</b>` : ''}.${a.credited ? ` Начислено ${esc(Number(a.credited).toLocaleString('ru-RU'))} V-Bucks.` : ''}</p>
+        <div id="actRewards" hidden></div>
         <a class="cta" href="#/account" data-close>Мои покупки</a>`;
       const head = `<h2>Активация</h2><p class="sub-t">${esc(item)} · заказ <b>${esc(o.id)}</b></p>`;
       if (!actOpen(o)) return head + `<div class="pay-box">Заказ не в работе (${esc(ST[o.status] || o.status)}) — активировать его нельзя. Вопрос можно задать в поддержке.</div>${help}`;
@@ -1021,6 +1030,7 @@
       if (keep.actLogin && !keep.actEmail && keep.actLogin.includes('@')) keep.actEmail = keep.actLogin;
       shownKey = key;
       body.innerHTML = `${btnX}<div data-act-box>${content(a)}</div>`;
+      if (o.status === 'done' && $('#actRewards')) winterUI?.receipt($('#actRewards'),[o.id]);
       for (const [id, v] of Object.entries(keep)) { const el = document.getElementById(id); if (el && v) el.value = v; }
       $('#payModal').hidden = false;
       const first = body.querySelector('[data-act-box] input');
@@ -1809,6 +1819,7 @@
         </div>
         <button class="btn-line" id="logout" type="button"><svg class="i" style="vertical-align:-4px;margin-right:6px"><use href="#i-logout"/></svg>Выйти</button>
       </div>
+      <div id="accRewards" hidden></div>
       <div id="accBonus">${bonusHtml()}</div>
       ${bal ? `<section class="acc-bal">
         <div class="acc-bal-top">
@@ -1889,6 +1900,9 @@
     $('#logout').onclick = async () => { await API.logout().catch(() => {}); user = null; renderUser(); refreshOrdersDot(); loadHomeReviews(); toast('Вы вышли из аккаунта'); location.hash = '#/'; };
     renderDevices();
     const list = $('#accOrders');
+    const receipt = $('#accRewards');
+    const receiptIds = paidCart ? orders.filter(o=>o.cartId===paidCart).map(o=>o.id) : paidId ? [paidId] : [];
+    winterUI?.receipt(receipt,receiptIds);
     // Вернулись с оплаты заказа с активацией: сразу окно активации.
     if (openAct) { const oa = orders.find(x => x.id === openAct.id) || openAct; openAct = null; if (actOpen(oa)) showAct(oa); }
     list.addEventListener('click', e => {
@@ -1947,6 +1961,7 @@
           }
           orders = fresh;
           if (!document.body.contains(list)) return;
+          if (fresh.some(o => o.status !== was.get(o.id) && (o.status === 'done' || was.get(o.id) === 'done'))) winterUI?.refresh();
           const html = ordersHtml(orders);
           if (html !== shown) { list.innerHTML = html; shown = list.innerHTML; }
           refreshOrdersDot(orders);

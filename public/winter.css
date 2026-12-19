@@ -47,7 +47,9 @@
 .ny-wrap .evh-steps button:hover{text-decoration-color:currentColor}
 .ny-wrap .evh-tx #nyUnlock{max-width:36em;font-weight:600;font-size:14px;margin-top:14px}
 .ny-wrap .evh-excludes{display:block;color:var(--panel-ink-2);font-size:13px;margin-top:3px}
-.ny-wrap .evh-stats {display:flex; flex-wrap:wrap; gap:6px 18px; margin-top:16px}
+.ny-wrap .evh-stats {display:flex; align-items:center; flex-wrap:wrap; gap:6px 18px; margin-top:16px}
+.ny-wrap #stPreview {font-size:14px; font-weight:600; color:#e4ddff}
+@container (max-width:620px) {.ny-wrap #stPreview{flex-basis:100%}}
 .ny-wrap .evh-stat {
   display:flex; align-items:center; gap:6px; font-size:14px;
   font-weight:600; white-space:nowrap; font-variant-numeric:tabular-nums;
@@ -582,3 +584,17 @@
 .ny-use{display:flex;align-items:center;gap:10px;cursor:pointer;margin-top:12px;padding:12px;border-radius:14px;background:#ffcb521c;font-size:14px;font-weight:600;line-height:1.4}
 .ny-use input[type=checkbox]{appearance:auto;width:19px;height:19px;margin:0;accent-color:var(--lime);flex:none}
 .ny-wrap .ny-warning{padding:10px 12px;border:1px solid #edac505e;background:#edac5012;border-radius:12px}
+
+/* Уведомление в «Моих покупках» и окне завершённого заказа. */
+.ny-receipt{display:flex;align-items:center;gap:4px;margin-top:16px;padding-right:6px;border:1px solid #a68aff55;border-radius:18px;background:linear-gradient(110deg,#292044,#1e2035);line-height:1.35}
+.ny-receipt>a{flex:1;min-width:0;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 16px;padding:14px 6px 14px 16px;border-radius:16px}
+.ny-receipt small{display:block;color:#d4cbf7;font-size:13px;margin-bottom:5px}
+.ny-receipt b{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:15px;letter-spacing:normal;font-variant-numeric:tabular-nums}
+.ny-receipt b span,.ny-receipt .ny-go{display:inline-flex;align-items:center;gap:6px}
+.ny-receipt b svg{width:19px;height:19px;flex:none}
+.ny-receipt .ny-go{font-size:14px;font-weight:650;color:#c5afff}
+.ny-receipt>a:hover .ny-go{color:#fff}
+.ny-receipt button{display:grid;place-items:center;align-self:flex-start;margin-top:5px;width:40px;height:40px;border-radius:12px;color:#c5c5ce}
+.ny-receipt button:hover{background:#ffffff12;color:white}
+.ny-receipt :focus-visible{outline:2px solid #b99eff;outline-offset:1px}
+.ny-receipt.ny-floating{position:fixed;z-index:45;top:max(12px,env(safe-area-inset-top));right:12px;width:min(460px,100% - 24px);margin:0;box-shadow:0 12px 40px #0006}

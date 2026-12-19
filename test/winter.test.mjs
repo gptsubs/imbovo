@@ -520,6 +520,51 @@ test('Обмен доступен с 300 ₽ в сумме, даже если н
   buy(1);open();assert(state().pending);
 });
 
+test('Уведомление и страница до привязки Telegram показывают только выполненные покупки, без вступления',()=>{
+  const {w,db,buy,state,join}=fixture();
+  db.exec('DELETE FROM identities');
+  buy(500,{game:'steam'});buy(999,{payment:'test-123'});buy(500,{payment:'manual-1'});
+  buy(500,{status:'pending'});buy(300,{status:'refunded'});buy(99,{user:7});
+  buy(500,{paid:origin-1});buy(500,{paid:END});buy(0,{bonus:500});
+  assert.equal(state().preview,undefined);
+  const one=buy(75,{fee:26}), two=buy(641,{status:'processing'});
+  assert.deepEqual(w.summary(buyer).purchaseIds,[one]);
+  assert.deepEqual(state().preview,{keys:0,points:0});
+  db.prepare("UPDATE orders SET status='done' WHERE id=?").run(two);
+  const page=state(), s=w.summary(buyer);
+  assert.equal(page.linked,false);assert.equal(page.tg,false);
+  assert.equal(page.paid,716); assert.deepEqual(page.preview,{keys:7,points:350});
+  assert.deepEqual(s.preview,page.preview); assert.deepEqual(s.purchaseIds,[one,two]);
+  assert(!page.orders && !page.fair && !page.pts && !s.joined);
+  assert.equal(w.dashboard().people.length,0);
+  assert.throws(()=>join(),/привяжите/);
+  db.exec("INSERT INTO identities VALUES(1,'telegram','111')");
+  assert.deepEqual(state().preview,page.preview);
+  join();
+  assert.equal(state().preview,undefined);assert.equal(w.summary(buyer).preview,undefined);
+  assert.deepEqual([state().keys,state().pts],[page.preview.keys,page.preview.points]);
+  assert.equal(w.dashboard().people.length,1);
+});
+
+test('Предварительные награды пересчитываются при возврате и скрыты вне акции и для посторонних',()=>{
+  const {w,db,buy,state,set}=fixture();
+  const id=buy(149,{fee:8});
+  db.prepare("INSERT INTO order_adjustments VALUES(?,60,'paid')").run(id);
+  assert.deepEqual(state().preview,{keys:2,points:100});
+  db.prepare('UPDATE orders SET ny_returned=10 WHERE id=?').run(id);
+  assert.deepEqual(w.summary(buyer).preview,{keys:1,points:50});
+  for (const u of [null,admin,{id:1,isBanned:true}]) {
+    assert.equal(w.state(u).preview,undefined);assert.equal(w.summary(u).purchaseIds,undefined);
+  }
+  w.manage(admin,{action:'pause',revision:state().revision});
+  assert.equal(state().preview,undefined);assert.equal(w.summary(buyer).purchaseIds,undefined);
+  w.manage(admin,{action:'resume',revision:state().revision});
+  db.prepare("UPDATE orders SET status='refunded' WHERE id=?").run(id);
+  assert.equal(state().preview,undefined);assert.deepEqual(w.summary(buyer).purchaseIds,[]);
+  buy(500);set(END);
+  assert.equal(state().preview,undefined);assert.equal(w.summary(buyer).purchaseIds,undefined);
+});
+
 test('Прогресс для корзины до вступления совпадает с зачётом покупок после него',()=>{
   const {w,buy,join,state}=fixture();
   buy(180,{fee:9});buy(1500,{game:'steam'});buy(500,{status:'paid'});
@@ -562,6 +607,8 @@ test('Одно совпадение переводит на проверку п�
   const context=visit('192.0.2.1','first-browser');
   joinAt(w,buyer,context);
   assert.equal(w.state(second,context).blocked,true);
+  buy(500,{user:second.id});
+  assert.equal(state(second).preview,undefined);assert.equal(w.summary(second).purchaseIds,undefined);
   assert.throws(()=>joinAt(w,second,visit('192.0.2.2','second-browser')),/нескольких аккаунтов/);
   assert.equal(make().state(second).blocked,true);
   assert(!w.state(buyer,context).blocked && !state().manualReview);

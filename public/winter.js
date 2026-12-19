@@ -249,7 +249,7 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
     }).join('');
   }
   function renderShop() {
-    const lock = lockText() || (!hasStock() ? 'Свободных призов не осталось. Обмен баллов закрыт.' : !st.tg ? `Подтвердите участие и наберите ${rub(st.rewardMin)} покупками за время акции.`
+    const lock = lockText() || (!hasStock() ? 'Свободных призов не осталось. Обмен баллов закрыт.' : !st.tg ? 'Подтвердите участие для обмена баллов.' + (toUnlock() ? ' '+unlockText() : '')
       : toUnlock() ? unlockText()
       : st.mode !== 'ready' ? 'Сначала выберите приз в открытом подарке.' : '');
     $('#shopLock').hidden = !lock;
@@ -315,9 +315,10 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
   let oddsHtml = '';
   function renderKeys() {
     const rem = st.paid % KEY_RUB;
-    setNum($('#keysNum'), st.keys);
-    $('#keysW').textContent = keyW(st.keys);
-    $('#keysNext').textContent = `Ещё ${rub(KEY_RUB - rem)} до следующей снежинки`;
+    const keys = st.preview?.keys ?? st.keys;
+    setNum($('#keysNum'), keys);
+    $('#keysW').textContent = keyW(Math.abs(keys));
+    $('#keysNext').textContent = (st.preview?.keys ? 'После вступления. ' : '') + `Ещё ${rub(KEY_RUB - rem)} до следующей снежинки`;
     $('#keysBar').style.width = rem / KEY_RUB * 100 + '%';
     const odds = `<h3>Что внутри подарка</h3><p class="pool-left">Общий запас с наградами за баллы · осталось ${num(remaining())} из ${num(st.pool.total.reduce((n,x)=>n+x,0))}</p><ul>${chances().map(t => {
       const capTxt = `<em><span class="ot-w">осталось </span>${num(t.left)} из ${num(t.cap)}</em>`;
@@ -327,7 +328,84 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
     }).join('')}</ul><p>Выберите один приз из выпавшего ряда. Шансы зависят от того, сколько подарков осталось. Перед открытием проверьте условия и свой лимит.</p>`;
     if (odds !== oddsHtml) { oddsHtml = odds; $('#oddsb').innerHTML = odds; }
   }
+  // Одно уведомление на всю покупку, в том числе при поэтапной выдаче корзины.
+  // На экране оплаты проверяем конкретный заказ, в профиле — все покупки.
+  function receipt(el, ids = []) {
+    el.dataset.nyPurchase = ids.join(' ');
+    el.setAttribute('role','status');
+    el.className = 'ny-receipt ym-hide-content';
+    refresh();
+  }
+  let seenOrders, floating, dismissed;
+  function removeFloating() {
+    floating?.remove();
+    floating = null;
+  }
+  function renderReceipts(data) {
+    const ids = data?.purchaseIds;
+    const added = seenOrders && ids?.some(id=>!seenOrders.has(id));
+    seenOrders = ids && new Set(ids);
+    const eligible = currentUser && data?.active && !data.blocked && ids?.length && data.remaining>0;
+    const storageKey = 'vaigame-ny-receipt-' + currentUser;
+    const revision = eligible && [data.start,ids.length,ids.at(-1)].join('-');
+    let closed = eligible && dismissed === revision;
+    try { if (eligible && localStorage.getItem(storageKey) === revision) closed = true; } catch {}
+    const hide = () => {
+      removeFloating();
+      for (const box of $$('[data-ny-purchase]')) {
+        box.hidden = true;
+        box.replaceChildren();
+      }
+    };
+    if (!eligible || closed) return hide();
+    const { keys, points } = data.preview || data;
+    const title = data.joined ? 'Ваш баланс в новогодней акции' : 'Новогодние награды за покупки';
+    const rewards = keys || points
+      ? `<span>${use('ic-flk')}${num(keys)} ${keyW(keys)}</span><span>${use('ic-pt')}${num(points)} ${ptsW(points)}</span>`
+      : `Ещё ${rub(KEY_RUB-data.paid%KEY_RUB)} до ${data.joined ? 'следующей' : 'первой'} снежинки`;
+    const text = data.joined ? 'К акции' : 'Участвовать';
+    const html = `<a href="/new-year"><span class="ny-earned"><small>${title}</small><b>${rewards}</b></span><span class="ny-go">${text} ${ico('arrow')}</span></a>
+      <button type="button" aria-label="Скрыть уведомление о наградах">${ico('x')}</button>`;
+    function show(el) {
+      if (el._receipt !== html || !el.firstChild) {
+        el.innerHTML = html;
+        el._receipt = html;
+      }
+      el.hidden = false;
+      el.querySelector('button').onclick = () => {
+        dismissed = revision;
+        try { localStorage.setItem(storageKey,revision); } catch {}
+        hide();
+      };
+    }
+    let visible = false;
+    for (const el of $$('[data-ny-purchase]')) {
+      const target = el.dataset.nyPurchase;
+      if (target && !target.split(' ').some(id=>seenOrders.has(id))) {
+        el.hidden = true;
+        el.replaceChildren();
+        continue;
+      }
+      show(el);
+      const rect = el.getBoundingClientRect();
+      if (rect.height && rect.bottom>0 && rect.top<innerHeight) visible = true;
+    }
+    // Выдача завершилась после закрытия окна или покупатель прокрутил профиль.
+    // Первая загрузка, повторный опрос и возврат сами по себе не вызывают тост.
+    if (visible || active || $('.modal:not([hidden])')) return removeFloating();
+    if (added) {
+      removeFloating();
+      const box = document.createElement('div');
+      box.className = 'ny-receipt ny-floating ym-hide-content';
+      box.setAttribute('role','status');
+      document.body.append(box);
+      floating = box;
+      later(12000,()=>{ if (floating===box) removeFloating(); });
+    }
+    if (floating) show(floating);
+  }
   function summary(data) {
+    renderReceipts(data);
     if (!data?.enabled) return;
     window.__setHoliday?.(data);
     clearTimeout(boundaryTimer);
@@ -372,9 +450,9 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
     if (box.hidden) { box.innerHTML = ''; return; }
     const label = !st.signedIn ? 'Войти' : !st.linked ? 'Привязать Telegram' : 'Участвовать';
     const title = st.admin ? 'Просмотр для администратора' : !st.active ? 'Уже участвовали в акции?' :
-      !st.signedIn ? 'Войдите, чтобы участвовать' : !st.linked ? 'Подключите Telegram' : 'Telegram привязан. Подтвердите участие';
+      !st.signedIn ? 'Войдите, чтобы участвовать' : !st.linked ? 'Привяжите Telegram для участия' : 'Telegram привязан. Подтвердите участие';
     const hint = st.admin ? 'Администраторы не участвуют в акции и не копят баллы. Баллы игроков видны в админке в разделе «Участники».' : st.active
-      ? 'После привязки Telegram заберите 100 баллов в «Заданиях».'
+      ? 'После вступления заберите ещё 100 баллов в «Заданиях».'
       : 'Войдите, чтобы посмотреть свои подарки и бонусы.';
     box.innerHTML = `<div class="gate-ic">${st.admin ? use('ic-pt') : gimg('tg')}</div><div class="gate-tx"><b>${title}</b><small>${hint} <a href="#rules">Правила акции</a></small></div>
       ${st.admin ? '<a href="/admin.html#winter" class="ny-cta">В админку</a>' : `<button type="button" class="ny-cta" data-join>${label}</button>`}`;
@@ -452,19 +530,25 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
     $('#nyPanels').hidden = st.blocked;
     $('#nyBlocked').hidden = !st.blocked;
     $('.evh').hidden = st.blocked;
-    $('#nyUnlock').textContent = !st.tg ? `Обмен и открытие доступны после покупок на ${rub(st.rewardMin)} в сумме.`
+    $('#nyUnlock').textContent = !st.tg && !st.preview ? `Обмен и открытие доступны после покупок на ${rub(st.rewardMin)} в сумме.`
       : toUnlock() ? `До обмена и открытия осталось купить на ${rub(toUnlock())}. Учтено ${rub(st.paid)} из ${rub(st.rewardMin)}.`
       : `Учтено покупок на ${rub(st.paid)}. Порог ${rub(st.rewardMin)} достигнут.`;
     const left = DAYS-st.day+1, n = streak(), ok = st.tg && !st.admin && st.canClaim && !st.frozen;
-    const points = `${num(st.pts)}${NB}${ptsW(Math.abs(st.pts))}`;
+    const pts = st.preview?.points ?? st.pts, keys = st.preview?.keys ?? st.keys;
+    const points = `${num(pts)}${NB}${ptsW(Math.abs(pts))}`;
     for (const balance of $$('[data-pts]')) {
       balance.hidden = !st.tg;
       balance.querySelector('b').textContent = st.tg ? points : '';
       if (balance.dataset.tabgo) balance.setAttribute('aria-label', `Ваш баланс — ${points}. Перейти к наградам`);
     }
-    $('.evh-stats').hidden = !st.tg;
+    $('.evh-stats').hidden = !st.tg && !st.preview;
+    $('#stPreview').hidden = !st.preview;
+    if (st.preview) $('#stPreview').textContent = keys ? 'После вступления'
+      : `До первой снежинки и ${PTS_PER_KEY} баллов ещё ${rub(KEY_RUB-st.paid)}`;
+    $('#stStreak').hidden = !st.tg;
+    $('#stKeys').hidden = $('#stPts').hidden = !st.tg && !keys;
     $('#stPts span').textContent = points;
-    $('#stKeys span').textContent = `${num(st.keys)}${NB}${keyW(st.keys)}`;
+    $('#stKeys span').textContent = `${num(keys)}${NB}${keyW(Math.abs(keys))}`;
     $('#stStreak span').textContent = `${n}${NB}${dayW(n)} подряд`;
     $('#stLeft').textContent = st.active ? ' · ' + (left>1 ? `${pl(left,'остался','осталось','осталось')} ${left}${NB}${dayW(left)}` : 'последний день') : '';
     const notice = $('#nyNotice');
@@ -706,6 +790,8 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
       currentUser = id;
       ++version;
       busy=false; sig=''; st=null; selected=previousGift=null; tab='cal';
+      dismissed=null;
+      renderReceipts(null);
       chip.hidden=true; chip.querySelector('b').textContent='';
       if ($('#nyBonus')) { $('#nyBonus').hidden=true; $('#nyBonus').textContent=''; }
       wallet(empty());
@@ -714,13 +800,14 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
         $('.evh').hidden=false;
         $('#nyUnlock').textContent='';
         for (const el of $$('#nyBlocked,#nyPanels,#tgGate,#nyHistory,#nyNotice,#fair,.evh-stats')) el.hidden=true;
-        for (const el of $$('#stPts span,#stKeys span,#stStreak span,#nyFeedback,#nyHistory,#fbRes,#fbHash')) el.replaceChildren();
+        for (const el of $$('#stPreview,#stPts span,#stKeys span,#stStreak span,#nyFeedback,#nyHistory,#fbRes,#fbHash')) el.replaceChildren();
         $('#nyLoading').hidden=false;
       }
     }
     if (id || active) refresh();
   }
   function route(view,h) {
+    if (lastView !== view) removeFloating();
     lastView = view;
     active = !!root && view==='winter';
     if (!active && dialog?.open) dialog.close();
@@ -731,5 +818,5 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
       refresh();
     }
   }
-  return {user, route, refresh};
+  return {user, route, refresh, receipt};
 };

@@ -7,6 +7,10 @@ import { REWARD_MIN, IT, SHOP, STREAK, TIERS, CAP, CHECK, KEYS, RESTORES, DAY, M
 
 const sum = (rows, key) => rows.reduce((v, r) => v + r[key], 0);
 const amount = o => Math.max(0, o.amount - o.pay_fee + o.extra - o.ny_returned);
+const purchaseRewards = paid => {
+  const keys = Math.floor(paid / 100);
+  return { keys, points:keys * 50 };
+};
 const parse = x => JSON.parse(x);
 const hex = n => randomBytes(n).toString('hex');
 const week = d => Math.ceil(d / 7);
@@ -114,7 +118,7 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
   }
   function progress(uid, c, m, now) {
     const { rows, orders, paid, thresholds } = purchaseStats(uid,c);
-    const units = Math.floor(paid / 100), games = [...new Set(orders.map(o => o.game))];
+    const earned = purchaseRewards(paid), games = [...new Set(orders.map(o => o.game))];
     const visits = db.prepare('SELECT day,restored FROM ny_days WHERE user_id=? ORDER BY day').all(uid);
     let calendar = 0, streak = 0, best = 0, last = -1;
     const opened = {};
@@ -132,7 +136,7 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
       friend:Math.min(invited,5), review:Math.min(reviews,3) };
     for (const r of STREAK) levels['s'+r.days] = +(best >= r.days);
     for (const o of orders) levels['week'+week(o.day)] = 1;
-    let pts = units * 50 + calendar, keys = units - sum(visits,'restored');
+    let pts = earned.points + calendar, keys = earned.keys - sum(visits,'restored');
     const cl = {}, wk = {};
     for (const r of db.prepare('SELECT task,amount FROM ny_tasks WHERE user_id=?').all(uid)) {
       const n = Math.min(r.amount,levels[r.task] || 0);
@@ -180,6 +184,14 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
     checkedAt=now;
     return warnings=pending;
   }
+  // До вступления показываем только накопленное за покупки. Не создаём
+  // участника, не начисляем задания и не открываем доступ к обмену.
+  function beforeJoin(user,c,now,blocked,summaryOnly=false) {
+    if (!user || user.isAdmin || user.isBanned || blocked || !active(c,now)) return {};
+    const { paid, thresholds, orders } = purchaseStats(user.id,c);
+    return { paid, ...(paid ? { preview:purchaseRewards(paid) } : {}),
+      ...(summaryOnly ? { thresholds, purchaseIds:orders.map(o=>o.id) } : {}) };
+  }
   function state(user, ctx) {
     const c = config(), now = clock();
     if (!c) return { enabled:false };
@@ -195,7 +207,7 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
       signedIn:!!uid, admin:!!user?.isAdmin, linked:!!uid && !!telegram(uid), tg:!!m, cap:CAP,
       wallet:uid ? bonus.balance(uid) : { amount:0 }, ...(m ? { ...progress(uid,c,m,now), fair:proof(uid),
         pending:open ? { id:open.id, tier:getTier(open.tier), roll:open.roll, n:open.nonce, left:parse(open.stock), chance:distribution(parse(open.stock)).odds[open.tier] } : null,
-        won:awards(uid) } : {}) };
+        won:awards(uid) } : beforeJoin(user,c,now,access.blocked(check))) };
   }
   function summary(user) {
     const c = config(), now = clock();
@@ -205,10 +217,7 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
     if (user) s.blocked = access.blocked(access.get(user.id));
     if (!m) {
       // Корзина учитывает и покупки за период акции до подтверждения участия.
-      if (s.active && user && !user.isAdmin && !s.blocked) {
-        const { paid, thresholds } = purchaseStats(user.id,c);
-        Object.assign(s,{ paid, thresholds });
-      }
+      Object.assign(s,beforeJoin(user,c,now,s.blocked,true));
       // Даже за пределами обычного срока участник с поздним возвратом должен
       // видеть возможность списать бонусы в любой карточке товара.
       if (!user && now>=BONUS_END) s.keepWallet = !!db.prepare(`SELECT 1 FROM ny_credits WHERE remaining>0 AND expires>?
@@ -217,6 +226,8 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
     }
     const p = progress(user.id,c,m,now);
     return { ...s, joined:true, paid:p.paid, points:p.pts, keys:p.keys, wallet:bonus.balance(user.id),
+      ...(s.active && !s.blocked && !user.isAdmin && !user.isBanned && !p.frozen && !p.debt
+        ? { purchaseIds:p.orders.map(o=>o.id) } : {}),
       thresholds:{ first:p.levels.first, c500:p.levels.c500, c2500:p.levels.c2500 },
       review:!!db.prepare("SELECT 1 FROM ny_awards WHERE user_id=? AND state IN ('review','hold')").get(user.id) };
   }
