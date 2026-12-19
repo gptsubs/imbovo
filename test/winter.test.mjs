@@ -322,6 +322,12 @@ test('Публичная страница и баннер зависят от д
   set(origin-1); assert.match(home(),/id="nyPromo" hidden/);
   set(origin); assert.match(home(),/id="hero" hidden/);
   assert.match(home(),/id="nyGo" href="\/new-year"/);
+  assert.match(page(),/href="\/" data-nav="home"/);
+  assert.equal(page().match(/class="brand" href="\/"/g)?.length,2);
+  assert.doesNotMatch(page(),/href="#\/"/);
+  assert.match(page(),/href="\/#games" data-scroll="games"/);
+  assert.match(page(),/href="\/#faq" data-scroll="faq"/);
+  assert.match(page(),/href="\/new-year" data-nav="winter"/);
   assert.doesNotMatch(home(),/ny-brief|promo-info|Организатор, правила, количество и получение призов/);
   assert.doesNotMatch(page(),/id="(?:limitInfo|nyStatus)"|class="terms-links"/);
   assert.match(page(),/id="nyNotice" hidden role="status"/);

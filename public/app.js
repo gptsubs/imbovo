@@ -453,8 +453,10 @@
   document.addEventListener('click', e => {
     if (e.target.closest('[data-nav="home"], .brand')) PO.showAll(false);
     const a = e.target.closest('[data-scroll]'); if (!a) return;
+    if (NY && a.pathname === '/') return;
     e.preventDefault();
     const id = a.dataset.scroll;
+    if (NY) { location.assign('/#' + id); return; } // динамические ссылки из корзины
     if (id === 'games') PO.showAll(true);
     if (curHash() !== '#/') { location.hash = '#/'; setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }), 60); }
     else document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
@@ -2417,6 +2419,8 @@
     routedPath = location.pathname;
     takeTopupReturn();
     const h = curHash();
+    // Старые ссылки /new-year#/ и программные переходы из заданий и профиля.
+    if (NY && h === '#/') { location.replace('/'); return; }
     if (h.startsWith('#/login-admin')) {
       if (user) { location.replace('admin.html'); return; }
       openAuth('Войдите заново, и сразу откроется админка.', () => location.replace('admin.html'));
@@ -2441,6 +2445,10 @@
     if (view === 'account') renderAccount();
     sug.hidden = true; q.blur();
     if (view !== 'home' || h === '#/') window.scrollTo(0, 0);
+    if (view === 'home' && (h === '#games' || h === '#faq')) {
+      if (h === '#games') PO.showAll(true);
+      document.getElementById(h.slice(1))?.scrollIntoView();
+    }
     // Страница, которую отдал сервер (главная или страница игры), — с её заголовком для поиска и блоком «как купить».
     winterUI?.route(view, h);
     const own = view === 'winter' || (view === 'game' && !location.hash && m[1] === LAND) || (view === 'home' && !LAND && !NY);
