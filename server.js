@@ -6726,7 +6726,7 @@ const routes = {
     const history = db.prepare(`SELECT * FROM orders WHERE user_id=? AND coalesce(cart_id,id) IN (
       SELECT coalesce(cart_id,id) FROM orders WHERE user_id=? ORDER BY created_at DESC,rowid DESC LIMIT 100
     ) ORDER BY created_at DESC,rowid DESC`).all(user.id,user.id);
-    return { orders: history.map(o => {
+    return { winterClaims: winter.purchaseClaims(user.id), orders: history.map(o => {
       const r = revs.get(o.id);
       return {
         ...publicOrder(o),

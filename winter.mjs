@@ -178,6 +178,27 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
     return db.prepare(`SELECT id,origin,item,price,points,state,note,created,updated,gift_id FROM ny_awards
       WHERE user_id=? ORDER BY id DESC`).all(uid).map(a => ({ ...a, orders:refs.all(a.id) }));
   }
+  // Пока нет заказа, в покупках видна сама заявка. У бонусов и возвратов
+  // до выдачи заказа не будет, поэтому оставляем итог проверки.
+  function purchaseClaims(uid) {
+    return db.prepare(`SELECT id,item,price,points,gift_id,state,created,note FROM ny_awards a
+      WHERE user_id=? AND item<>'key'
+        AND (state IN ('review','hold','returned') OR (state='issued' AND reviewer IS NOT NULL))
+        AND NOT EXISTS (SELECT 1 FROM orders WHERE ny_award=a.id)
+      ORDER BY id DESC`).all(uid).map(a => {
+      const it = IT[a.item];
+      const bonus = it?.g==='bal' || a.item==='rest';
+      const title = bonus ? a.price.toLocaleString('ru-RU')+' ₽ бонусами'
+        : !it ? 'Приз новогодней акции'
+        : it.delivery==='activation' ? it.t+' '+it.sub : it.gn+' · '+it.t;
+      return {
+        id:a.id, state:a.state, title, gameId:it?.gameId || null,
+        delivery:bonus ? 'bonus' : it?.delivery || 'topup', quantity:it?.quantity || 1,
+        giftId:a.gift_id, points:a.points, createdAt:new Date(a.created).toISOString(),
+        note:['hold','returned'].includes(a.state) ? a.note : null,
+      };
+    });
+  }
   let warnings = {}, checkedAt = null;
   function delays(now) {
     if (checkedAt!==null && now>=checkedAt && now-checkedAt<30000) return warnings;
@@ -600,5 +621,5 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
     const c = config(), m = c && member(uid);
     return !!m && clock()<allowUntil(c,m);
   }
-  return { state,summary,perform,manage,dashboard,reviewCount,expire,dispatch,paidAt,locked,bonus,incident,notifyBudget:budget.notify };
+  return { state,summary,purchaseClaims,perform,manage,dashboard,reviewCount,expire,dispatch,paidAt,locked,bonus,incident,notifyBudget:budget.notify };
 }

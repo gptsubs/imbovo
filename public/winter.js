@@ -1,7 +1,7 @@
 'use strict';
 // Календарь, состав подарков и начисления приходят с сервера.
 // Браузер отвечает за показ условий, выбор и независимую проверку открытия.
-window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
+window.createWinterUI = function({ byId, toast, login, connect, wallet, onAward }) {
   const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
   const NB = ' ';
   const num = n => Math.round(n).toLocaleString('ru-RU');
@@ -476,11 +476,12 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
       const itemName = a.item === 'key' ? '1 снежинка' : a.item === 'rest' ? rub(a.price)+' бонусами' : prizeName(IT[a.item]);
       const origin = a.origin === 'shop' ? num(a.points)+' баллов' : a.origin === 'gift' ? 'Подарок №'+a.gift_id : 'Календарь';
       const it = IT[a.item];
+      const waiting = ['review','hold'].includes(a.state) && a.item!=='key';
       const details = a.orders.map(o => {
         const action = it?.delivery==='activation' && ['paid','processing'].includes(o.status) ? 'Открыть активацию'
           : it?.delivery==='code' && o.status==='done' ? 'Код в «Моих покупках»' : status[o.status] || 'проверяем';
         return `<a href="#/account?prize=${encodeURIComponent(o.id)}">${esc(o.id)} · ${action}</a>`;
-      }).join(' · ');
+      }).join(' · ') || (waiting ? `<a href="#/account?claim=${a.id}">Статус в «Моих покупках»</a>` : '');
       const hint = a.state==='review' && it?.delivery ? '<p>'+deliveryText(it)+'</p>' : '';
       return `<li><div><b>${itemName}</b> · ${a.price ? rub(a.price)+' · ' : ''}${details && a.state==='issued' ? 'Заказ создан' : label[a.state]}</div><small>№${a.id} · ${stamp(a.created)} · ${origin}</small>${hint}${details ? '<div>'+details+'</div>' : ''}${a.note ? '<p>'+esc(a.note)+'</p>' : ''}</li>`;
     });
@@ -663,10 +664,11 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet }) {
         feedback(tier ? 'Подарок открыт. Выберите приз на уровне «'+tier.name+'».' : 'Состояние подарков обновлено.');
       } else if (result.award) {
         const item = result.item;
-        const text = result.review ? 'Выбор сохранён. Заявка №'+result.award+' на проверке.'
+        const text = result.review ? 'Приз №'+result.award+' на проверке. Следите за статусом в «Моих покупках».'
           : item==='key' ? 'Получена одна снежинка' : item==='rest' || IT[item]?.g==='bal' ? 'На бонусный баланс зачислено '+rub(result.price) : 'Приз оформлен. Статус выдачи — в «Моих покупках».';
         feedback(text);
         if (item!=='key') {
+          onAward?.();
           $('#nyHistory details').open = true;
           $('#nyHistory').scrollIntoView({block:'start',behavior:RM?'instant':'smooth'});
         }

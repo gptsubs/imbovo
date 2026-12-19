@@ -174,6 +174,26 @@ test('Распределение и исчерпание фонда, измен�
   assert.equal(state().keys,15);assert.equal(state().changes.length,5);
 });
 
+test('Приз в покупках виден только владельцу, без данных получателя, с уточнением и причиной возврата',()=>{
+  const {w,state,buy,join,open,choose,fund}=fixture();join();buy(1000);
+  fund([0,0,0,1,0,0]);open();
+  choose('st250',{account:'private_login'});
+  const a=state().won[0];
+  assert.deepEqual(w.purchaseClaims(2),[]);
+  const [card]=w.purchaseClaims(1);
+  assert.equal(card.state,'review');
+  assert.equal(card.id,a.id);
+  assert.equal(card.delivery,'topup');
+  assert(!JSON.stringify(card).includes('private_login'));
+  assert(!('contact' in card) && !('reviewer' in card));
+  const note='Уточните логин в поддержке';
+  w.manage(admin,{action:'hold',id:a.id,updated:a.updated,note});
+  assert.deepEqual(w.purchaseClaims(1),[{...card,state:'hold',note}]);
+  w.manage(admin,{action:'return',id:a.id,updated:state().won[0].updated,note:'Выберите другой товар'});
+  assert.deepEqual(w.purchaseClaims(1),[{...card,state:'returned',note:'Выберите другой товар'}]);
+  assert.equal(state().pending.id,card.giftId);
+});
+
 test('Составной приз на проверке резервирует лимит, после одобрения создаёт ровно два заказа',()=>{
   const {w,db,state,buy,join,open,choose,fund}=fixture();join();buy(1000);
   fund([0,0,1,0,0,0]);open();
@@ -182,8 +202,11 @@ test('Составной приз на проверке резервирует �
   const a=w.dashboard().prizes[0];
   assert.equal(a.price,258);assert.equal(state().wonV,258);
   assert.equal(a.state,'review');assert.equal(w.dispatch().length,0);
+  assert.equal(w.purchaseClaims(1).length,1);
+  assert.equal(w.purchaseClaims(1)[0].quantity,2);
   const body={action:'approve',id:a.id,updated:a.updated};
   w.manage(admin,body);assert.throws(()=>w.manage(admin,body));
+  assert.deepEqual(w.purchaseClaims(1),[]);
   assert.equal(w.dispatch().length,2);assert.equal(w.dispatch().length,0);
   const orders=db.prepare('SELECT * FROM orders WHERE ny_award=?').all(a.id);
   assert(orders.every(o=>o.package_id==='r100' && o.amount===0 && o.ny_budget===129 && o.ny_paid_at===null));
@@ -192,6 +215,7 @@ test('Составной приз на проверке резервирует �
   db.prepare("UPDATE orders SET status='canceled' WHERE ny_award=?").run(a.id);
   const current=w.dashboard().prizes[0];
   w.manage(admin,{action:'return',id:a.id,updated:current.updated,note:'Нет в наличии'});
+  assert.deepEqual(w.purchaseClaims(1),[]);
   assert.equal(state().wonV,0);assert.equal(state().pending.tier,'d3');
 });
 

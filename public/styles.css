@@ -404,6 +404,14 @@ svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-widt
 .order b{display:block}
 .order small{color:var(--muted);font-size:13px}
 .order .sumo{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.prize-claim{grid-template-columns:52px minmax(0,1fr) auto;row-gap:7px}
+.claim-info{min-width:0;overflow-wrap:anywhere}
+.claim-info small{display:block;margin-top:3px}
+.prize-claim a{color:var(--lime-2);font-weight:600}
+.prize-claim a:hover{text-decoration:underline}
+.claim-icon{display:grid;place-items:center;aspect-ratio:1;border-radius:14px;color:var(--lime-2);background:color-mix(in srgb,var(--lime-2) 14%,transparent)}
+.claim-icon svg.i{width:24px;height:24px}
+.claim-hint{grid-column:2/-1;color:var(--ink-2);font-size:14px;line-height:1.45;overflow-wrap:anywhere}
 .st{font-size:12.5px;font-weight:700;padding:5px 10px;border-radius:99px;white-space:nowrap;background:var(--chip)}
 .st.done{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
 .st.processing,.st.paid{background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)}
@@ -717,6 +725,10 @@ footer{container-type:inline-size;margin-top:72px;background:var(--panel);color:
   .g-head img{width:80px;height:80px;border-radius:22px}
   .order{grid-template-columns:44px 1fr;gap:6px 12px}
   .order>img{width:44px;height:44px;grid-row:span 2}
+  .claim-icon{grid-row:span 2}
+  .prize-claim{grid-template-columns:44px minmax(0,1fr)}
+  .prize-claim .st{white-space:normal}
+  .claim-hint{grid-column:1/-1;margin-top:4px}
   .order .sumo,.order .st{justify-self:start;grid-column:2}
   .order .code-box,.order .act,.order .my-rv,.order .my-rv-reply,.order .track{grid-column:1/-1}
 }

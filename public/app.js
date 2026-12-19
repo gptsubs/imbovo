@@ -59,6 +59,7 @@
   let winterWallet = { amount:0 }, winterPrice = null;
   const winterUI = window.createWinterUI?.({
     byId, toast, login:() => openAuth('Войдите для участия в новогодней акции.'),
+    onAward:() => refreshOrdersDot(),
     connect:() => { store.set('vaigame-after-auth', '#/winter'); API.linkStart('telegram'); },
     wallet(value) {
       if (JSON.stringify(value) === JSON.stringify(winterWallet)) return;
@@ -796,7 +797,8 @@
     };
   }
 
-  const fmtDate = s => s ? new Date(s.replace(' ', 'T') + (/Z|\+/.test(s) ? '' : 'Z')).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+  const orderDate = s => new Date(s.replace(' ', 'T') + (/Z|\+/.test(s) ? '' : 'Z'));
+  const fmtDate = s => s ? orderDate(s).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
 
   // Открытие выданного кода. Если у товара включено предупреждение — сначала требование записи экрана.
   async function doReveal(order, btn) {
@@ -839,15 +841,16 @@
     $('#revYes').onclick = () => doReveal(order, $('#revYes'));
   }
 
-  function refreshOrdersDot(orders) {
+  const pendingClaim = a => a.state === 'review' || a.state === 'hold';
+  function refreshOrdersDot(orders, claims = []) {
     const dot = $('#ordersDot');
     if (!dot) return;
     if (!user) { dot.hidden = true; return; }
     if (orders) {
-      dot.hidden = !orders.some(o => o.status === 'pending' || o.status === 'paid' || o.status === 'processing');
+      dot.hidden = !claims.some(pendingClaim) && !orders.some(o => o.status === 'pending' || o.status === 'paid' || o.status === 'processing');
       return;
     }
-    API.orders().then(r => refreshOrdersDot(r.orders)).catch(() => { dot.hidden = true; });
+    API.orders().then(r => refreshOrdersDot(r.orders, r.winterClaims)).catch(() => { dot.hidden = true; });
   }
 
   function paid(order, g) {
@@ -874,9 +877,9 @@
     const poll = setInterval(async () => {
       if ($('#payModal').hidden || !status.isConnected) return clearInterval(poll);
       try {
-        const { orders } = await API.orders();
+        const { orders, winterClaims } = await API.orders();
         if ($('#payModal').hidden || !status.isConnected) return clearInterval(poll);
-        refreshOrdersDot(orders);
+        refreshOrdersDot(orders, winterClaims);
         const o = orders.find(x => x.id === order.id);
         if (o?.status === 'done') { clearInterval(poll); done(); }
       } catch (e) {}
@@ -1618,7 +1621,7 @@
     store.set(PAYING_KEY, m);
   };
   const payingSince = o => o.status === 'pending' ? payingMap()[o.id] || 0 : 0;
-  const minutesSince = s => s ? (Date.now() - new Date(s.replace(' ', 'T') + (/Z|\+/.test(s) ? '' : 'Z')).getTime()) / 60e3 : 0;
+  const minutesSince = s => s ? (Date.now() - orderDate(s).getTime()) / 60e3 : 0;
   const inWork = o => !!payingSince(o) || o.status === 'paid' || o.status === 'processing';
 
   // Активация на сайте: ход покупателя — «Ждёт активации» (без крутилки), пока покупаем код — всё ещё «Обработка платежа».
@@ -1738,15 +1741,47 @@
             </div>
           </div>`;
   }
-  function ordersHtml(orders) {
-    if (!orders.length) return `<div class="blank">Заказов пока нет.<br><a class="cta" href="#/">Выбрать игру</a></div>`;
+  function claimHtml(a) {
+    const game = byId[a.gameId];
+    const source = a.points ? ' · За ' + a.points.toLocaleString('ru-RU') + ' баллов' : '';
+    const status = { review:'На проверке', hold:'Нужны уточнения', issued:'Зачислено',
+      returned:a.giftId ? 'Выбор отменён' : 'Баллы возвращены' };
+    const next = {
+      activation:'После одобрения здесь появится кнопка «Активировать».',
+      code:a.quantity > 1 ? 'После одобрения здесь появятся два заказа с кодами.' : 'После одобрения здесь можно будет получить код.',
+      bonus:'После одобрения бонусы появятся в профиле.',
+      topup:'После одобрения начнём выдачу. Следить за ней можно будет здесь.',
+    };
+    const hint = a.state === 'review' ? next[a.delivery]
+      : a.state === 'hold' ? `${esc(a.note)} <a href="${supportUrl()}" target="_blank" rel="noopener">Связаться с поддержкой</a>`
+      : a.state === 'returned' ? `${esc(a.note)} <a href="/new-year#nyHistory">Перейти к наградам</a>`
+      : 'Начисление учтено в бонусном балансе.';
+    return `<div class="order prize-claim" data-claim-id="${a.id}">
+      ${game ? `<img src="${esc(icon(game))}" alt="" width="52" height="52">` : '<span class="claim-icon"><svg class="i" aria-hidden="true"><use href="#i-gift"/></svg></span>'}
+      <div class="claim-info">
+        <b>${esc(a.title)}</b>
+        <small><a href="/new-year#nyHistory">Новогодний приз №${a.id}</a>${source} · ${fmtDate(a.createdAt)}</small>
+      </div>
+      <span class="st ${pendingClaim(a) ? 'processing' : a.state === 'issued' ? 'done' : ''}">${status[a.state]}</span>
+      <div class="claim-hint">${hint}</div>
+    </div>`;
+  }
+  function ordersHtml(orders, claims) {
+    if (!orders.length && !claims.length) return `<div class="blank">Заказов пока нет.<br><a class="cta" href="#/">Выбрать игру</a></div>`;
     const groups = new Map();
     for (const o of orders) {
       const key=o.cartId || o.id;
       if (!groups.has(key)) groups.set(key,[]);
       groups.get(key).push(o);
     }
-    return [...groups.values()].map(group=>{
+    // Заявки на проверке идут первыми. Завершённые показываем по дате, не разбивая корзины.
+    const rows = [...groups.values()].map(group => ({group, createdAt:group[0].createdAt}));
+    if (claims.length) {
+      for (const claim of claims) rows.push({claim, createdAt:claim.createdAt, pending:pendingClaim(claim)});
+      rows.sort((a,b) => Number(!!b.pending) - Number(!!a.pending) || orderDate(b.createdAt) - orderDate(a.createdAt));
+    }
+    return rows.map(({group,claim})=>{
+      if (claim) return claimHtml(claim);
       const o=group[0];
       if (!o.cartId) return orderHtml(o);
       const waiting=group.every(l=>l.status==='pending') && !group.some(payingSince);
@@ -1801,22 +1836,26 @@
         toast(`Оплата по заказу ${failedId} не завершена. Можно попробовать снова.`);
       }
     }
-    let orders = [], profile = null, provs = {}, bal = null, ref = null;
+    let orders = [], claims = [], profile = null, provs = {}, bal = null, ref = null;
     const [ro, rp, rv, rb, rr] = await Promise.allSettled([API.orders(), API.profile(), API.providers(), API.balance(), API.ref()]);
     // Пока грузили, сеанс оказался завершён (401): страницу уже перерисовал обработчик выхода.
     if (!user) return;
-    if (ro.status === 'fulfilled') orders = ro.value.orders; else toast(ro.reason.message);
+    if (ro.status === 'fulfilled') {
+      orders = ro.value.orders;
+      claims = ro.value.winterClaims || [];
+    } else toast(ro.reason.message);
     const paidCart = paidId && orders.find(o=>o.id===paidId)?.cartId;
     if (paidCart) ymPurchase(orders.find(o=>o.cartId===paidCart && o.amount>0),orders);
     if (rp.status === 'fulfilled') profile = rp.value;
     if (rv.status === 'fulfilled') provs = rv.value;
     if (rb.status === 'fulfilled') { bal = rb.value; setBalance(bal.balance); }
     if (rr.status === 'fulfilled' && (rr.value.on || rr.value.balance || rr.value.hold)) ref = rr.value;
-    refreshOrdersDot(orders);
+    refreshOrdersDot(orders, claims);
     const linkedMap = Object.fromEntries((profile?.identities || []).map(i => [i.provider, i]));
     const methodsCount = (profile?.identities || []).length + (profile?.hasPassword ? 1 : 0);
     const PROV_ORDER = ['telegram', 'google', 'discord', 'steam'].filter(p => provs[p] || linkedMap[p]);
     const day = s => fmtDate(s).replace(/,.*$/, '');
+    let shown = ordersHtml(orders, claims);
     v.innerHTML = `
       <div class="acc-head">
         <div class="acc-who">
@@ -1865,7 +1904,7 @@
       </section>` : ''}
       <section class="sec" style="margin-top:36px">
         <h2 class="h2">Мои покупки</h2>
-        <div class="orders" id="accOrders">${ordersHtml(orders)}</div>
+        <div class="orders" id="accOrders">${shown}</div>
       </section>
       <section class="sec" style="margin-top:36px">
         <h2 class="h2">Устройства</h2>
@@ -1909,6 +1948,15 @@
     renderDevices();
     const list = $('#accOrders');
     // Переход из «Моих наград» не подтверждает платёж и не раскрывает код.
+    const claimId = qs.get('claim');
+    if (claimId && !v.hidden && location.hash === '#/account?claim=' + encodeURIComponent(claimId)) {
+      // Заявку могли одобрить между нажатием на ссылку и загрузкой профиля.
+      const issued = orders.find(o => o.winterPrize && String(o.winterPrize) === claimId);
+      const card = issued ? list.querySelector(`[data-prize-order="${CSS.escape(issued.id)}"]`)
+        : list.querySelector(`[data-claim-id="${CSS.escape(claimId)}"]`);
+      history.replaceState(null, '', location.pathname + location.search + '#/account');
+      card?.scrollIntoView({block:'center',behavior:'instant'});
+    }
     const prizeId = qs.get('prize');
     if (prizeId && !paidId && !failedId && !v.hidden && location.hash === '#/account?prize=' + encodeURIComponent(prizeId)) {
       const prize = orders.find(o => o.winterPrize && o.id === prizeId);
@@ -1945,14 +1993,13 @@
       else if (b.dataset.copy) navigator.clipboard?.writeText(find(b.dataset.copy).code).then(() => toast('Код скопирован'), () => toast('Не удалось скопировать — выделите код вручную'));
     });
     // Обновляем только список заказов: пока платёж обрабатывается — опрашиваем платёжку часто, пока идёт выдача — каждые 5 с.
-    let shown = list.innerHTML;
     const next = () => {
       const paying = orders.filter(o => payingSince(o));
       // Активация ждёт покупателя — опрашивать часто незачем: ход за ним.
       const delay = paying.some(o => Date.now() - payingSince(o) < 2 * 60e3) ? 3000
         : orders.some(o => (o.status === 'paid' || o.status === 'processing') && !actTurn(o)) ? 5000
+        : paying.length || claims.some(pendingClaim) ? 10000
         : orders.some(o => actTurn(o)) ? 15000
-        : paying.length ? 10000
         : orders.some(o => o.status === 'pending' && minutesSince(o.createdAt) < 180) ? 15000 : 0;
       if (delay) accPoll = setTimeout(tick, delay);
     };
@@ -1962,7 +2009,8 @@
         try {
           const paying = orders.filter(o => payingSince(o));
           if (paying.length) await Promise.allSettled(paying.map(o => API.syncOrder(o.id)));
-          const fresh = (await API.orders()).orders;
+          const { orders:fresh, winterClaims:updatedClaims = [] } = await API.orders();
+          if (!list.isConnected || !location.hash.startsWith('#/account')) return;
           const was = new Map(orders.map(o => [o.id, o.status]));
           const wasAct = new Map(orders.map(o => [o.id, o.act?.state]));
           for (const o of fresh) {
@@ -1977,12 +2025,13 @@
             if (before === 'pending' && (o.status === 'paid' || o.status === 'processing')) toast(o.act ? `Оплата по заказу ${o.id} получена` : `Оплата по заказу ${o.id} получена — начинаем выдачу`);
             else if (o.status === 'done') toast(o.act ? `Заказ ${o.id} выполнен — всё подключено!` : byId[o.gameId]?.recordWarning ? `Заказ ${o.id}: код готов!` : `Заказ ${o.id} выполнен!`);
           }
+          const claimsChanged = JSON.stringify(claims) !== JSON.stringify(updatedClaims);
           orders = fresh;
-          if (!document.body.contains(list)) return;
-          if (fresh.some(o => o.status !== was.get(o.id) && (o.status === 'done' || was.get(o.id) === 'done'))) winterUI?.refresh();
-          const html = ordersHtml(orders);
-          if (html !== shown) { list.innerHTML = html; shown = list.innerHTML; }
-          refreshOrdersDot(orders);
+          claims = updatedClaims;
+          if (claimsChanged || fresh.some(o => o.status !== was.get(o.id) && (o.status === 'done' || was.get(o.id) === 'done'))) winterUI?.refresh();
+          const html = ordersHtml(orders, claims);
+          if (html !== shown) { list.innerHTML = html; shown = html; }
+          refreshOrdersDot(orders, claims);
         } catch (e) {}
       }
       next();

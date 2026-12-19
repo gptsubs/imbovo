@@ -224,9 +224,17 @@ test('Календарь, выбор уровня, выдача бонуса п�
   assert.equal((await a(lab)).level,'');
   await act({action:'choose',gift:state.pending.id,item:'b1000'});
   const [review]=(await a(lab)).review;
+  const [bonus]=(await a('/api/orders')).winterClaims;
+  assert.equal(bonus.state,'review');
+  assert.equal(bonus.delivery,'bonus');
+  assert.equal(bonus.giftId,state.pending.id);
   await a(lab,{action:'approve',id:review.id});
   assert.equal((await a(winter)).wallet.amount,1000);
+  const history=await a('/api/orders');
+  assert.deepEqual(history.winterClaims,[{...bonus,state:'issued'}]);
+  assert(!history.orders.some(o=>o.winterPrize===review.id));
   await a(lab,{action:'forgetEvent',confirm:true});
+  assert.deepEqual((await a('/api/orders')).winterClaims,[]);
   const after=await a(lab);
   assert.equal(after.paid,0);
   assert.equal(after.orders.length,2);
@@ -257,6 +265,16 @@ test('Призы в профиле. Код Roblox, ключ Minecraft и акт�
     if (item!=='r50') {
       assert.equal(result.review,true);
       assert.equal(state.won[0].orders.length,0);
+      const history=await a('/api/orders');
+      assert(!history.orders.some(o=>o.winterPrize===result.award));
+      assert.equal(history.winterClaims.length,1);
+      const [card]=history.winterClaims;
+      assert.equal(card.id,result.award);
+      assert.equal(card.state,'review');
+      assert.equal(card.giftId,request.gift || null);
+      assert.equal(card.points,price);
+      assert.equal(card.delivery,item==='crew'?'activation':'code');
+      assert(card.title.includes(state.items[item].t));
       const review=(await a(lab)).review.find(x=>x.id===result.award);
       assert.equal(review.title,state.items[item].t);
       await a(lab,{action:'approve',id:result.award});
@@ -264,7 +282,9 @@ test('Призы в профиле. Код Roblox, ключ Minecraft и акт�
     const after=await a(winter);
     assert.equal(after.pending,null);
     assert.equal(after.won[0].orders.length,1);
-    const orders=(await a('/api/orders')).orders.filter(o=>o.winterPrize===result.award);
+    const history=await a('/api/orders');
+    assert.deepEqual(history.winterClaims,[]);
+    const orders=history.orders.filter(o=>o.winterPrize===result.award);
     assert.equal(orders.length,1);
     assert.equal(orders[0].amount,0);
     assert(!orders[0].account.includes('@'));
