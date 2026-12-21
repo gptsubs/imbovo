@@ -7,6 +7,7 @@
 //   node daily-report.mjs --dry              только напечатать (и выводы Claude), ничего не отправлять
 //   node daily-report.mjs --date=2026-12-12  за другой день; --force — отправить повторно; --no-ai — без выводов Claude
 //   node daily-report.mjs --intro            первое сообщение в тему: что здесь будет
+//   node daily-report.mjs --search-facts --date=…  агрегаты по заказам из поиска для ежедневной SEO-проверки
 //   node daily-report.mjs --db-facts --date=…  внутренний шаг: цифры из базы (root запускает его от пользователя vaigame)
 //
 // Ключи — только из файлов (systemd LoadCredential): metrika-token, webmaster-token, telegram-token, google-key
@@ -97,7 +98,7 @@ function dbFacts(date) {
   // Оплаты (заказы), а не строки: у первой покупки человека их две — «оплата» и «первая покупка».
   const metrika = all(`SELECT status, COUNT(DISTINCT order_id) n FROM metrika_conv WHERE created_at >= ? AND created_at < ? GROUP BY status`, dA, dB);
   const totals = one(`SELECT COUNT(*) users FROM users WHERE is_admin = 0`);
-  return { days: byDay, games, sources, refunds, admin, seo, reviews, topups, health, metrika, totals };
+  return { days: byDay, search: searchFacts(db, date), games, sources, refunds, admin, seo, reviews, topups, health, metrika, totals };
 }
 let sqliteMod = null;
 function awaitSqlite() { if (!sqliteMod) throw new Error('sqlite_not_loaded'); return sqliteMod; }
@@ -134,6 +135,34 @@ function collectDb(date) {
   const cmd = asRoot ? '/usr/sbin/runuser' : process.execPath;
   const args = [...(asRoot ? ['-u', 'vaigame', '--', process.execPath] : []), '--disable-warning=ExperimentalWarning', SELF, '--db-facts', `--date=${date}`];
   return JSON.parse(execFileSync(cmd, args, { env, encoding: 'utf8', timeout: 60e3, maxBuffer: 4 << 20 }));
+}
+
+// Последний сохранённый источник заказа. Это не число визитов из Метрики.
+// Оплаченная корзина с несколькими товарами считается одной покупкой.
+// Наружу выходят только счётчики за московские сутки, без идентификаторов и адресов.
+function searchFacts(db, date) {
+  const days = {};
+  for (let i = 20; i >= 0; i--) days[addDays(date, -i)] = { orders: 0, paid: 0, yandexPaid: 0, googlePaid: 0 };
+  const rows = db.prepare(`SELECT date(o.created_at,'+3 hours') d, o.id, o.cart_id, o.src,
+      o.status IN ('paid','processing','done') paid
+    FROM orders o JOIN users u ON u.id=o.user_id
+    WHERE u.is_admin=0 AND o.amount>0 AND o.src IS NOT NULL AND o.created_at>=? AND o.created_at<?
+    ORDER BY o.created_at,o.rowid`).iterate(utcOf(addDays(date, -20)), utcOf(addDays(date, 1)));
+  const seen = new Set(), paid = new Set();
+  for (const o of rows) {
+    let source;
+    try { source = srcGroup(JSON.parse(o.src)); } catch { continue; }
+    if (source !== 'Поиск Яндекса' && source !== 'Google') continue;
+    const id = o.cart_id ? 'cart:' + o.cart_id : 'order:' + o.id;
+    const day = days[o.d];
+    if (!seen.has(id)) { seen.add(id); day.orders++; }
+    if (o.paid && !paid.has(id)) {
+      paid.add(id);
+      day.paid++;
+      day[source === 'Google' ? 'googlePaid' : 'yandexPaid']++;
+    }
+  }
+  return days;
 }
 
 // ───────── Метрика ─────────
@@ -328,7 +357,7 @@ function compose(date, F) {
   const done = [];
   if (F.deploys?.list?.length) done.push(`• Выкладка сайта (${F.deploys.list.length}): ${F.deploys.list.slice(0, 4).map(s => '«' + s.slice(0, 90) + '»').join(', ')}${F.deploys.list.length > 4 ? ' и др.' : ''}`);
   if (F.db?.admin?.length) done.push('• Админка: ' + F.db.admin.slice(0, 6).map(a => `${ADMIN_ACT[a.action] || a.action} ${a.n}`).join(', '));
-  if (F.db?.seo?.n) done.push(`• Страниц отправлено в Яндекс и Bing на переобход: ${F.db.seo.urls} (новые или изменились цены)`);
+  if (F.db?.seo?.n) done.push(`• Адресов в отправках IndexNow: ${F.db.seo.urls}. Это уведомления поисковикам, включение в поиск проверяется отдельно.`);
   if (F.db?.reviews?.n) done.push(`• Новых отзывов ${F.db.reviews.n}, средняя оценка ${(F.db.reviews.r || 0).toFixed(1).replace('.', ',')}`);
   L.push('', 'Что сделано за сутки', ...(done.length ? done : ['• Выкладок и правок в админке не было']));
 
@@ -374,6 +403,11 @@ function compose(date, F) {
 
   // Поиск
   L.push('', 'Поиск');
+  if (D?.search?.[date]) {
+    const weekOf = (offset, field) => Array.from({ length: 7 }, (_, i) => D.search[addDays(date, -offset - i)][field]).reduce((a, b) => a + b, 0);
+    const d = D.search[date];
+    L.push(`• Из поиска Яндекса и Google за день: заказов ${d.orders}, покупок ${d.paid}. Покупок за 7 дней ${weekOf(0, 'paid')} (предыдущие 7 дней — ${weekOf(7, 'paid')}). Корзина считается один раз, без админов.`);
+  }
   const W = F.webmaster;
   if (!W || W.error) L.push(`• Яндекс Вебмастер: нет данных (${W?.error || 'не ответил'})`);
   else if (W.state === 'not_added') L.push('• Яндекс Вебмастер: сайт ещё не добавлен');
@@ -477,6 +511,15 @@ async function tg(cfg, method, body) {
 
 // ───────── запуск ─────────
 async function main() {
+  if (ARGS.get('search-facts')) {
+    const date = String(ARGS.get('date'));
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('bad_date');
+    const { DatabaseSync } = await import('node:sqlite');
+    const db = new DatabaseSync(DB_PATH, { readOnly: true });
+    try { process.stdout.write(JSON.stringify(searchFacts(db, date))); }
+    finally { db.close(); }
+    return;
+  }
   if (ARGS.get('db-facts')) {
     sqliteMod = await import('node:sqlite');
     process.stdout.write(JSON.stringify(dbFacts(String(ARGS.get('date')))));
