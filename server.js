@@ -5,6 +5,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import { adminDevices } from './admin-device.mjs';
+import { webSupportRoutes } from './support-web.mjs';
 import { createSupport, ALBUM_DELAY } from './support.mjs';
 import { serveSupportFile, SUPPORT_CHUNK } from './support-media.mjs';
 import { winterPage, holidayPage } from './winter-page.mjs';
@@ -145,8 +147,8 @@ const netOf = ip => {
   ip = String(ip).replace(/^::ffff:/, '');
   return ip.includes(':') ? ip.split(':').slice(0, 4).join(':') : ip.split('.').slice(0, 3).join('.');
 };
-// Права админа действуют 12 часов после ввода кода (без действий в админке — 2 часа) и только в той сети и том браузере,
-// где код ввели. Украденная cookie админа с другого компьютера даёт максимум обычный вход покупателя.
+// Повторное открытие без кода разрешено только по отдельной cookie доверия на том же IP.
+const devices = adminDevices({db,secure:COOKIE_SECURE,setCookie});
 const ADM_TTL = 12 * 3600e3, ADM_IDLE = 2 * 3600e3;
 // Подключить приложение-аутентификатор можно только в свежем сеансе (вход не раньше часа назад) — с той же сети и браузера.
 const FRESH_MS = 3600e3;
@@ -168,7 +170,7 @@ function currentUser(req, res) {
   if (!token) return null;
   const now = Date.now();
   const s = db.prepare(`SELECT s.token_hash, s.id sess_id, s.expires_at, s.created_at s_created, s.seen_at s_seen, s.ip s_ip, s.ua s_ua,
-      s.adm_until, s.adm_seen, s.adm_net, s.adm_ua,
+      s.adm_until, s.adm_seen, s.adm_net, s.adm_ua, u.totp_on_at,
       u.id, u.email, u.name, u.is_admin, u.is_banned, u.avatar, u.balance
     FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?`).get(sha(token), now);
   if (!s || s.is_banned) return null;
@@ -178,10 +180,12 @@ function currentUser(req, res) {
     setCookie(res, 'sid', '', 0);
   }
   const ip = clientIp(req), ua = uaOf(req);
-  const adm = !!s.is_admin && s.adm_until > now && now - (s.adm_seen || 0) < ADM_IDLE
-    && s.adm_net === netOf(ip) && s.adm_ua === sha(ua);
+  const {allowed,remembered} = devices.check(s,c,ip,ua);
+  const adm = allowed && s.adm_until > now && now - (s.adm_seen || 0) < ADM_IDLE;
   // Отметки «был в сети» — не чаще раза в минуту, чтобы не писать в базу на каждый запрос.
-  if (!(now - (s.s_seen || 0) < 60e3) || (adm && !(now - s.adm_seen < 60e3))) {
+  // Фоновая проверка ответов в чате не должна удерживать админку открытой.
+  const supportPoll=req.method==='GET' && /^\/api\/support(?:\?|$)/.test(req.url);
+  if (!supportPoll && (!(now - (s.s_seen || 0) < 60e3) || (adm && !(now - s.adm_seen < 60e3)))) {
     db.prepare('UPDATE sessions SET seen_at = ?, seen_ip = ?, adm_seen = CASE WHEN ? THEN ? ELSE adm_seen END WHERE token_hash = ?')
       .run(now, ip, adm ? 1 : 0, now, s.token_hash);
     db.prepare(`UPDATE users SET last_seen_at = datetime('now') WHERE id = ?`).run(s.id);
@@ -189,7 +193,7 @@ function currentUser(req, res) {
   }
   // Служебные данные сеанса — неперечисляемое свойство: в ответы API (JSON) не попадает.
   return Object.defineProperty(publicUser(s), 'sess', {
-    value: { hash: s.token_hash, id: s.sess_id, createdAt: s.s_created || 0, loginIp: s.s_ip, loginUa: s.s_ua, ip, ua, adm },
+    value: { hash: s.token_hash, id: s.sess_id, createdAt: s.s_created || 0, loginIp: s.s_ip, loginUa: s.s_ua, ip, ua, adm, remembered },
   });
 }
 const publicUser = u => ({
@@ -234,7 +238,7 @@ const isFresh = user => Date.now() - (user.sess.createdAt || 0) < FRESH_MS
 function elevate(user, req) {
   const now = Date.now();
   db.prepare('UPDATE sessions SET adm_until = ?, adm_seen = ?, adm_net = ?, adm_ua = ? WHERE token_hash = ?')
-    .run(now + ADM_TTL, now, netOf(clientIp(req)), sha(uaOf(req)), user.sess.hash);
+    .run(now + ADM_TTL, now, clientIp(req), sha(uaOf(req)), user.sess.hash);
 }
 // Код из приложения: TOTP (RFC 6238) — SHA-1, 6 цифр, шаг 30 секунд, как в Google Authenticator и Яндекс Ключе.
 const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -577,8 +581,8 @@ function evaluatePromo(rawCode, baseAmount) {
   const safeDiscount = Math.max(0, discount);
   return { code: p.code, type: p.type, value: p.value, discount: safeDiscount, finalAmount: Math.max(1, baseAmount - safeDiscount) };
 }
-function setCookie(res, name, value, maxAge, cookiePath = '/') {
-  const parts = [`${name}=${value}`, `Path=${cookiePath}`, 'HttpOnly', 'SameSite=Lax', `Max-Age=${maxAge}`];
+function setCookie(res, name, value, maxAge, cookiePath = '/', sameSite = 'Lax') {
+  const parts = [`${name}=${value}`, `Path=${cookiePath}`, 'HttpOnly', 'SameSite='+sameSite, `Max-Age=${maxAge}`];
   if (COOKIE_SECURE) parts.push('Secure');
   const prev = res.getHeader('Set-Cookie');
   res.setHeader('Set-Cookie', [...(Array.isArray(prev) ? prev : prev ? [prev] : []), parts.join('; ')]);
@@ -4011,7 +4015,7 @@ async function refundAdjustment(o, body) {
   }
   return { refunded: o.amount };
 }
-const support = createSupport({ db, inTx, tgCall, operator: TG_HELPDESK, adminChat: TG_SUPPORT_CHAT, httpError,
+const support = createSupport({ db, inTx, tgCall, operator: TG_TOKEN ? TG_HELPDESK : '', adminChat: TG_SUPPORT_CHAT, httpError,
   uploadDir: path.join(path.dirname(DB_PATH), 'support-uploads') });
 const supportActor = user => user.id + ':' + user.sess.id;
 function receiveSupport(msg) {
@@ -5225,6 +5229,7 @@ function oneInvoice(fn) {
   };
 }
 const routes = {
+  ...webSupportRoutes({support,parseCookies,setCookie,secure:COOKIE_SECURE,rateLimited,tooMany,runSupportQueue,tgCall,token:TG_TOKEN,httpError}),
   'GET /api/health': () => ({ ok: true, paymentMode: PAYMENT_MODE }),
   'GET /api/config': () => {
     const rc = refCfg();
@@ -5458,7 +5463,7 @@ const routes = {
     requireUser(user);
     if (!user.isAdmin) throw httpError(403, 'Нет доступа.');
     const u = db.prepare('SELECT totp_on_at, totp_backup FROM users WHERE id = ?').get(user.id);
-    return { enabled: !!u.totp_on_at, active: user.sess.adm, canSetup: !u.totp_on_at && isFresh(user), backupLeft: u.totp_on_at ? JSON.parse(u.totp_backup || '[]').length : 0, hours: ADM_TTL / 3600e3 };
+    return { enabled: !!u.totp_on_at, active: user.sess.adm, remembered: user.sess.remembered, canSetup: !u.totp_on_at && isFresh(user), backupLeft: u.totp_on_at ? JSON.parse(u.totp_backup || '[]').length : 0, hours: ADM_TTL / 3600e3 };
   },
   'POST /api/admin/2fa/setup': ({ user }) => {
     requireUser(user);
@@ -5470,7 +5475,16 @@ const routes = {
     const label = encodeURIComponent('Vaigame:' + (user.email || user.name));
     return { secret, uri: `otpauth://totp/${label}?secret=${secret}&issuer=Vaigame&algorithm=SHA1&digits=6&period=30` };
   },
-  'POST /api/admin/2fa/enable': ({ req, user, body }) => {
+  'POST /api/admin/2fa/resume': ({req,user}) => {
+    requireUser(user);
+    if (!user.isAdmin || !user.sess.remembered) return {active:false};
+    if (!user.sess.adm) {
+      elevate(user, req);
+      secLog(user.id,'admin.resume',req,'Доверенный браузер');
+    }
+    return {active:true};
+  },
+  'POST /api/admin/2fa/enable': ({ req, res, user, body }) => {
     requireUser(user);
     if (!user.isAdmin) throw httpError(403, 'Нет доступа.');
     const u = db.prepare('SELECT totp_secret, totp_on_at FROM users WHERE id = ?').get(user.id);
@@ -5484,10 +5498,11 @@ const routes = {
     const codes = newBackupCodes();
     db.prepare(`UPDATE users SET totp_on_at = datetime('now'), totp_step = ?, totp_backup = ? WHERE id = ?`).run(step, JSON.stringify(codes.map(backupHash)), user.id);
     elevate(user, req);
+    devices.remember(user.sess.hash,res,body.remember===true);
     secLog(user.id, '2fa.on', req);
     return { ok: true, backupCodes: codes };
   },
-  'POST /api/admin/2fa/verify': ({ req, user, body }) => {
+  'POST /api/admin/2fa/verify': ({ req, res, user, body }) => {
     requireUser(user);
     if (!user.isAdmin) throw httpError(403, 'Нет доступа.');
     const u = db.prepare('SELECT totp_secret, totp_on_at, totp_step, totp_backup FROM users WHERE id = ?').get(user.id);
@@ -5511,7 +5526,9 @@ const routes = {
     tfaOk(user, req);
     const seenNet = db.prepare(`SELECT 1 FROM security_log WHERE user_id = ? AND event = 'admin.2fa' AND ip LIKE ? LIMIT 1`).get(user.id, netOf(clientIp(req)) + '%');
     elevate(user, req);
-    secLog(user.id, 'admin.2fa', req, via);
+    const remember = !!step && body.remember === true;
+    devices.remember(user.sess.hash,res,remember);
+    secLog(user.id, 'admin.2fa', req, remember ? via + ', доверенный браузер' : via);
     if (!seenNet) notifyAdmins(`Вход в админку из новой сети: ${user.name}, IP ${clientIp(req)}, ${deviceOf(uaOf(req))}. Если это не вы — завершите сеансы в «Мои покупки» → «Устройства» и смените пароль.`);
     return { ok: true };
   },
@@ -5528,8 +5545,9 @@ const routes = {
     return { backupCodes: codes };
   },
   // Выйти из админки на этом устройстве (вход на сайт остаётся).
-  'POST /api/admin/2fa/lock': ({ user }) => {
+  'POST /api/admin/2fa/lock': ({ user,res }) => {
     requireUser(user);
+    devices.forget(user.sess.hash,res);
     db.prepare('UPDATE sessions SET adm_until = 0 WHERE token_hash = ?').run(user.sess.hash);
     return { ok: true };
   },
@@ -5575,7 +5593,7 @@ const routes = {
   },
   'POST /api/admin/support/:id': ({ user, params, body }) => {
     requireAdmin(user);
-    if (body.action === 'reply' && !TG_TOKEN) throw httpError(503, 'Telegram-бот не подключён.');
+    if (body.action === 'reply' && !TG_TOKEN && !support.isWeb(params.id)) throw httpError(503, 'Telegram-бот не подключён.');
     const result = support.action(params.id, body, supportActor(user));
     logAdmin(user, 'support.' + body.action, params.id);
     if (result.id) runSupportQueue();
@@ -5583,7 +5601,7 @@ const routes = {
   },
   'POST /api/admin/support/:id/uploads': ({ req, user, params, body }) => {
     requireAdmin(user);
-    if (!TG_TOKEN) throw httpError(503, 'Telegram-бот не подключён.');
+    if (!TG_TOKEN && !support.isWeb(params.id)) throw httpError(503, 'Telegram-бот не подключён.');
     if (rateLimited(req, 'support-uploads', 80)) throw tooMany();
     return support.uploads.start(params.id, supportActor(user), body);
   },
@@ -5789,6 +5807,10 @@ const routes = {
     if (typeof body.isAdmin === 'boolean') {
       if (uid === user.id && !body.isAdmin) throw httpError(400, 'Нельзя снять права админа с самого себя.');
       db.prepare('UPDATE users SET is_admin = ? WHERE id = ?').run(body.isAdmin ? 1 : 0, uid);
+      if (!body.isAdmin) {
+        db.prepare('DELETE FROM admin_devices WHERE session_hash IN (SELECT token_hash FROM sessions WHERE user_id=?)').run(uid);
+        db.prepare('UPDATE sessions SET adm_until=0 WHERE user_id=?').run(uid);
+      }
       changes.push(body.isAdmin ? 'выдан админ' : 'снят админ');
     }
     if (changes.length) logAdmin(user, 'user.update', `#${uid} (${u.name})`, changes.join(', '));
@@ -6745,8 +6767,9 @@ const routes = {
     return { user: publicUser(u) };
   },
 
-  'POST /api/auth/logout': ({ req, res }) => {
+  'POST /api/auth/logout': ({ req, res, user }) => {
     const c = parseCookies(req);
+    if (user?.isAdmin) devices.forget(user.sess.hash,res);
     for (const token of [c[SID], c.sid]) if (token) db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha(token));
     setCookie(res, SID, '', 0);
     if (SID !== 'sid') setCookie(res, 'sid', '', 0);
@@ -7344,7 +7367,7 @@ const buyerAccess = !lab && process.env.BUYER_TEST==='1' && PUBLIC_URL==='https:
         FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND u.is_admin=1 AND u.is_banned=0`).get(hash);
       const now=Date.now();
       return s && s.expires_at>now && s.adm_until>now && now-s.adm_seen<ADM_IDLE &&
-        s.adm_net===netOf(clientIp(req)) && s.adm_ua===sha(uaOf(req)) && s.user_id;
+        devices.sameClient(s,clientIp(req),uaOf(req)) && s.user_id;
     }});
 const server = http.createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -7392,11 +7415,12 @@ const server = http.createServer(async (req, res) => {
     // Вебхуки платёжек и Telegram проверяются криптографическими подписями/токенами.
     const WEBHOOKS = new Set(['/api/payments/yookassa', '/api/payments/cispay', '/api/telegram/webhook']);
     if (req.method === 'POST' && !WEBHOOKS.has(url.pathname) && req.headers['x-vaigame'] !== '1') throw httpError(403, 'Запрос отклонён.');
-    const upload = route.handler === routes['POST /api/admin/support/:id/uploads/:token'];
+    const webUpload = route.handler === routes['POST /api/support/uploads/:token'];
+    const upload = webUpload || route.handler === routes['POST /api/admin/support/:id/uploads/:token'];
     let user;
     if (upload) {
       user = currentUser(req, res);
-      requireAdmin(user);
+      if (webUpload) requireUser(user); else requireAdmin(user);
       if (req.headers['content-type'] !== 'application/octet-stream') throw httpError(415, 'Ожидается часть файла.');
     }
     const rawBody = req.method === 'POST' ? await readRawBody(req, upload ? SUPPORT_CHUNK : undefined) : Buffer.alloc(0);
@@ -7442,6 +7466,7 @@ if (process.argv[2] === 'make-admin') {
 // Запоминаем опубликованные игры до первого запроса к магазину.
 if (process.argv[2] !== 'set-tg-webhook') stock.sync();
 // Зарегистрировать вебхук Telegram-бота поддержки: node server.js set-tg-webhook
+if (!TG_TOKEN) setInterval(()=>support.uploads.cleanup(),600000).unref();
 if (lab) {
   lab.catalogSync(({fees,ref})=>{
     gamesById.clear();

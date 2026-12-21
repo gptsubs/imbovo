@@ -1,4 +1,4 @@
-// Переписка с Telegram. Черновики и выбранные файлы живут только до перезагрузки страницы.
+// Переписка на сайте и в Telegram. Черновики и выбранные файлы живут только до перезагрузки страницы.
 window.createSupportUI = function ({esc, when, toast, STATUS, active, openOrder}) {
   const $ = sel => document.querySelector(sel);
   let supportSeq = 0, supportId = 0, supportOffset = 0, supportBusy = false;
@@ -73,12 +73,12 @@ window.createSupportUI = function ({esc, when, toast, STATUS, active, openOrder}
     }).join('');
   }
 
-  function messageHtml(m) {
+  function messageHtml(m,site) {
     const incoming = m.side === 'customer';
     const who = incoming ? 'Покупатель' : m.side === 'operator' ? 'Оператор Telegram' : 'Администратор';
     const status = m.delivery === 'failed' ? (incoming ? 'Не дошло оператору' : 'Не доставлено клиенту')
       : m.delivery === 'queued' ? (incoming ? 'В очереди оператору' : 'В очереди клиенту')
-      : incoming ? 'В чате поддержки' : 'Отправлено в Telegram';
+      : incoming ? 'В чате поддержки' : site ? 'Доставлено на сайт' : 'Отправлено в Telegram';
     return `<article class="help-msg${incoming ? '' : ' mine'}" data-mid="${m.id}">
       <small><b>${who}</b> · ${when(m.created_at)}${m.files?.length>1 ? ' · '+m.files.length+' влож.' : ''}</small>
       ${m.files?.length ? mediaHtml(m) : m.type==='text' ? '' : `<div>${esc(fileLabel[m.type] || 'Вложение в Telegram')}</div>`}
@@ -267,10 +267,10 @@ window.createSupportUI = function ({esc, when, toast, STATUS, active, openOrder}
       if (!prev) box.innerHTML = `<div class="help-layout"><aside class="help-list"></aside><section class="help-chat"></section></div>`;
       const list = box.querySelector('.help-list'), chat = box.querySelector('.help-chat');
       box.querySelector('.help-layout').classList.toggle('has-detail', !!t);
-      const html = `${!d.configured ? '<p class="help-error">Пересылка оператору не настроена</p>' : ''}
+      const html = `${!d.configured ? '<p class="mut">Уведомления в Telegram отключены. Обращения с сайта доступны здесь.</p>' : ''}
         ${rows.map(x => `<button type="button" class="help-row${x === t ? ' selected' : ''}" data-ticket="${x.id}">
           <span><b>${esc(x.name)}</b><time>${when(x.updated_at)}</time></span>
-          <span>${esc(x.order_id || 'Общее обращение')}${ticketStatus(x)}</span>
+          <span>${esc((x.site?'Сайт':'Telegram')+' · '+(x.order_id||'Общее'))}${ticketStatus(x)}</span>
           <small>${x.file_count>1 ? `Вложения (${x.file_count})${x.preview ? ' · ' : ''}` : ''}${esc(x.preview || (x.file_count>1 ? '' : fileLabel[x.type] || 'Открыт чат с ботом'))}</small>
         </button>`).join('') || '<p class="empty">Обращений нет</p>'}
         ${supportOffset || d.more ? `<div class="help-pages"><button class="adm-btn adm-btn-sm" data-next="-50" ${!supportOffset ? 'disabled' : ''}>Назад</button>
@@ -279,7 +279,12 @@ window.createSupportUI = function ({esc, when, toast, STATUS, active, openOrder}
         list.innerHTML = list._html = html;
         list.querySelectorAll('[data-ticket]').forEach(b => b.onclick = () => {
           if (supportBusy) return;
-          supportId = Number(b.dataset.ticket); renderSupport(box);
+          supportId = Number(b.dataset.ticket);
+          if (supportId !== Number(chat.dataset.ticket)) {
+            chat.ondrop = chat.ondragover = chat.ondragleave = null;
+            chat.innerHTML = '<p class="empty">Загружаем переписку…</p>';
+          }
+          renderSupport(box);
         });
         list.querySelectorAll('[data-next]').forEach(b => b.onclick = () => {
           supportOffset += Number(b.dataset.next); supportId = 0; renderSupport(box);
@@ -305,7 +310,7 @@ window.createSupportUI = function ({esc, when, toast, STATUS, active, openOrder}
       const messages = history.messages, lastId = messages.at(-1)?.id || 0;
       if (!same || !!chat.querySelector('form') === !!t.closed) {
         chat.innerHTML = `<header class="help-head"></header><div class="help-log" role="log" aria-label="Переписка"></div>
-          ${t.closed ? '' : composer}`;
+          ${t.closed ? '' : t.site ? composer.replace('Ответить в Telegram…','Ответить на сайте…') : composer}`;
         chat.ondrop = chat.ondragover = chat.ondragleave = null;
         bindComposer(chat,t.id);
         const log = chat.querySelector('.help-log');
@@ -323,9 +328,9 @@ window.createSupportUI = function ({esc, when, toast, STATUS, active, openOrder}
       }
       chat.querySelector('header').innerHTML = `<button class="help-back adm-btn adm-btn-sm">← К списку</button>
         <div><b>№${t.id} · ${esc(t.name)}</b> ${ticketStatus(t)}
-        <small>Telegram · ${esc(t.username ? '@' + t.username : t.chat_id)}</small>
+        <small>${t.site ? (t.accountId ? 'Сайт · Покупатель №'+t.accountId : 'Сайт · Гость') : 'Telegram · '+esc(t.username ? '@' + t.username : t.chat_id)}</small>
         ${t.order_id ? `<small><button class="user-link" data-order>${esc(t.order_id)}</button> ${esc(STATUS[t.order_status] || '')}
-          ${t.verified ? ' · Telegram покупателя подтверждён' : '<span class="help-error"> · Владелец заказа не подтверждён</span>'}</small>` : ''}</div>
+          ${t.verified ? (t.site ? ' · Заказ подтверждён' : ' · Telegram покупателя подтверждён') : '<span class="help-error"> · Владелец заказа не подтверждён</span>'}</small>` : ''}</div>
         <button class="adm-btn adm-btn-sm" data-close-ticket>${t.closed ? 'Открыть' : 'Закрыть'}</button>`;
       chat.querySelector('.help-back').onclick = () => { supportId = 0; renderSupport(box); };
       const order = chat.querySelector('[data-order]');
@@ -347,8 +352,8 @@ window.createSupportUI = function ({esc, when, toast, STATUS, active, openOrder}
         for (const m of messages) {
           const old=existing.get(m.id);
           if (old?.dataset.key===key(m)) continue;
-          if (old) old.outerHTML=messageHtml(m);
-          else log.insertAdjacentHTML('beforeend',messageHtml(m));
+          if (old) old.outerHTML=messageHtml(m,t.site);
+          else log.insertAdjacentHTML('beforeend',messageHtml(m,t.site));
           log.querySelector(`[data-mid="${m.id}"]`).dataset.key=key(m);
         }
         if (bottom) log.scrollTop=log.scrollHeight;
@@ -361,7 +366,7 @@ window.createSupportUI = function ({esc, when, toast, STATUS, active, openOrder}
             const h=await API.admin.supportHistory(t.id,before);
             if (!older.isConnected || !older.disabled) return;
             const height=log.scrollHeight;
-            older.insertAdjacentHTML('afterend',h.messages.map(messageHtml).join(''));
+            older.insertAdjacentHTML('afterend',h.messages.map(m=>messageHtml(m,t.site)).join(''));
             if (!h.more) older.remove();
             log.scrollTop+=log.scrollHeight-height;
           } catch (e) { toast(e.message); } finally { older.disabled=false; }
@@ -386,7 +391,7 @@ window.createSupportUI = function ({esc, when, toast, STATUS, active, openOrder}
             form.reset();
             bindComposer(chat,t.id);
             log.scrollTop=log.scrollHeight;
-            toast('Ответ добавлен в очередь Telegram');
+            toast(t.site?'Ответ доставлен на сайт':'Ответ добавлен в очередь Telegram');
           }
         } catch (e) {
           if (draft && e.code!=='SUPPORT_CHANGED') for (const x of draft.files) delete x.token;

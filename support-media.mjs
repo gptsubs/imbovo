@@ -47,9 +47,9 @@ export function createUploads({ db, dir, httpError }) {
     if (!row) throw httpError(409, 'Файл не найден или срок загрузки истёк. Прикрепите файл заново.');
     return row;
   };
-  function start(id, actor, {name,size}) {
+  function start(id, actor, {name,size}, reopen=false) {
     if (!dir || !actor) throw httpError(403, 'Загрузка недоступна.');
-    if (!db.prepare('SELECT 1 FROM support_threads WHERE id=? AND closed=0').get(id)) throw httpError(409, 'Обращение закрыто или не найдено.');
+    if (!db.prepare('SELECT 1 FROM support_threads WHERE id=? AND (closed=0 OR ?=1)').get(id,+reopen)) throw httpError(409, 'Обращение закрыто или не найдено.');
     if (typeof name !== 'string' || !name.trim() || !Number.isSafeInteger(size) || size < 1 || size > SUPPORT_LIMIT)
       throw httpError(400, 'Выберите непустой файл размером до 20 МБ.');
     const pending = db.prepare('SELECT count(*) n,coalesce(sum(size),0) size FROM support_uploads WHERE actor=? AND claimed=0 AND created>?')
@@ -106,7 +106,8 @@ export function createUploads({ db, dir, httpError }) {
     if (!dir) return;
     const expired = db.prepare(`SELECT u.token FROM support_uploads u WHERE (u.claimed=0 AND u.created<?)
       OR (u.claimed=1 AND NOT EXISTS(SELECT 1 FROM support_media f JOIN support_messages m ON m.id=f.message_id
-        WHERE f.local_key=u.token AND (m.delivery='queued' OR u.created>?)))`).all(Date.now()-HOUR, Date.now()-7*24*HOUR);
+        JOIN support_threads t ON t.id=m.thread_id
+        WHERE f.local_key=u.token AND (m.delivery='queued' OR u.created>? OR (t.chat_id LIKE 'web:%' AND u.created>?))))`).all(Date.now()-HOUR, Date.now()-7*24*HOUR,Date.now()-30*24*HOUR);
     for (const {token} of expired) {
       db.prepare('UPDATE support_media SET local_key=NULL WHERE local_key=?').run(token);
       remove(token);
@@ -117,9 +118,9 @@ export function createUploads({ db, dir, httpError }) {
 
 // Имя и расширение от отправителя не определяют тип ответа. Содержимое можно
 // показать в браузере только при известной сигнатуре растрового изображения.
-export async function serveSupportFile({ file, mode, res, uploads, tgCall, token, httpError }) {
+export async function serveSupportFile({ file, mode, res, uploads, tgCall, token, httpError, web=false }) {
   if (!file) throw httpError(404, 'Вложение не найдено.');
-  if (file.size>SUPPORT_LIMIT) throw httpError(413, 'Вложение больше 20 МБ. Откройте его в Telegram.');
+  if (file.size>SUPPORT_LIMIT) throw httpError(413, web?'Вложение больше 20 МБ. Попросите прислать файл поменьше.':'Вложение больше 20 МБ. Откройте его в Telegram.');
   const inline = mode === 'preview' || mode === 'thumb';
   let bytes, ext = 'bin';
   try {
@@ -146,7 +147,7 @@ export async function serveSupportFile({ file, mode, res, uploads, tgCall, token
       bytes = Buffer.concat(chunks);
       ext = info.file_path.match(/\.(jpe?g|png|webp|gif|pdf|mp4|ogg|mp3|mov|webm|m4a|txt)$/i)?.[1] || ext;
     }
-  } catch { throw httpError(502, 'Файл недоступен. Откройте вложение в Telegram.'); }
+  } catch { throw httpError(502, web?'Вложение недоступно. Попросите отправить его ещё раз.':'Файл недоступен. Откройте вложение в Telegram.'); }
   const mime = imageType(bytes);
   if (inline && !mime) throw httpError(415, 'Просмотр недоступен. Скачайте вложение.');
   if (mime) ext = mime === 'image/jpeg' ? 'jpg' : mime.slice(6);

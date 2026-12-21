@@ -492,7 +492,7 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet, onAward 
       <details ${expanded?'open':''}><summary>Мои награды (${won.length}) · учтено покупок на ${rub(st.paid)}</summary>
       <ul>${won.join('') || '<li>Здесь появятся выбранные награды и статус их выдачи.</li>'}</ul>
       ${purchases.length ? '<h3>Учтённые заказы</h3><ul>'+purchases.join('')+'</ul>' : ''}
-      <a href="#/account">Мои покупки</a> · <a href="#help">Связаться с поддержкой</a></details>`;
+      <a href="#/account">Мои покупки</a> · <a href="#support" data-chat-link>Связаться с поддержкой</a></details>`;
   }
 
   function renderFair() {

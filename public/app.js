@@ -71,6 +71,7 @@
   });
   let supportBot = 'vaigame_bot';
   const supportUrl = start => `https://t.me/${supportBot}?start=${encodeURIComponent(start || 'support')}`;
+  const customerChat = window.createSiteSupport({ API, supportUrl });
 
   const demo = await API.isDemo();
   if (demo) $('#demoBar').hidden = false;
@@ -466,6 +467,7 @@
   // Аватарка: фото, если загружено, иначе первая буква имени.
   const avaHtml = u => u?.avatar ? `<img src="${esc(u.avatar)}" alt="">` : esc((u?.name || '?').trim()[0]?.toUpperCase() || '?');
   function renderUser() {
+    customerChat.user(user?.id||null);
     winterUI?.user(user?.id || null);
     cart?.syncUser();
     $('#meAva').innerHTML = avaHtml(user);
@@ -870,7 +872,7 @@
       <div class="pay-box" id="payStatus"><span class="spinner"></span>Заказ <b>${esc(order.id)}</b> принят в выдачу, обычно это занимает пару минут.</div>
       <div id="payRewards" hidden></div>
       <a class="cta" href="#/account" data-close>Мои покупки</a>
-      <a class="btn-line" href="${supportUrl('order_' + order.id)}" target="_blank" rel="noopener" style="display:block;text-align:center;margin-top:10px">Поддержка по заказу</a>`;
+      <a class="btn-line" href="#support" data-chat-link data-chat-order="${esc(order.id)}" style="display:block;text-align:center;margin-top:10px">Поддержка по заказу</a>`;
     const status = $('#payStatus'), rewards = $('#payRewards');
     const done = () => {
       status.textContent = '✅ Готово! Заказ выполнен.';
@@ -916,7 +918,7 @@
     const body = $('#payBody');
     const gone = () => !body.querySelector('[data-act-box]') || $('#payModal').hidden;
     const btnX = '<button type="button" class="icon-btn x" data-close aria-label="Закрыть"><svg class="i"><use href="#i-x"/></svg></button>';
-    const help = `<a class="btn-line act-help" href="${supportUrl('order_' + o.id)}" target="_blank" rel="noopener">Поддержка по заказу</a>`;
+    const help = `<a class="btn-line act-help" href="#support" data-chat-link data-chat-order="${esc(o.id)}">Поддержка по заказу</a>`;
     const wait = text => `<div class="pay-box act-wait"><span class="spinner"></span><span>${text}</span></div>`;
     const errP = a => `<p class="err" id="actErr"${a.error ? '' : ' hidden'}>${esc(a.error || '')}</p>`;
     const alt = (label = 'Другой аккаунт') => `<button type="button" class="btn-line act-alt" data-step="reset">${label}</button>`;
@@ -1791,7 +1793,7 @@
               ${o.status==='pending' && !o.cartId && o.bonus ? `<button type="button" class="btn-line" data-freebonus="${esc(o.id)}">Отменить и вернуть бонусы</button>` : ''}
               ${o.status === 'pending' && !o.cartId && !payingSince(o) ? `<button class="btn-line" data-pay="${esc(o.id)}" type="button">Оплатить</button>` : ''}
               ${o.status === 'done' && !o.review ? `<button class="btn-line rv-btn" data-review="${esc(o.id)}" type="button">★ Оставить отзыв</button>` : ''}
-              <a class="btn-line" href="${supportUrl('order_' + o.id)}" target="_blank" rel="noopener">Поддержка</a>
+              <a class="btn-line" href="#support" data-chat-link data-chat-order="${esc(o.id)}">Поддержка</a>
             </div>
           </div>`;
   }
@@ -1807,7 +1809,7 @@
       topup:'После одобрения начнём выдачу. Следить за ней можно будет здесь.',
     };
     const hint = a.state === 'review' ? next[a.delivery]
-      : a.state === 'hold' ? `${esc(a.note)} <a href="${supportUrl()}" target="_blank" rel="noopener">Связаться с поддержкой</a>`
+      : a.state === 'hold' ? `${esc(a.note)} <a href="#support" data-chat-link>Связаться с поддержкой</a>`
       : a.state === 'returned' ? `${esc(a.note)} <a href="/new-year#nyHistory">Перейти к наградам</a>`
       : 'Начисление учтено в бонусном балансе.';
     return `<div class="order prize-claim" data-claim-id="${a.id}">

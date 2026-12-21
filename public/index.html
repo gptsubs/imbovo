@@ -14,6 +14,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Unbounded:wght@500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css?v=1797012075">
+<link rel="stylesheet" href="site-support.css?v=1">
 <link rel="stylesheet" href="stock-watch.css?v=1">
 <link rel="stylesheet" href="po.css?v=1797012075">
 <link rel="stylesheet" href="cart.css?v=1">
@@ -80,7 +81,7 @@
   <div class="side-foot">
     <nav class="nav" style="margin-bottom:4px">
       <a href="admin.html" id="adminLink" hidden><svg class="i"><use href="#i-grid"/></svg><span class="lbl">Админка</span></a>
-      <a href="https://t.me/vaigame_bot?start=support" target="_blank" rel="noopener" data-support-link><svg class="i"><use href="#i-help"/></svg><span class="lbl">Поддержка 24/7</span></a>
+      <a href="#support" data-chat-link><svg class="i"><use href="#i-help"/></svg><span class="lbl">Поддержка 24/7</span><span class="chat-count" hidden></span></a>
     </nav>
     <button class="me" id="meBtn" type="button">
       <span class="ava" id="meAva">?</span>
@@ -171,7 +172,7 @@
         <div class="gr-copy">
           <h2 class="gr-title">Не нашли свою игру?</h2>
           <p class="gr-sub">Оставьте заявку. В первую очередь добавляем игры, которые просят чаще всего.</p>
-          <a class="gr-sup" href="https://t.me/vaigame_bot?start=support" target="_blank" rel="noopener" data-support-link>Написать в поддержку</a>
+          <a class="gr-sup" href="#support" data-chat-link>Написать в поддержку</a>
         </div>
         <form class="gr-box" id="gameReqForm" novalidate>
           <label class="gr-lbl" for="gameReqInput">Название игры или сервиса</label>
@@ -224,8 +225,8 @@
         <h2 class="h2" style="margin-bottom:20px">Частые вопросы</h2>
         <div class="help-card">
           <h3 class="h2" style="font-size:22px">Не нашли ответ?</h3>
-          <p>Напишите в поддержку в Telegram. Если вопрос по заказу, укажите его номер.</p>
-          <a class="cta" href="https://t.me/vaigame_bot?start=support" target="_blank" rel="noopener" data-support-link>Написать в Telegram <svg class="i"><use href="#i-send"/></svg></a>
+          <p>Напишите нам прямо на сайте. Если вопрос о покупке, выберите заказ в чате.</p>
+          <a class="cta" href="#support" data-chat-link>Открыть чат <svg class="i"><use href="#i-send"/></svg></a>
         </div>
       </div>
       <div>
@@ -264,7 +265,7 @@
     </div>
     <div><h4>Магазин</h4><a href="#/" data-scroll="games">Каталог игр</a><a href="#/game/steam">Пополнение Steam</a><a href="#/account">Мои покупки</a><a href="#/invite" data-ref-link>Пригласи друга</a><a href="https://gptsubs.com" target="_blank" rel="noopener">GPT Subs (нейросети) ↗</a></div>
     <div><h4>Документы</h4><a href="legal.html#offer">Публичная оферта</a><a href="legal.html#privacy">Политика конфиденциальности</a><a href="legal.html#cookies">Политика cookie</a><a href="legal.html#refund">Возврат средств</a></div>
-    <div><h4>Поддержка</h4><a href="https://t.me/vaigame_bot?start=support" target="_blank" rel="noopener" data-support-link>Бот поддержки в Telegram</a><a href="mailto:support@vaigame.com">support@vaigame.com</a><a href="#/" data-scroll="faq">Частые вопросы</a><a href="https://gptsubs.com" target="_blank" rel="noopener">Наш проект: gptsubs.com ↗</a></div>
+    <div><h4>Поддержка</h4><a href="#support" data-chat-link>Чат на сайте</a><a href="https://t.me/vaigame_bot?start=support" target="_blank" rel="noopener" data-support-link>Бот поддержки в Telegram</a><a href="mailto:support@vaigame.com">support@vaigame.com</a><a href="#/" data-scroll="faq">Частые вопросы</a><a href="https://gptsubs.com" target="_blank" rel="noopener">Наш проект: gptsubs.com ↗</a></div>
   </div>
   <!--seo-games-->
   <div class="f-big" aria-hidden="true">vaigame<em>.</em></div>
@@ -316,6 +317,7 @@
 <script src="po.js?v=1797012075"></script>
 <script src="cart.js?v=1"></script>
 <script src="stock-watch.js?v=1"></script>
+<script src="site-support.js?v=1"></script>
 <script src="app.js?v=1797012075"></script>
 </body>
 </html>

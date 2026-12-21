@@ -78,7 +78,7 @@ const server=http.createServer(async(req,res)=>{
         }
       } finally { resetting.delete(id); }
       res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store',
-        'Set-Cookie':['__Host-sid','vg_dev','vg_ref','vg_src','sid'].map(n=>n+'=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax')});
+        'Set-Cookie':['__Host-sid','__Host-vg-help','vg_help','vg_dev','vg_ref','vg_src','sid'].map(n=>n+'=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax')});
       return res.end('{"ok":true}');
     }
     // При переезде меняются абсолютные ссылки в витрине. База остаётся у того же владельца.
@@ -88,7 +88,7 @@ const server=http.createServer(async(req,res)=>{
     const socketPath=await worker(id,origin).ready;
     const headers={host:req.headers.host,'x-forwarded-for':'192.0.2.1','x-forwarded-proto':'https'};
     for (const k of ['user-agent','x-vaigame','origin','content-type','content-length','accept','referer']) if (req.headers[k]) headers[k]=req.headers[k];
-    headers.cookie=(req.headers.cookie||'').split(';').map(s=>s.trim()).filter(x=>/^(?:__Host-sid|sid|vg_dev|vg_ref|vg_src)=/.test(x)).join('; ');
+    headers.cookie=(req.headers.cookie||'').split(';').map(s=>s.trim()).filter(x=>/^(?:__Host-sid|sid|__Host-vg-help|vg_help|vg_dev|vg_ref|vg_src)=/.test(x)).join('; ');
     const up=http.request({socketPath,path:req.url,method:req.method,headers,agent:false},result=>{
       const h={...result.headers,'cache-control':'private, no-store','x-robots-tag':'noindex, nofollow, noarchive','referrer-policy':'same-origin'};
       if (h['set-cookie']) h['set-cookie']=h['set-cookie'].filter(x=>!/(?:^__Host-buyer-test=|;\s*domain=)/i.test(x));

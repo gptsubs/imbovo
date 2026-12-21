@@ -1,6 +1,7 @@
 // Личные сообщения бота. Чат операторов не даёт прав на изменение заказов.
 // SQLite хранит историю и очередь доставки. Сетевые вызовы всегда после COMMIT.
 import {createUploads, canPreview, SUPPORT_LIMIT, SUPPORT_MAX_FILES} from './support-media.mjs';
+import {createWebSupport, webChat, webAccount} from './support-web.mjs';
 import {payload, sendFiles, textChunks} from './support-telegram.mjs';
 
 export const ALBUM_DELAY = 1500;
@@ -122,14 +123,16 @@ export function createSupport({ db, inTx, tgCall, operator, adminChat, httpError
   const findThread = id => db.prepare('SELECT * FROM support_threads WHERE id=?').get(id);
   const lastId = id => db.prepare('SELECT max(id) id FROM support_messages WHERE thread_id=? AND folded_into IS NULL').get(id).id || 0;
   function save(t, side, p, msg, files = [], albumKey = null) {
-    const dest = side === 'customer' ? operator : t.chat_id;
+    const site=webChat(t.chat_id);
+    const local=site && (side!=='customer' || !operator);
+    const dest = local ? '' : side === 'customer' ? operator : t.chat_id;
     if (dest && (side === 'customer' ? t.chat_id === dest : dest === operator || dest === adminChat)) {
       throw httpError(409, 'Нельзя отправить обращение самому оператору.');
     }
     const result = db.prepare(`INSERT INTO support_messages
-      (thread_id,side,source_chat,source_id,type,text,dest_chat,album_key)
-      VALUES (?,?,?,?,?,?,?,?)`).run(t.id, side, msg ? String(msg.chat.id) : null, msg?.message_id ?? null,
-      p.type, p.text, dest, albumKey);
+      (thread_id,side,source_chat,source_id,type,text,dest_chat,album_key,delivery)
+      VALUES (?,?,?,?,?,?,?,?,?)`).run(t.id, side, msg ? String(msg.chat.id) : null, msg?.message_id ?? null,
+      p.type, p.text, dest, albumKey,local?'sent':'queued');
     for (const file of files) addMedia(result.lastInsertRowid, file, msg?.chat.id, file.sourceId ?? msg?.message_id);
     db.prepare("UPDATE support_threads SET closed=0, updated_at=datetime('now') WHERE id=?").run(t.id);
     return Number(result.lastInsertRowid);
@@ -275,7 +278,7 @@ export function createSupport({ db, inTx, tgCall, operator, adminChat, httpError
         // вложения и заголовок повторно не отправляем.
         for (const file of files) addMedia(prev.id,file,chat,file.sourceId);
         const all = filesFor.all(prev.id);
-        db.prepare(`UPDATE support_messages SET type='album',text=?,delivery='queued',retry_at=0,attempts=0 WHERE id=?`)
+        db.prepare(`UPDATE support_messages SET type='album',text=?,delivery=CASE WHEN dest_chat='' AND side<>'customer' THEN 'sent' ELSE 'queued' END,retry_at=0,attempts=0 WHERE id=?`)
           .run(all.map(f=>f.caption).filter(Boolean).join('\n'),prev.id);
         return;
       }
@@ -296,7 +299,8 @@ export function createSupport({ db, inTx, tgCall, operator, adminChat, httpError
       throw Object.assign(new Error('Destination changed'), { permanent: true });
     }
     let order = m.order_id ? ' · ' + m.order_id : '';
-    if (incoming && m.order_id) {
+    const site=webChat(m.chat_id);
+    if (incoming && m.order_id && !site) {
       const owned = db.prepare(`SELECT 1 FROM identities i JOIN orders o ON o.user_id=i.user_id
         WHERE i.provider='telegram' AND i.subject=? AND o.id=?`).get(m.source_chat, m.order_id);
       if (!owned) order += ' · владелец не подтверждён';
@@ -307,6 +311,14 @@ export function createSupport({ db, inTx, tgCall, operator, adminChat, httpError
     const button = incoming ? {reply_markup:{inline_keyboard:[[
       {text:'Ответить', callback_data:'help:reply:'+m.id},
     ]]}} : {};
+    if (site) {
+      // Сайт хранит вложения локально. Оператор может ответить на уведомление из Telegram.
+      const user=webAccount(m.chat_id);
+      const n=filesFor.all(m.id).length;
+      const title='Vaigame · Сайт · Обращение №'+m.thread_id+order+'\n'+(user?'Покупатель №'+user:'Гость');
+      const body=[title,m.text,n?'Вложения в админке ('+n+')':''].filter(Boolean).join('\n\n');
+      return {message:await send(chat_id,body,button)};
+    }
     const full = header + '\n\n' + m.text;
     if (m.type === 'text' && full.length <= 4096) return {message:await send(chat_id,full,button)};
     const files = filesFor.all(m.id).filter(f=>!f.sent_id).slice(0,SUPPORT_MAX_FILES);
@@ -354,7 +366,7 @@ export function createSupport({ db, inTx, tgCall, operator, adminChat, httpError
           .run(out.id,out.type,out.fileId,out.thumbnail,uploaded ? 1 : 0,f.id);
         if (uploaded) remove.push(f.local_key);
       }
-      const more = db.prepare('SELECT 1 FROM support_media WHERE message_id=? AND sent_id IS NULL').get(m.id);
+      const more = !webChat(m.chat_id) && db.prepare('SELECT 1 FROM support_media WHERE message_id=? AND sent_id IS NULL').get(m.id);
       db.prepare(`UPDATE support_messages SET delivery=?,dest_chat=?,sent_id=COALESCE(sent_id,?) WHERE id=?`)
         .run(more?'queued':'sent',m.side==='customer'?operator:m.dest_chat,message.message_id,m.id);
     });
@@ -378,7 +390,7 @@ export function createSupport({ db, inTx, tgCall, operator, adminChat, httpError
       }
       if (now < throttledUntil) return;
       for (let i = 0; i < 10; i++) {
-        const m = db.prepare(`SELECT m.*,t.order_id,t.name,t.username FROM support_messages m
+        const m = db.prepare(`SELECT m.*,t.chat_id,t.order_id,t.name,t.username FROM support_messages m
           JOIN support_threads t ON t.id=m.thread_id WHERE m.delivery='queued' AND m.retry_at<=?
           AND (m.side<>'customer' OR ?<>'')
           AND NOT EXISTS (SELECT 1 FROM support_messages prev WHERE prev.thread_id=m.thread_id AND prev.id<m.id
@@ -421,15 +433,17 @@ export function createSupport({ db, inTx, tgCall, operator, adminChat, httpError
     const rows = db.prepare(`SELECT t.id,t.order_id,t.chat_id,t.updated_at,t.closed,t.username,
         coalesce(nullif(t.name,''),u.name,'Покупатель') name, m.id last_id,m.side,m.delivery,m.type,substr(m.text,1,100) preview,
         (SELECT COUNT(*) FROM support_media WHERE message_id=m.id) file_count,
-        o.id IS NOT NULL AND o.user_id IS i.user_id verified, o.status order_status
+        o.id IS NOT NULL AND (o.user_id IS i.user_id OR t.chat_id='web:u:'||o.user_id) verified, o.status order_status
       ${latest}
       LEFT JOIN identities i ON i.provider='telegram' AND i.subject=t.chat_id
       LEFT JOIN users u ON u.id=i.user_id LEFT JOIN orders o ON o.id=t.order_id
-      WHERE (${where}) AND (?='' OR instr(support_lower(concat_ws(' ',t.id,t.chat_id,t.order_id,t.name,t.username,u.name)),?)>0
+      WHERE (m.id IS NOT NULL OR t.chat_id NOT LIKE 'web:%') AND (${where}) AND (?='' OR instr(support_lower(concat_ws(' ',t.id,t.chat_id,t.order_id,t.name,t.username,u.name)),?)>0
         OR EXISTS(SELECT 1 FROM support_messages x WHERE x.thread_id=t.id AND instr(support_lower(x.text),?)>0))
       ORDER BY t.closed ASC, m.id IS NULL ASC, t.updated_at DESC, m.id DESC, t.id DESC LIMIT 51 OFFSET ?`)
       .all(q, q, q, offset);
-    return { threads: rows.slice(0, 50), more: rows.length > 50, configured: !!operator, waiting: count() };
+    const visible=rows.slice(0,50).map(t=>webChat(t.chat_id)
+      ? {...t,site:true,accountId:webAccount(t.chat_id),chat_id:null} : t);
+    return { threads: visible, more: rows.length > 50, configured: !!operator, waiting: count() };
   }
 
   function history(id, before) {
@@ -467,5 +481,6 @@ export function createSupport({ db, inTx, tgCall, operator, adminChat, httpError
     });
   }
 
-  return { visit: (...args) => inTx(() => visit(...args)), receive, flush, count, list, history, action, uploads, fileOf, answerButton, replyCommand };
+  const web=createWebSupport({db,inTx,httpError,uploads,save,history,fileOf});
+  return { web, isWeb:id=>webChat(findThread(id)?.chat_id), visit: (...args) => inTx(() => visit(...args)), receive, flush, count, list, history, action, uploads, fileOf, answerButton, replyCommand };
 }

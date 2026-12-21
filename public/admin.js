@@ -17,7 +17,7 @@
   const PAY_L = { SBP: 'СБП', CARD: 'карта', CRYPTO: 'USDT', BALANCE: 'баланс', BONUS: 'бонусы', GIFT: 'приз' };
   // События безопасности в журнале
   const SEC_EV = {
-    'security.admin.login': '🔐 вход на сайт', 'security.admin.2fa': '🔐 вход в админку по коду', 'security.2fa.on': '🔐 подключено приложение',
+    'security.admin.login': '🔐 вход на сайт', 'security.admin.resume': '🔐 доверенный браузер', 'security.admin.2fa': '🔐 вход в админку по коду', 'security.2fa.on': '🔐 подключено приложение',
     'security.2fa.fail': '⚠️ неверный код админки', 'security.2fa.backup': '🔐 новые резервные коды', 'security.admin.pw_locked': '⚠️ подбор пароля: вход закрыт',
     'security.admin.session_end': '🔐 завершён сеанс', 'security.admin.sessions_end_all': '🔐 выход на других устройствах', 'security.2fa.reset_cli': '🔐 сброс кода (сервер)',
     // Действия админов
@@ -96,6 +96,9 @@
     let st;
     try { st = await API.admin.tfa(); } catch (e) { gateBody.innerHTML = `<h1>Нет доступа</h1><p>${esc(e.message)}</p>`; gate.hidden = false; return false; }
     if (st.active) return true;
+    if (st.remembered) {
+      try { if ((await API.admin.tfaResume()).active) return true; } catch {}
+    }
     document.querySelector('.help-viewer[open]')?.close();
     const appWas = !$('#app').hidden;
     $('#app').hidden = true;
@@ -123,17 +126,20 @@
       },
     };
   }
+  const deviceChoice = `<label class="gate-remember"><input id="rememberAdmin" type="checkbox">
+    <span>Запомнить этот браузер до 30 дней<small>Только на личном устройстве. При смене IP или выходе из аккаунта код понадобится снова.</small></span></label>`;
   function gateVerify(resolve, st) {
-    const f = codeForm('Войти', async code => { await API.admin.tfaVerify(code); resolve(true); });
+    const f = codeForm('Войти', async code => { await API.admin.tfaVerify(code, !backup && $('#rememberAdmin').checked); resolve(true); });
     gateBody.innerHTML = `<h1>Вход в админку</h1>
       <p id="gateHint">Введите шестизначный код из приложения.</p>
-      ${f.html}
+      ${deviceChoice}${f.html}
       <button type="button" class="gate-alt" id="gateAlt">Ввести резервный код</button>
-      <p class="mut">Доступ действует до ${st.hours || 12} часов в этом браузере и сети, после двух часов бездействия нужен новый код. Резервных кодов осталось: ${st.backupLeft}.</p>`;
+      <p class="mut">Без запоминания код нужен через ${st.hours || 12} часов или после двух часов бездействия. Осталось резервных кодов — ${st.backupLeft}.</p>`;
     f.bind();
     let backup = false;
     $('#gateAlt').onclick = () => {
       backup = !backup;
+      $('.gate-remember').hidden = backup;
       const i = $('#gateCode');
       i.setAttribute('inputmode', backup ? 'text' : 'numeric'); i.placeholder = backup ? 'XXXX-XXXX' : '000000'; i.value = ''; i.focus();
       $('#gateHint').textContent = backup ? 'Введите резервный код вида XXXX-XXXX. Каждый код действует один раз.' : 'Введите шестизначный код из приложения.';
@@ -147,7 +153,7 @@
     let qr = '';
     try { const q = qrcode(0, 'M'); q.addData(k.uri); q.make(); qr = q.createSvgTag({ cellSize: 4, margin: 8, scalable: true }); } catch (e) {}
     const f = codeForm('Подключить', async code => {
-      const r = await API.admin.tfaEnable(code);
+      const r = await API.admin.tfaEnable(code, $('#rememberAdmin').checked);
       gateBackup(resolve, r.backupCodes);
     });
     gateBody.innerHTML = `<h1>Защита админки</h1>
@@ -159,7 +165,7 @@
       </ol>
       ${qr ? `<div class="gate-qr">${qr}</div>` : ''}
       <div class="gate-key"><span>${esc(fmtKey(k.secret))}</span><button type="button" class="adm-btn adm-btn-sm" id="gateCopyKey">Скопировать</button></div>
-      ${f.html}`;
+      ${deviceChoice}${f.html}`;
     f.bind();
     $('#gateCopyKey').onclick = () => navigator.clipboard?.writeText(k.secret).then(() => toast('Ключ скопирован'), () => toast('Не удалось скопировать'));
   }
@@ -199,7 +205,10 @@
   $('#admLock').hidden = false;
   const buyerTest = $('#buyerTest[data-ready]');
   if (buyerTest) buyerTest.hidden = false;
-  $('#admLock').onclick = async () => { await API.admin.tfaLock().catch(() => {}); location.href = './'; };
+  $('#admLock').onclick = async () => {
+    try { await API.admin.tfaLock(); location.href = './'; }
+    catch (e) { toast('Не удалось закрыть админку. '+e.message); }
+  };
 
   $('#me').textContent = `${me.name}${me.email ? ' · ' + me.email : ''}`;
   $('#app').hidden = false;

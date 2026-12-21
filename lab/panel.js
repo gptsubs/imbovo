@@ -120,8 +120,7 @@
   function help(){
     return card('Проверка обращения',`<p>Сообщения останутся в этом тестовом профиле. Администратор и Telegram их не получат.</p>
       ${s.help.map(x=>`<article>${escape(x.msg)}</article>`).join('')}
-      <label>Текст сообщения<textarea id="support" rows="3" maxlength="1000" placeholder="Например, когда будет выдан заказ?"></textarea></label>
-      ${button('support','Отправить в тестовый чат','primary')}`);
+      ${button('support','Открыть чат на сайте','primary')}`);
   }
   function draw(){
     $('nav').innerHTML=Object.entries(tabs).map(([k,v])=>`<button data-tab="${k}" aria-pressed="${k===tab}">${v}</button>`).join('');
@@ -180,7 +179,7 @@
         case 'telegram':case 'join':await change({action:d.go});break;
         case 'sample':case 'friend':await change({action:d.go,amount:number('sample')});break;
         case 'event':await change({action:'event',keys:number('keys'),points:number('points'),level:value('level')});break;
-        case 'support':await change({action:'help',message:value('support')},true);break;
+        case 'support':dialog.close();document.querySelector('[data-chat-link]')?.click();break;
         case 'reset':case 'forgetEvent':confirmReset(d.go==='reset');break;
         case 'eraseEvent':await change({action:'forgetEvent',confirm:true});break;
         case 'erase':
