@@ -478,18 +478,17 @@ export function renderLanding(html, { catalog, game: g, base }) {
         availability: 'https://schema.org/InStock', seller: { '@type': 'Organization', name: 'Vaigame' } } } : {}) },
     { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: q.map(([n, a]) => ({ '@type': 'Question', name: n, acceptedAnswer: { '@type': 'Answer', text: a } })) },
   ];
-  // Цены — до 12 товаров в наличии; у пополнения на свою сумму — пределы.
+  // В таблице — все товары в наличии, у пополнения на свою сумму — пределы.
   const rows = g.custom
     ? `<tr><td>Пополнение на свою сумму</td><td>от ${rub(min || 0)}${max ? ` до ${rub(max)}` : ''}</td></tr>`
-    : pk.slice(0, 12).map(p => `<tr><td>${esc(p.title)}</td><td>${rub(p.price)}</td></tr>`).join('');
-  const more = !g.custom && pk.length > 12 ? `<p class="seo-more">И ещё ${pk.length - 12} — выберите выше.</p>` : '';
+    : pk.map(p => `<tr><td>${esc(p.title)}</td><td>${rub(p.price)}</td></tr>`).join('');
   const related = seoGames(catalog).filter(x => x.id !== g.id && x.cat === g.cat).slice(0, 8);
   const section = `<section class="sec seo" id="seo" data-for="game:${esc(g.id)}">
     <h2>${esc(c.h2)}</h2>
     <p class="seo-lead">${esc(c.intro)}</p>
     ${own?.p.length ? `<div class="seo-card seo-about"><h3>${esc(own.h)}</h3>${own.p.map(t => `<p>${esc(t)}</p>`).join('')}</div>` : ''}
     <div class="seo-grid">
-      <div class="seo-card"><h3>Цены</h3><table class="seo-prices"><tbody>${rows}</tbody></table>${more}<p class="seo-note">Цены — в рублях, комиссия СБП добавляется при оплате.</p></div>
+      <div class="seo-card"><h3>Цены</h3><table class="seo-prices"><tbody>${rows}</tbody></table><p class="seo-note">Цены — в рублях, комиссия СБП добавляется при оплате.</p></div>
       <div class="seo-card"><h3>Как это работает</h3><ol class="seo-steps">${steps(g).map(s => `<li>${esc(s)}</li>`).join('')}</ol></div>
     </div>
     <div class="seo-card seo-faq"><h3>Частые вопросы</h3>${q.map(([n, a]) => `<details><summary>${esc(n)}</summary><p>${esc(a)}</p></details>`).join('')}</div>

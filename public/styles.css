@@ -857,7 +857,7 @@ footer{container-type:inline-size;margin-top:72px;background:var(--panel);color:
 .seo-prices td{padding:8px 0;border-bottom:1px solid var(--line);vertical-align:top}
 .seo-prices td+td{text-align:right;white-space:nowrap;padding-left:16px;font-weight:600}
 .seo-prices tr:last-child td{border-bottom:0}
-.seo-more,.seo-note{color:var(--muted);font-size:13px;margin-top:10px}
+.seo-note{color:var(--muted);font-size:13px;margin-top:10px}
 .seo-steps{padding-left:20px;display:grid;gap:10px;color:var(--ink-2);line-height:1.55}
 .seo-faq{margin-top:16px}
 .seo-faq details{border-bottom:1px solid var(--line);padding:14px 0}
