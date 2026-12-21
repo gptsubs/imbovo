@@ -18,6 +18,38 @@ const SLUG_OK = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 // Свои тексты для самых востребованных игр. {min} — цена самого дешёвого товара в наличии.
 // title ≤ ~65 знаков (столько показывают Яндекс и Google), description ≤ ~160.
 const COPY = {
+  'marvel-rivals': {
+    title: 'Купить Lattice в Marvel Rivals от {min} по UID | Vaigame',
+    desc: 'Пополнение Lattice в Марвел Райвалс по UID игрока. Сравните пакеты и цены в рублях. Оплата по СБП без передачи пароля от аккаунта.',
+    intro: 'Для пополнения Marvel Rivals скопируйте UID из профиля игрока. Если дарите Lattice, уточните у получателя номер его профиля до оплаты.',
+  },
+  'wuthering-waves': {
+    title: 'Донат в Wuthering Waves — Лунит по UID и серверу | Vaigame',
+    desc: 'Пополнение Wuthering Waves (Вува) по UID персонажа и серверу. Сравните номиналы Лунита, выберите нужный товар и оплатите заказ по СБП.',
+    intro: 'Скопируйте UID персонажа в Wuthering Waves. Выберите тот же сервер, который используете при входе в игру. Для зачисления пароль не потребуется.',
+  },
+  'wild-rift': {
+    title: 'Купить Wild Cores для Wild Rift от {min} — код | Vaigame',
+    desc: 'Донат в Вайлд Рифт кодом Wild Cores. Проверьте регион аккаунта и количество валюты, оплатите по СБП и заберите код в «Моих покупках».',
+    h2: 'Как купить Wild Cores для League of Legends: Wild Rift',
+  },
+  '8-ball-pool': {
+    title: 'Купить монеты и кэш в 8 Ball Pool по Unique ID | Vaigame',
+    desc: 'Пополнение 8 Ball Pool по Unique ID игрока. Выберите нужную валюту по названию пакета и сравните цены в рублях. Оплата по СБП без пароля.',
+    intro: 'Для пополнения укажите Unique ID из профиля 8 Ball Pool. Перед оплатой сверьте все цифры идентификатора и название игровой валюты.',
+  },
+  'delta-force': {
+    title: 'Донат в Delta Force — купить монеты от {min} по ID | Vaigame',
+    desc: 'Монеты для Дельта Форс по ID игрока. Выберите пакет и проверьте общую сумму с бонусом. Пополнение без пароля, оплата по СБП.',
+  },
+  'arena-breakout': {
+    title: 'Донат в Arena Breakout — облигации по ID от {min} | Vaigame',
+    desc: 'Донат в Арена Брейкаут по ID игрока. Сравните пакеты облигаций и их стоимость в рублях. Перед оплатой проверьте версию игры и ID.',
+  },
+  'arena-breakout-infinite': {
+    title: 'Купить облигации Arena Breakout: Infinite по ID | Vaigame',
+    desc: 'Донат в Arena Breakout: Infinite по ID игрока. Перед оплатой проверьте, что в названии игры есть Infinite. Цены в рублях, оплата по СБП.',
+  },
   roblox: {
     title: 'Купить робуксы Роблокс (Roblox) от {min} — коды и карты | Vaigame',
     desc: 'Донат Роблокс: робуксы официальными кодами Roblox, подарочные карты и подписка Roblox Plus. Оплата по СБП, коды — в «Моих покупках» за 1–5 минут, их можно подарить.',
@@ -37,7 +69,7 @@ const COPY = {
     intro: 'Юси зачисляем на аккаунт PUBG Mobile по ID игрока — он написан в профиле под ником. Пароль и вход в игру не нужны: укажите ID, оплатите по СБП, и UC придут на аккаунт. Здесь же — Elite Pass, Prime и Prime Plus.',
   },
   genshin: {
-    title: 'Донат Геншин: кристаллы Genshin Impact и Луна от {min} | Vaigame',
+    title: 'Донат Геншин — кристаллы Genshin Impact и Луна по UID | Vaigame',
     desc: 'Донат Genshin Impact по UID: кристаллы сотворения и Благословение полой луны — себе или другу. Оплата по СБП, начисление за 1–5 минут без пароля от аккаунта.',
     h2: 'Как задонатить в Genshin Impact',
     intro: 'Кристаллы сотворения зачисляем по UID и серверу. UID виден в правом нижнем углу экрана в игре и в профиле. Выберите пакет или Благословение полой луны, укажите UID и сервер, оплатите по СБП — кристаллы придут в игру. Пароль от аккаунта HoYoverse не нужен.',
@@ -61,16 +93,10 @@ const COPY = {
     intro: 'Алмазы Free Fire зачисляем по ID игрока — он указан в профиле под ником. Есть пакеты для аккаунтов СНГ и Global — регион указан в названии. Укажите ID, оплатите по СБП, и алмазы придут на аккаунт. Пароль и вход в аккаунт не нужны.',
   },
   valorant: {
-    title: 'Купить Valorant Points (VP) от {min} — коды | Vaigame',
-    desc: 'Valorant Points (VP) официальными кодами Riot: номиналы на любой бюджет. Оплата по СБП, код — в «Моих покупках» через 1–5 минут, его можно подарить.',
+    title: 'Купить Valorant Points (Валорант) — коды VP по регионам | Vaigame',
+    desc: 'Коды Valorant Points для пополнения счёта Riot. Сверьте регион аккаунта и номинал в VP перед оплатой по СБП. Код появится в «Моих покупках».',
     h2: 'Как купить VP для Valorant',
     intro: 'VP продаём кодами Riot Games. После оплаты код появится в «Моих покупках» — активируйте его в клиенте Valorant или Riot, и Valorant Points придут на баланс. Обратите внимание на регион кода: он указан в названии товара.',
-  },
-  minecraft: {
-    title: 'Купить Minecraft (Майнкрафт): лицензия и Minecoins от {min} | Vaigame',
-    desc: 'Лицензионные ключи Minecraft и Minecoins официальными кодами. Оплата по СБП, код — в «Моих покупках» через 1–5 минут после оплаты, его можно подарить.',
-    h2: 'Как купить Minecraft и Minecoins',
-    intro: 'Ключи Minecraft и Minecoins продаём официальными кодами. После оплаты код появится в «Моих покупках» — активируйте его в аккаунте Microsoft. Какая версия и для какой платформы код — написано в названии товара.',
   },
   'telegram-premium': {
     title: 'Купить ТГ Премиум (Telegram Premium) на 3, 6, 12 месяцев | Vaigame',
@@ -97,8 +123,8 @@ const COPY = {
     intro: 'Пополняем Apple ID подарочными картами App Store и iTunes. Регион карт: {regions} — он должен совпадать со страной вашего Apple ID, иначе карта не активируется. После оплаты код появится в «Моих покупках» — введите его в App Store.',
   },
   'google-play': {
-    title: 'Пополнить Google Play — подарочные карты от {min} | Vaigame',
-    desc: 'Подарочные карты Google Play. Регион карт: {regions}. Оплата по СБП, код — в «Моих покупках» через 1–5 минут после оплаты; карту можно подарить.',
+    title: 'Купить подарочную карту Google Play от {min} | Vaigame',
+    desc: 'Карты для пополнения Google Play ({regions}). Сверьте страну и валюту аккаунта перед оплатой. Код карты появится в «Моих покупках».',
     h2: 'Как пополнить Google Play',
     intro: 'Пополняем Google Play подарочными картами. Регион карт: {regions} — он должен совпадать со страной аккаунта Google. После оплаты код появится в «Моих покупках» — активируйте его в приложении Google Play.',
   },
@@ -109,7 +135,7 @@ const COPY = {
     intro: 'Пополняем кошелёк PlayStation Network картами PlayStation Store. Регион карт: {regions} — он должен совпадать с регионом аккаунта PSN. После оплаты код появится в «Моих покупках» — активируйте его на консоли или на сайте PlayStation.',
   },
   'discord-nitro': {
-    title: 'Купить Discord Nitro (Дискорд Нитро) в России от {min} | Vaigame',
+    title: 'Купить Discord Nitro (Дискорд Нитро) в России — коды | Vaigame',
     desc: 'Подписка Discord Nitro кодом: оплата по СБП из России, код — в «Моих покупках» через 1–5 минут после оплаты. Код можно подарить другу.',
     h2: 'Как купить Discord Nitro',
     intro: 'Discord Nitro продаём кодом. После оплаты код появится в «Моих покупках» — активируйте его в настройках Discord. Срок подписки указан в названии товара.',
@@ -121,15 +147,10 @@ const COPY = {
     intro: 'Пополняем кошелёк Battle.net подарочными картами. Регион карт: {regions} — он должен совпадать с регионом аккаунта. После оплаты код появится в «Моих покупках» — активируйте его в приложении Battle.net.',
   },
   zzz: {
-    title: 'Донат Zenless Zone Zero — монохромы по UID от {min} | Vaigame',
-    desc: 'Пополнение Zenless Zone Zero по UID: монохромы и Интернот-подписка. Оплата по СБП, начисление за 1–5 минут без пароля от аккаунта.',
+    title: 'Донат в Zenless Zone Zero (ЗЗЗ) — монохромы по UID | Vaigame',
+    desc: 'Монохромы и Интернот-подписка в Zenless Zone Zero. Укажите UID и сервер своего персонажа, сверьте сумму в рублях и оплатите по СБП. Пароль не нужен.',
     h2: 'Как задонатить в Zenless Zone Zero',
     intro: 'Монохромы зачисляем по UID и серверу — UID виден в профиле прокси. Выберите пакет или Интернот-подписку, укажите UID и сервер, оплатите по СБП — монохромы придут на аккаунт. Входить в аккаунт HoYoverse нам не нужно.',
-  },
-  fortnite: {
-    title: 'Купить В-баксы Fortnite и Fortnite Crew от {min} | Vaigame',
-    desc: 'В-баксы (V-Bucks) и Fortnite Crew на ваш аккаунт Epic Games: оплатите по СБП, затем в «Моих покупках» войдите в Epic прямо на сайте — покупка придёт на аккаунт.',
-    h2: 'Как купить V-Bucks',
   },
 };
 
@@ -168,17 +189,105 @@ export function regionsOf(g) {
   }
   return out;
 }
-const fill = (t, g) => t.replace('{min}', minPrice(g) ? rub(minPrice(g)) : '').replace(/ от {2,}/, ' ').replace(/\s+—\s+\|/, ' |')
-  .replace(/\{regions\}/g, regionsOf(g).join(', ') || 'указан в названии товара');
+// Для заголовка о валюте подходит только цена валюты. У подписок и пропусков свои суммы.
+const MAIN_PACK = {
+  roblox: /^[\d\s]+Robux\b/i, pubg: /^[\d\s]+UC\b/i, mlbb: /^[\d\s]+алмаз/i, 'free-fire': /^[\d\s]+алмаз/i,
+  nikke: /^[\d\s]+гем/i, 'afk-journey': /^[\d\s]+кристалл/i, 'super-sus': /^[\d\s]+Goldstar\b/i,
+  'magic-chess-go-go': /^[\d\s]+алмаз/i, 'battle-net': /^(?:\$|[\d\s]+€)/,
+};
+function titleMin(g) {
+  const pattern = MAIN_PACK[g.id];
+  return pattern ? cheapest(g, pattern)?.price : minPrice(g);
+}
+function fill(t, g) {
+  const min = titleMin(g);
+  return t.replace(/ от \{min\}/g, min ? ' от ' + rub(min) : '')
+    .replace(/\{regions\}/g, regionsOf(g).join(', ') || 'указан в названии товара');
+}
+
+// Не подписываем несколько разных товаров одной минимальной ценой.
+// Пример всегда состоит из названия и цены одного доступного пакета.
+function cheapest(g, pattern) {
+  return inStock(g).filter(p => pattern.test(p.title)).sort((a, b) => a.price - b.price)[0];
+}
+function minecraftItems(g) {
+  const key = cheapest(g, /Java\s*&\s*Bedrock.*\bPC\b/i);
+  const coins = cheapest(g, /^[\d\s]+Minecoins\b/i);
+  return { key, coins, prices: [
+    key && `Ключ Java & Bedrock для ПК — ${rub(key.price)}`,
+    coins && `${coins.title.match(/^[\d\s]+Minecoins/i)[0]} — ${rub(coins.price)}`,
+  ].filter(Boolean) };
+}
+function fortniteItems(g) {
+  const bucks = cheapest(g, /^[\d\s]+V-Bucks\b/i);
+  const crew = cheapest(g, /Fortnite Crew/i);
+  return { bucks, crew, prices: [
+    bucks && `${bucks.title.match(/^[\d\s]+V-Bucks/i)[0]} — ${rub(bucks.price)}`,
+    crew && `Fortnite Crew${/\b1\s+месяц(?![а-я])/i.test(crew.title) ? ' на месяц' : ''} — ${rub(crew.price)}`,
+  ].filter(Boolean) };
+}
+function gameCopy(g) {
+  if (g.id === 'minecraft') {
+    const { key, coins, prices } = minecraftItems(g);
+    const product = listRu([key && 'ключ Minecraft Java & Bedrock для ПК', coins && (key ? 'Minecoins' : 'Minecoins для Minecraft')].filter(Boolean));
+    return {
+      title: product ? `Купить ${product} | Vaigame` : 'Minecraft — товары и цены | Vaigame',
+      desc: `Цены на коды для Майнкрафта. ${prices.length ? prices.join('. ') + '. ' : ''}После оплаты по СБП заберите код в «Моих покупках».`,
+      h2: 'Как купить код для Minecraft',
+      intro: 'Сверьте название товара с тем, что хотите получить. После оплаты откройте «Мои покупки» и активируйте код в нужном аккаунте Microsoft.',
+    };
+  }
+  if (g.id === 'fortnite') {
+    const { bucks, crew, prices } = fortniteItems(g);
+    const product = listRu([bucks && 'В-баксы в Fortnite', crew && 'подписку Fortnite Crew'].filter(Boolean));
+    const delivery = siteAct(g) ? 'Откройте «Мои покупки» после оплаты и войдите в Epic Games для активации.' : 'Условия получения указаны при выборе товара. Оплата по СБП, итоговая сумма видна до оплаты.';
+    return {
+      title: product ? `Купить ${product} | Vaigame` : 'Fortnite — товары и цены | Vaigame',
+      desc: `Донат в Фортнайт. ${prices.length ? prices.join('. ') + '. ' : ''}${delivery}`,
+      h2: 'Как получить покупку в Fortnite',
+      intro: siteAct(g) ? 'Покупка поступит на тот аккаунт Epic Games, в который вы войдёте при активации. Если в браузере уже открыт другой аккаунт, проверьте его до подтверждения.' : delivery,
+    };
+  }
+  if (g.id === 'where-winds-meet') {
+    const jade = cheapest(g, /Echo Beads/i);
+    if (jade) return {
+      title: 'Донат в Where Winds Meet — нефрит по ID персонажа | Vaigame',
+      desc: `Пополнение Where Winds Meet без пароля. ${jade.title} — ${rub(jade.price)}. Введите ID персонажа и оплатите заказ по СБП.`,
+      h2: 'Как купить нефрит в Where Winds Meet',
+    };
+  }
+  if (g.id === 'blood-strike') {
+    const gold = cheapest(g, /^\d[\d\s]*голд/i), pass = has(g, /Strike Pass/i);
+    const products = listRu([gold && 'золото', pass && 'Strike Pass'].filter(Boolean)) || 'донат';
+    return {
+      title: `Купить ${products} в Blood Strike по ID | Vaigame`,
+      desc: `Донат в Блад Страйк по ID игрока. ${gold ? gold.title + ' — ' + rub(gold.price) + '. ' : ''}Выберите товар и проверьте номер получателя до оплаты по СБП. Пароль не нужен.`,
+      h2: 'Как пополнить Blood Strike по ID',
+      intro: 'Скопируйте ID игрока из профиля Blood Strike и вставьте в поле получателя. Если покупаете другу, попросите его прислать именно номер, а не игровой ник.',
+    };
+  }
+  if (g.id === 'genshin' && !has(g, /^[\d\s]+кристалл/i) && has(g, /Благословение полой луны/i)) return {
+    title: 'Купить Благословение полой луны в Genshin Impact по UID | Vaigame',
+    desc: 'Благословение полой луны в Геншин Импакт. Сверьте UID и сервер своего персонажа перед оплатой по СБП. Пароль от аккаунта не нужен.',
+    h2: 'Как купить Благословение полой луны',
+    intro: 'Скопируйте UID из профиля Genshin Impact и выберите сервер персонажа. Проверьте оба поля перед оплатой.',
+  };
+  if (g.id === 'genshin' && !has(g, /Благословение полой луны/i)) return {
+    title: 'Донат Геншин — кристаллы сотворения Genshin Impact по UID | Vaigame',
+    desc: 'Пополнение Genshin Impact по UID и серверу. Проверьте номер игрока, выберите пакет кристаллов сотворения и оплатите заказ по СБП. Пароль не нужен.',
+    h2: 'Как купить кристаллы сотворения',
+    intro: 'Скопируйте UID из профиля Genshin Impact и выберите сервер своего персонажа. Проверьте оба поля перед оплатой.',
+  };
+  return COPY[g.id] || {};
+}
 
 // Заголовок, описание, подзаголовок и вступление страницы игры: свои — для популярных, для остальных — по шаблону.
 export function copyOf(g) {
-  const c = COPY[g.id] || {};
-  const min = minPrice(g), price = min ? ` от ${rub(min)}` : '';
+  const c = gameCopy(g);
+  const min = titleMin(g), price = min ? ` от ${rub(min)}` : '';
   const d = deliveryOf(g), cur = g.cur || '';
-  const field = lc(g.field?.label || 'ID игрока');
   const isCur = g.cat === 'cur', what = isCur ? `${acc(cur)} ${g.name}` : g.name;
-  const by = { login: 'по логину', username: 'по username', code: 'официальными кодами', id: `по ${/^uid/i.test(g.field?.label || '') ? 'UID' : 'ID игрока'}` }[d];
+  const by = { login: 'по логину', username: 'по username', code: 'официальными кодами', id: `по ${g.field?.label || 'ID игрока'}` }[d];
   // Первый вариант не длиннее 70 знаков (дальше поисковик обрежет заголовок).
   const fit = (...v) => v.find(t => t.length <= 70) || v[v.length - 1];
   const short = d === 'id' ? `по ${/^uid/i.test(g.field?.label || '') ? 'UID' : 'ID'}` : by;
@@ -193,18 +302,18 @@ export function copyOf(g) {
   const desc = c.desc ? fill(c.desc, g) : act
     ? `${isCur ? `${cur} ${g.name}` : g.name}: оплата по СБП, затем в «Моих покупках» войдите в ${actAccount(g)} прямо на сайте — покупка придёт на этот аккаунт.`
     : (d === 'code'
-    ? `${cur} ${g.name} официальными кодами.${reg} Оплата по СБП, код — в «Моих покупках» через 1–5 минут после оплаты.`
-    : `${isCur ? `${cur} ${g.name}` : g.name} — пополнение ${by}, без пароля от аккаунта. Оплата по СБП, зачисление за 1–5 минут после оплаты.`);
+    ? `${cur} ${g.name} официальными кодами.${reg} Оплата по СБП. Код появится в разделе «Мои покупки» после оплаты.`
+    : `${isCur ? `${cur} ${g.name}` : g.name} — пополнение ${by}, без пароля от аккаунта. Оплата по СБП. Статус заказа виден в «Моих покупках».`);
   const h2 = c.h2 || (isCur ? `Как купить ${acc(cur)} ${g.name}` : /карт/i.test(cur) ? `Как пополнить ${g.name}` : `Как купить ${g.name}`);
   const intro = c.intro ? fill(c.intro, g) : g.desc || (act
     ? `После оплаты по СБП откройте «Мои покупки», нажмите «Активировать» и войдите в ${actAccount(g)} — покупка придёт на этот аккаунт.`
     : d === 'code'
     ? `${cur} ${g.name} продаём официальными кодами. После оплаты код появится в «Моих покупках» — активируйте его в своём аккаунте. Номинал и регион кода указаны в названии товара.`
-    : `${cur} ${g.name} зачисляем ${by} — его можно найти в профиле в игре (${field}). Укажите его при заказе, оплатите по СБП, и покупка придёт на аккаунт. Пароль от аккаунта не нужен.`);
+    : `${cur} ${g.name} зачисляем ${by}. Скопируйте номер получателя из профиля в игре и проверьте его перед оплатой по СБП. Пароль от аккаунта не нужен.`);
   return { title, desc, h2, intro };
 }
 
-// Свой текст и свои вопросы для 10 самых востребованных игр (17.12.2026, решение владельца «а и б»): без них страницы игр
+// Свой текст и свои вопросы для игр: без них страницы игр
 // на 75–84 % повторяли друг друга. Только правда: что продаём — из каталога (функции от игры: пропал товар — пропала фраза),
 // остальное — устойчивые факты об играх. Вопросы встают в начало «Частых вопросов» и в разметку FAQPage.
 const has = (g, re) => inStock(g).some(p => re.test(p.title));
@@ -222,6 +331,56 @@ const months = n => n % 10 === 1 && n % 100 !== 11 ? 'месяц' : [2, 3, 4].in
 const REG_ACC = { 'Турция': ['турецкого', 'в лирах (TRY)'], 'США': ['американского', 'в долларах'], 'Польша': ['польского', 'в злотых (PLN)'],
   'Европа': ['европейского', 'в евро'], 'Индия': ['индийского', 'в рупиях'] };
 const MORE = {
+  'marvel-rivals': g => {
+    const packs = inStock(g).filter(p => /Lattice/i.test(p.title));
+    return {
+      h: 'Как выбрать пакет Lattice',
+      p: [packs.length > 1 && `Количество валюты указано в названии пакета. Например, «${packs[0].title}» стоит ${rub(packs[0].price)}, а «${packs[1].title}» — ${rub(packs[1].price)}. Комиссию СБП увидите отдельно перед оплатой.`],
+      qa: [['Для заказа нужен ник или UID?', 'Введите UID игрока — числовой идентификатор профиля Marvel Rivals. Ник для зачисления не подходит.']],
+    };
+  },
+  'wuthering-waves': g => {
+    const servers = g.extra?.find(x => x.key === 'server')?.options?.map(x => x[1]) || [];
+    const sub = inStock(g).find(p => /подписк/i.test(p.title));
+    return {
+      h: 'Сервер персонажа в Wuthering Waves',
+      p: [servers.length && `В заказе доступны серверы ${listRu(servers.map(s => '«' + s + '»'))}. Ориентируйтесь на сервер персонажа, даже если находитесь в другой стране.`,
+        sub && has(g, /^\d.*лунит/i) && `«${sub.title}» — подписка. Для разовой покупки выберите пакет с нужным количеством Лунита в названии.`],
+      qa: [],
+    };
+  },
+  'wild-rift': (g, catalog) => ({
+    h: 'Как проверить код перед покупкой',
+    p: [has(g, /Wild Cores/i) && seoGames(catalog).some(x => x.id === 'league-of-legends')
+      && 'Для Wild Rift выбирайте Wild Cores. Карты Riot Points для League of Legends на ПК относятся к другой игре.',
+      g.recordWarning && 'Запустите запись экрана до нажатия «Получить код». На записи должны быть видны открытие кода и попытка его активации.'],
+    qa: [],
+  }),
+  '8-ball-pool': g => {
+    const coins = cheapest(g, /монет/i), cash = cheapest(g, /кэш/i);
+    return {
+      h: 'Как различить монеты и кэш',
+      p: [coins && cash && `В 8 Ball Pool две разные валюты. «${coins.title}» за ${rub(coins.price)} пополнит баланс монет, а «${cash.title}» за ${rub(cash.price)} — баланс кэша. Сверьте значок валюты у выбранного предмета в игре.`],
+      qa: [],
+    };
+  },
+  'xbox-game-pass': g => {
+    const names = ['Essential', 'Premium', 'Ultimate'].filter(n => inStock(g).some(p => p.title.startsWith(n)));
+    return {
+      h: 'Вид и срок подписки Game Pass',
+      p: [names.length > 1 && `Сначала выберите тариф — ${listRu(names, 'или')}. Затем проверьте число месяцев в той же строке. Один и тот же срок бывает у разных тарифов.`,
+        regionsOf(g).length && `Регион доступных кодов — ${listRu(regionsOf(g))}. Сверьте его с регионом аккаунта Microsoft до оплаты.`],
+      qa: [],
+    };
+  },
+  'google-play': g => {
+    const usa = cheapest(g, /\(США\)/), tr = cheapest(g, /\(Турция\)/);
+    return {
+      h: 'Как выбрать валюту карты Google Play',
+      p: [usa && tr && `Например, «${usa.title}» пополняет баланс в долларах, а «${tr.title}» — в турецких лирах. В правой колонке таблицы показано, сколько стоит каждая карта в рублях.`],
+      qa: [],
+    };
+  },
   roblox: g => ({
     h: 'Коды Robux и карты Roblox',
     p: [
@@ -267,7 +426,7 @@ const MORE = {
   genshin: g => {
     const b = bonusOf(g), srv = ((g.extra || []).find(x => x.key === 'server')?.options || []).map(o => o[1]);
     return {
-      h: 'Кристаллы сотворения и Благословение полой луны',
+      h: has(g, /Благословение полой луны/i) ? 'Кристаллы сотворения и Благословение полой луны' : 'Кристаллы сотворения',
       p: [
         'Кристаллы сотворения — платная валюта Genshin Impact: их обменивают на камни истока один к одному и тратят на молитвы, а ещё покупают за них наряды персонажей.',
         has(g, /Благословение полой луны/) ? 'Благословение полой луны — подписка на 30 дней: 300 кристаллов сотворения сразу и по 90 камней истока каждый день, когда вы заходите в игру.' : '',
@@ -280,17 +439,71 @@ const MORE = {
     };
   },
   minecraft: g => {
-    const key = has(g, /Java & Bedrock/i);
+    const { key, coins } = minecraftItems(g);
     return {
-      h: 'Лицензия Minecraft и Minecoins',
+      h: key && coins ? 'Чем ключ игры отличается от Minecoins' : key ? 'Лицензия Minecraft для ПК' : 'Коды для Minecraft',
       p: [
-        key ? 'Ключ Minecraft: Java & Bedrock Edition для ПК — это обе версии игры одной покупкой. Его активируют на сайте minecraft.net/redeem: войдите в аккаунт Microsoft и введите код — игра появится в лаунчере Minecraft.' : '',
-        has(g, /Minecoins/i) ? 'Minecoins — валюта Marketplace в Bedrock-версии: на них покупают скины, карты и наборы текстур. В Java-версии Minecoins не используются.' : '',
+        key && `Ключ Minecraft: Java & Bedrock для ПК стоит ${rub(key.price)}. Он открывает обе версии игры на компьютере. На minecraft.net/redeem войдите в аккаунт Microsoft, в котором хотите сохранить игру, и введите ключ.`,
+        coins && `Код на ${coins.title.match(/^[\d\s]+Minecoins/i)[0]} стоит ${rub(coins.price)}. За Minecoins покупают карты, скины и текстуры в магазине Bedrock Edition. Для запуска самой игры нужна лицензия.`,
       ],
       qa: [
-        ['Можно подарить Minecraft?', 'Да: ключ или код Minecoins можно переслать — получатель активирует его в своём аккаунте Microsoft.'],
-        ...(key ? [['Ключ подойдёт для телефона или консоли?', 'Нет: это версия для компьютера (Java и Bedrock для ПК). Для телефонов и консолей Minecraft покупают отдельно в их магазинах.']] : []),
+        ...(coins ? [['Можно ли потратить Minecoins в Java Edition?', 'Нет. Minecoins предназначены для магазина Minecraft Marketplace в Bedrock Edition.']] : []),
+        ...(key ? [['Ключ подойдёт для телефона или консоли?', 'Нет. Ключ Java & Bedrock для ПК даёт доступ к игре на компьютере. Для телефона или консоли нужна версия для соответствующей платформы.']] : []),
       ],
+    };
+  },
+  fortnite: g => {
+    const { bucks, crew } = fortniteItems(g);
+    return {
+      h: bucks && crew ? 'В-баксы или Fortnite Crew' : 'Выбор товара для Fortnite',
+      p: [
+        bucks && `Для разового пополнения выберите пакет V-Bucks. Например, «${bucks.title}» стоит ${rub(bucks.price)}.`,
+        crew && `«${crew.title}» за ${rub(crew.price)} — отдельная подписка. Срок указан в названии товара.`,
+      ],
+      qa: siteAct(g) ? [
+        ['Где найти код для Fortnite?', 'Отдельного кода нет. В разделе «Мои покупки» откройте заказ и нажмите «Активировать». Войдите в Epic Games и проверьте, что выбрали нужный аккаунт.'],
+      ] : [],
+    };
+  },
+  'blood-strike': g => {
+    const b = bonusOf(g);
+    const passes = inStock(g).filter(p => /Strike Pass/i.test(p.title)).map(p => p.title);
+    return {
+      h: 'Как читать номиналы Blood Strike',
+      p: [
+        b && `В пакете «${b.title}» уже учтён бонус. В скобках указаны две части суммы — ${b.base} основных и ${b.bonus} бонусных единиц золота.`,
+        passes.length && `${listRu(passes)} — ${passes.length === 1 ? 'боевой пропуск' : 'боевые пропуска'}. Для пополнения баланса выберите строку с количеством золота.`,
+      ],
+      qa: b ? [['Нужно ли прибавлять бонус к числу перед скобками?', `Нет. В этом примере на баланс поступит ${num(b.base) + num(b.bonus)} единиц золота. Бонус второй раз не прибавляется.`]] : [],
+    };
+  },
+  'where-winds-meet': g => {
+    const pack = cheapest(g, /Echo Beads/i);
+    return {
+      h: 'Как выбрать нефрит в Where Winds Meet',
+      p: [pack && `У пакетов нефрита есть пометка Echo Beads. Например, «${pack.title}» стоит ${rub(pack.price)}. Сумма в рублях указана отдельно от количества игровой валюты.`,
+        has(g, /пропуск/i) && pack && 'Если вам нужен пропуск, выберите строку с его названием. Пакеты Echo Beads предназначены для пополнения баланса.'],
+      qa: [['Какой номер нужен для зачисления?', 'Укажите ID персонажа, которому предназначена покупка. Проверьте номер в профиле этого персонажа перед оплатой.']],
+    };
+  },
+  valorant: g => {
+    const vp = inStock(g).filter(p => /\bVP\b/i.test(p.title));
+    const pair = vp.find(p => vp.some(q => q !== p && q.title.split('(')[0].trim() === p.title.split('(')[0].trim() && q.title !== p.title));
+    return {
+      h: 'Как выбрать код для Валоранта',
+      p: [pair && `У одного номинала, например ${pair.title.split('(')[0].trim()}, бывают коды для разных регионов. Сравните пометку в скобках с регионом аккаунта Riot.`,
+        has(g, /Riot Access/i) && 'У Riot Access номинал карты указан в валюте карты. Это не количество Valorant Points. Если вам нужно определённое число очков, смотрите позиции с пометкой VP.'],
+      qa: [],
+    };
+  },
+  'free-fire': g => {
+    const packs = inStock(g).filter(p => /алмаз/i.test(p.title));
+    const labels = [...new Set(packs.map(p => p.title.match(/\(([^)]+)\)/)?.[1]).filter(Boolean))];
+    return {
+      h: 'Регион пополнения Free Fire',
+      p: [labels.length > 1 && `Для алмазов доступны варианты ${listRu(labels.map(r => '«' + r + '»'))}. При выборе ориентируйтесь на регион игрового аккаунта, даже если оплачиваете из другой страны.`,
+        has(g, /абонемент/i) && packs.length && 'Разовый пакет обозначен числом алмазов. У абонемента в названии указан срок действия.'],
+      qa: [],
     };
   },
   'telegram-premium': g => {
@@ -340,7 +553,7 @@ const MORE = {
     };
   },
   'discord-nitro': g => ({
-    h: 'Discord Nitro и Nitro Basic',
+    h: has(g, /Nitro Basic/i) ? 'Discord Nitro и Nitro Basic' : 'Discord Nitro',
     p: [
       has(g, /Nitro Basic/i) && inStock(g).some(p => /^Nitro\b/i.test(p.title) && !/Basic/i.test(p.title))
         ? 'Nitro — полная подписка Discord: два буста для сервера, большие лимиты на загрузку файлов, стримы в высоком качестве и оформление профиля. Nitro Basic — облегчённая версия: свои эмодзи на любых серверах и увеличенный лимит файлов, но без бустов.' : '',
@@ -377,10 +590,16 @@ export function moreOf(g, catalog) {
 function steps(g) {
   const d = deliveryOf(g), f = g.field?.label || 'ID игрока';
   if (d === 'login') return ['Введите сумму пополнения и логин Steam — тот, с которым входите в Steam, а не ник из профиля.', 'Оплатите по СБП — в приложении банка или по QR-коду.', 'Деньги придут на баланс Steam; статус заказа виден в «Моих покупках».'];
-  if (d === 'username') return [`Выберите срок подписки и укажите ${f.toLowerCase()} получателя.`, 'Оплатите по СБП — в приложении банка или по QR-коду.', 'Подписку подключим за 1–5 минут; статус заказа — в «Моих покупках».'];
+  if (d === 'username') return [`Выберите срок подписки и укажите ${f.toLowerCase()} получателя.`, 'Оплатите по СБП — в приложении банка или по QR-коду.', 'Проверить статус подписки можно в «Моих покупках».'];
   if (siteAct(g)) return ['Выберите товар и нажмите «Купить».', 'Оплатите по СБП — в приложении банка или по QR-коду.', `В «Моих покупках» нажмите «Активировать» и войдите в ${actAccount(g)} — покупка придёт на этот аккаунт.`];
-  if (d === 'code') return ['Выберите номинал и нажмите «Купить».', 'Оплатите по СБП — в приложении банка или по QR-коду.', `Через 1–5 минут код появится в «Моих покупках». Нажмите «Получить код» и активируйте его в аккаунте ${g.name}.`];
-  return [`Выберите пакет и укажите ${f} — его видно в профиле в игре.`, 'Оплатите по СБП — в приложении банка или по QR-коду.', 'Покупка придёт на аккаунт за 1–5 минут; статус заказа — в «Моих покупках».'];
+  if (d === 'code' && inStock(g).some(x => x.act)) return [
+    'Проверьте название товара и его регион, затем нажмите «Купить».',
+    'Оплатите по СБП и откройте заказ в разделе «Мои покупки».',
+    'Для кода нажмите «Получить код». Если видите «Активировать», нажмите эту кнопку и следуйте инструкции на сайте.',
+  ];
+  if (d === 'code') return ['Выберите номинал и нажмите «Купить».', 'Оплатите по СБП — в приложении банка или по QR-коду.', `После оплаты откройте «Мои покупки». Нажмите «Получить код» и активируйте его в аккаунте ${g.id === 'minecraft' ? 'Microsoft' : g.name}.`];
+  const fields = [f, ...(g.extra || []).map(x => x.label).filter(Boolean)];
+  return [`Выберите пакет и укажите ${listRu(fields)}. Сверьте данные с профилем в игре.`, 'Оплатите по СБП в приложении банка или по QR-коду.', 'Статус заказа можно проверить в «Моих покупках».'];
 }
 // Вопросы — только то, что правда для всех заказов (как на главной); свои вопросы игры (moreOf) — первыми.
 function faq(g, more) {
@@ -431,11 +650,11 @@ const ld = obj => `<script type="application/ld+json">${JSON.stringify(obj).repl
 
 function head(html, { title, desc, url, image, extra = '' }) {
   return html
-    .replace(/<title>[^<]*<\/title>/, `<title>${esc(title)}</title>`)
-    .replace(/<meta name="description" content="[^"]*">/, `<meta name="description" content="${esc(desc)}">`)
-    .replace(/<meta property="og:title" content="[^"]*">/, `<meta property="og:title" content="${esc(title.replace(/ \| Vaigame$/, ''))}">`)
-    .replace(/<meta property="og:description" content="[^"]*">/, `<meta property="og:description" content="${esc(desc)}">`)
-    .replace('</head>', `<link rel="canonical" href="${esc(url)}">\n<meta property="og:url" content="${esc(url)}">\n<meta property="og:type" content="website">\n<meta property="og:site_name" content="Vaigame">\n<meta property="og:locale" content="ru_RU">${image ? `\n<meta property="og:image" content="${esc(image)}">` : ''}\n${extra}</head>`);
+    .replace(/<title>[^<]*<\/title>/, () => `<title>${esc(title)}</title>`)
+    .replace(/<meta name="description" content="[^"]*">/, () => `<meta name="description" content="${esc(desc)}">`)
+    .replace(/<meta property="og:title" content="[^"]*">/, () => `<meta property="og:title" content="${esc(title.replace(/ \| Vaigame$/, ''))}">`)
+    .replace(/<meta property="og:description" content="[^"]*">/, () => `<meta property="og:description" content="${esc(desc)}">`)
+    .replace('</head>', () => `<link rel="canonical" href="${esc(url)}">\n<meta property="og:url" content="${esc(url)}">\n<meta property="og:type" content="website">\n<meta property="og:site_name" content="Vaigame">\n<meta property="og:locale" content="ru_RU">${image ? `\n<meta property="og:image" content="${esc(image)}">` : ''}\n${extra}</head>`);
 }
 // Ссылки на все игры — внизу каждой страницы: по ним поисковики находят страницы игр.
 function gamesNav(catalog, current) {
@@ -458,6 +677,19 @@ function hideHome(html) {
   return html.slice(0, a) + home + html.slice(b);
 }
 
+// У магазина один продавец. У каждого пакета своя цена, а не общий диапазон
+// цен разных продавцов. Игра и все её предложения остаются на одном URL.
+function gameOffers(g) {
+  const common = { '@type': 'Offer', priceCurrency: 'RUB', availability: 'https://schema.org/InStock',
+    seller: { '@type': 'Organization', name: 'Vaigame' } };
+  if (g.custom) {
+    const min = minPrice(g), max = Number(g.custom.max);
+    return { ...common, name: 'Пополнение на свою сумму', price: min,
+      priceSpecification: { '@type': 'PriceSpecification', priceCurrency: 'RUB', minPrice: min, ...(max >= min ? { maxPrice: max } : {}) } };
+  }
+  return inStock(g).map(p => ({ ...common, name: p.title, sku: `${g.id}:${p.id}`, price: p.price }));
+}
+
 // Страница игры: та же index.html, но с заголовками, разметкой и блоком для поиска; экран покупки строит app.js.
 export function renderLanding(html, { catalog, game: g, base }) {
   const url = `${base}/${slugOf(g)}`;
@@ -466,16 +698,14 @@ export function renderLanding(html, { catalog, game: g, base }) {
   const icon = g.iconUrl || `assets/games/${g.icon}`;
   const image = /^https?:/.test(icon) ? icon : `${base}/${icon.replace(/^\//, '')}`;
   const pk = inStock(g);
-  const min = minPrice(g), max = pk.length ? Math.max(...pk.map(p => p.price)) : g.custom ? Math.round(Number(g.custom.max) || 0) : null;
+  const min = minPrice(g), max = Number(g.custom?.max);
   const own = moreOf(g, catalog), q = faq(g, own);
   const schema = [
     { '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: [
       { '@type': 'ListItem', position: 1, name: 'Vaigame', item: `${base}/` },
       { '@type': 'ListItem', position: 2, name: g.name, item: url }] },
-    { '@context': 'https://schema.org', '@type': 'Product', name: g.cat === 'cur' && g.cur ? `${g.cur} ${g.name}` : g.name, description: c.desc, image, url,
-      brand: { '@type': 'Brand', name: g.name },
-      ...(min ? { offers: { '@type': 'AggregateOffer', priceCurrency: 'RUB', lowPrice: min, ...(max ? { highPrice: max } : {}), offerCount: pk.length || 1,
-        availability: 'https://schema.org/InStock', seller: { '@type': 'Organization', name: 'Vaigame' } } } : {}) },
+    { '@context': 'https://schema.org', '@type': 'Product', name: g.name, description: c.desc, image, url,
+      brand: { '@type': 'Brand', name: g.name }, offers: gameOffers(g) },
     { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: q.map(([n, a]) => ({ '@type': 'Question', name: n, acceptedAnswer: { '@type': 'Answer', text: a } })) },
   ];
   // В таблице — все товары в наличии, у пополнения на свою сумму — пределы.
@@ -497,13 +727,13 @@ export function renderLanding(html, { catalog, game: g, base }) {
   </section>`;
   // Пока app.js не построил экран покупки — заголовок игры (его же видят поисковики без JavaScript).
   const placeholder = `<nav class="crumbs"><a href="/">Главная</a><span>/</span>${cat && cat.name !== g.name ? `<span>${esc(cat.name)}</span><span>/</span>` : ''}<span>${esc(g.name)}</span></nav>
-    <div class="g-head"><img src="${esc(icon)}" alt="" width="112" height="112"><div><h1>${esc(g.name)}</h1><p>${esc(g.cur || '')} · выдача за 1–5 минут</p></div></div>`;
+    <div class="g-head"><img src="${esc(icon)}" alt="" width="112" height="112"><div><h1>${esc(g.name)}</h1><p>${esc(g.cur || '')} · большинство заказов за 1–5 минут</p></div></div>`;
   const shell = homeLinks(html).replaceAll('href="#/', 'href="/#/');
   return hideHome(head(shell, { title: c.title, desc: c.desc, url, image, extra: schema.map(ld).join('\n') + '\n' }))
     .replace('<body>', `<body data-landing="${esc(g.id)}">`)
-    .replace('<div id="view-game" hidden></div>', `<div id="view-game">${placeholder}</div>`)
-    .replace('<!--seo-->', section)
-    .replace('<!--seo-games-->', gamesNav(catalog, g.id));
+    .replace('<div id="view-game" hidden></div>', () => `<div id="view-game">${placeholder}</div>`)
+    .replace('<!--seo-->', () => section)
+    .replace('<!--seo-games-->', () => gamesNav(catalog, g.id));
 }
 
 // Главная: каноничный адрес, разметка магазина и ссылки на все игры.
@@ -513,7 +743,7 @@ export function renderHome(html, { catalog, base }) {
     { '@context': 'https://schema.org', '@type': 'WebSite', name: 'Vaigame', url: `${base}/`, inLanguage: 'ru' },
   ];
   return head(html, { title: HOME_TITLE, desc: homeDesc(catalog), url: `${base}/`, image: `${base}/icon-512.png`, extra: schema.map(ld).join('\n') + '\n' })
-    .replace('<!--seo-->', '').replace('<!--seo-games-->', gamesNav(catalog, null));
+    .replace('<!--seo-->', '').replace('<!--seo-games-->', () => gamesNav(catalog, null));
 }
 export const HOME_TITLE = 'Vaigame — донат в игры: робуксы, UC, пополнение Steam';
 // Описание главной. Сколько ещё игр — считаем по каталогу: админы скрывают и открывают игры, и «ещё 50» к 15.12.2026
@@ -574,6 +804,18 @@ const giftHow = g => {
   return k === 'code' ? (reg.length ? reg.join(', ') : 'код') : k === 'steam' ? 'по логину друга' : k === 'tg' ? 'по username друга'
     : `по ${/uid/i.test(g.field?.label || '') ? 'UID' : 'ID'} друга`;
 };
+function giftLabel(g) {
+  if (g.id === 'minecraft') return 'Код для аккаунта Microsoft';
+  return g.cat === 'cards' ? giftHow(g) : [g.cur, giftHow(g)].filter(Boolean).join(' · ');
+}
+function giftPrice(g) {
+  if (g.id === 'minecraft') return minecraftItems(g).prices.join(' · ');
+  if (MAIN_PACK[g.id] || ['8-ball-pool', 'blood-strike', 'genshin', 'discord-nitro'].includes(g.id)) {
+    const item = inStock(g).filter(p => !p.act).sort((a, b) => a.price - b.price)[0];
+    return item ? `${item.title} — ${rub(item.price)}` : '';
+  }
+  return minPrice(g) ? `от ${rub(minPrice(g))}` : '';
+}
 function giftsFaq(catalog) {
   const on = id => giftGames(catalog).some(g => g.id === id);
   const consoles = [on('playstation') && 'PlayStation Store', on('xbox') && 'Xbox', on('nintendo') && 'Nintendo eShop'].filter(Boolean);
@@ -639,7 +881,10 @@ export function renderGifts({ catalog, base, ny = null, now = Date.now() }) {
   const groups = [];
   for (const k of kinds) { const h = GIFT_WAYS[k].h, x = groups.find(y => y.h === h); x ? x.kinds.push(k) : groups.push({ h, kinds: [k] }); }
   // Подпись: у карт — регионы (что это карты, сказано в заголовке группы), у остальных — что это и как дарится.
-  const tile = g => `<a class="gf-tile" href="/${slugOf(g)}"><img src="${esc(icon(g))}" alt="" width="48" height="48" loading="lazy"><span><b>${esc(g.name)}</b><small>${esc(g.cat === 'cards' ? giftHow(g) : [g.cur, giftHow(g)].filter(Boolean).join(' · '))}</small>${minPrice(g) ? `<em>от ${rub(minPrice(g))}</em>` : ''}</span></a>`;
+  const tile = g => {
+    const price = giftPrice(g);
+    return `<a class="gf-tile" href="/${slugOf(g)}"><img src="${esc(icon(g))}" alt="" width="48" height="48" loading="lazy"><span><b>${esc(g.name)}</b><small>${esc(giftLabel(g))}</small>${price ? `<em>${esc(price)}</em>` : ''}</span></a>`;
+  };
   const nyOn = ny?.enabled && ny.active && Number(ny.end) > now;
   const nyLast = nyOn ? new Date(Number(ny.end) - 1 + 3 * 3600e3) : null;
   const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
@@ -710,19 +955,19 @@ ${schema.map(ld).join('\n')}
 `;
 }
 export const giftsFingerprint = (catalog, now = Date.now()) => 'gifts-' + fnv(JSON.stringify([giftsCopy(catalog, now), giftsFaq(catalog),
-  giftGames(catalog).map(g => [slugOf(g), g.name, minPrice(g), giftHow(g)])]));
+  giftGames(catalog).map(g => [slugOf(g), g.name, giftLabel(g), giftPrice(g)])]));
 
-// Отпечаток страницы для IndexNow и lastmod в sitemap: меняется, когда меняются заголовок, описание или цены.
+// Учитываем содержимое таблицы, способ получения и разметку, а не время сборки.
+// Кнопки оформления, сортировка каталога и скрытые пакеты дату не меняют.
 const fnv = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(16); };
 export function fingerprint(g, catalog) {
-  const c = copyOf(g), m = moreOf(g, catalog);
-  const parts = [c.title, c.desc, c.intro, g.name, (g.packages || []).map(p => [p.title, p.price, !!p.soldOut]), g.custom ? [g.custom.min, g.custom.max] : null];
-  // Свой текст — в отпечаток только там, где он есть: у остальных страниц отпечаток прежний (лишних отправок в IndexNow нет).
-  if (m) parts.push(m.p, m.qa);
-  return fnv(JSON.stringify(parts));
+  const own = moreOf(g, catalog);
+  return fnv(JSON.stringify([slugOf(g), g.name, g.cur, g.iconUrl || g.icon, copyOf(g), own?.h, own?.p,
+    steps(g), faq(g, own), gameOffers(g), !!giftKind(g)]));
 }
-// Главная: меняется вместе с заголовком и описанием (число игр в описании).
-export const homeFingerprint = catalog => 'home-' + fnv(JSON.stringify([HOME_TITLE, homeDesc(catalog)]));
+// На главной каталог и баннеры ссылаются на прямые адреса игр.
+export const homeFingerprint = catalog => 'home-' + fnv(JSON.stringify([HOME_TITLE, homeDesc(catalog),
+  seoGames(catalog).map(g => [g.name, '/' + slugOf(g)]).sort((a, b) => a[1].localeCompare(b[1]))]));
 
 export function sitemapXml({ catalog, base, lastmod = {} }) {
   const day = d => (d || new Date().toISOString()).slice(0, 10);
@@ -743,6 +988,7 @@ function howText(g) {
   const d = deliveryOf(g), f = g.field?.label || 'ID игрока', extra = (g.extra || []).map(x => lcRu(x.label)).filter(Boolean);
   if (d === 'login') return 'пополнение по логину Steam (не по нику), пароль не нужен';
   if (d === 'username') return `по ${f.replace(/^Username/, 'username')} получателя`;
+  if (d === 'code' && inStock(g).some(p => p.act)) return 'коды выдаются в «Моих покупках», для товаров с активацией войдите в аккаунт по инструкции на сайте';
   if (d === 'code') return 'официальный код — появляется в «Моих покупках» после оплаты, покупатель активирует его в своём аккаунте';
   return `пополнение по ${f}${extra.length ? ` (нужен также ${extra.join(', ')})` : ''}, пароль не нужен`;
 }
@@ -753,9 +999,8 @@ function priceLines(g, act) {
     return [`- Пополнение на свою сумму: от ${rub(c.min)} до ${rub(c.max)}${regs.length ? ` для аккаунтов региона «${regs[0]}»` : ''}`,
       ...(regs.length > 1 ? [`- Другие регионы аккаунта: ${regs.slice(1).join(', ')} — сумма в валюте региона`] : [])];
   }
-  const all = inStock(g).sort((a, b) => a.price - b.price), top = all.slice(0, 10);
-  return [...top.map(p => `- ${p.title} — ${rub(p.price)}${act(g.id, p.id) ? ' (активация на сайте после оплаты, в «Моих покупках»)' : ''}`),
-    ...(all.length > top.length ? [`- …и ещё ${all.length - top.length} — на странице игры`] : [])];
+  const all = inStock(g).sort((a, b) => a.price - b.price);
+  return all.map(p => `- ${p.title} — ${rub(p.price)}${act(g.id, p.id) ? ' (активация на сайте после оплаты, в «Моих покупках»)' : ''}`);
 }
 export function llmsTxt({ catalog, base, payFees = [], act = () => null, day = new Date().toISOString().slice(0, 10) }) {
   // Популярные — первыми, дальше в порядке каталога.
