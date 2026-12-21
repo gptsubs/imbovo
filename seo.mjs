@@ -14,6 +14,7 @@ const RESERVED = new Set(['api', 'admin', 'admin.html', 'assets', 'vendor', 'bra
   'sitemap', 'blog', 'favicon', 'account', 'reviews', 'invite', 'game', 'search', 'login', 'pay', 'help', 'podarki', 'new-year']);
 export const slugOf = g => SLUG[g.id] || g.id;
 const SLUG_OK = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export const validGameSlug = slug => SLUG_OK.test(slug) && !RESERVED.has(slug);
 
 // Свои тексты для самых востребованных игр. {min} — цена самого дешёвого товара в наличии.
 // title ≤ ~65 знаков (столько показывают Яндекс и Google), description ≤ ~160.
@@ -622,7 +623,7 @@ export function seoGames(catalog) {
   return catalog.games.filter(g => {
     if (g.partner || !(g.custom || inStock(g).length)) return false;
     const s = slugOf(g);
-    if (!SLUG_OK.test(s) || RESERVED.has(s) || seen.has(s)) return false;
+    if (!validGameSlug(s) || seen.has(s)) return false;
     seen.add(s); return true;
   });
 }
@@ -634,6 +635,10 @@ export const aliasOf = (catalog, id) => { const g = seoGames(catalog).find(x => 
 // В статическом демо нет сервера страниц, поэтому в исходном шаблоне остаются ссылки с #.
 export function storefrontLinks(html, catalog) {
   const paths = Object.fromEntries(seoGames(catalog).map(g => [g.id, '/' + slugOf(g)]));
+  for (const g of catalog.games) {
+    if (!g.partner && !g.hidden && validGameSlug(slugOf(g)) && g.packages?.some(p => p.soldOut && !p.hidden))
+      paths[g.id] = '/' + slugOf(g);
+  }
   return html
     .replace('id="games"', () => `id="games" data-game-paths="${esc(JSON.stringify(paths))}"`)
     .replace(/href="#\/game\/([\w-]+)"/g, (link, id) => Object.hasOwn(paths, id) ? `href="${paths[id]}"` : link);
@@ -733,6 +738,38 @@ export function renderLanding(html, { catalog, game: g, base }) {
     .replace('<body>', `<body data-landing="${esc(g.id)}">`)
     .replace('<div id="view-game" hidden></div>', () => `<div id="view-game">${placeholder}</div>`)
     .replace('<!--seo-->', () => section)
+    .replace('<!--seo-games-->', () => gamesNav(catalog, g.id));
+}
+
+// Старая ссылка работает, но без цен, формы оплаты и разметки предложений.
+export function renderWaiting(html, { catalog, game: g, base }) {
+  const url = base + '/' + slugOf(g);
+  const title = g.name + ' — товары временно недоступны | Vaigame';
+  const desc = `Товары ${g.name} временно недоступны. Подпишитесь на разовое уведомление в Telegram, чтобы узнать о поступлении и актуальных ценах.`;
+  const icon = x => x.iconUrl || 'assets/games/' + x.icon;
+  const similar = seoGames(catalog).filter(x => x.id !== g.id)
+    .sort((a, b) => Number(b.cat === g.cat) - Number(a.cat === g.cat) || Number(!!b.popular) - Number(!!a.popular)).slice(0, 4);
+  const slots = g.packages.length ? `<label class="stock-select">О чём сообщить
+    <select id="watchChoice"><option value="">Любой товар игры</option>${g.packages.map(p => `<option value="${esc(p.id)}">${esc(p.title)}</option>`).join('')}</select></label>` : '';
+  const content = `<nav class="crumbs"><a href="/">Главная</a><span>/</span><span>${esc(g.name)}</span></nav>
+    <section class="stock-hero">
+      <img class="stock-cover" src="${esc(icon(g))}" width="128" height="128" alt="">
+      <div class="stock-info">
+        <h1>${esc(g.name)}</h1>
+        <p class="stock-status">Товары временно недоступны</p>
+        <p class="stock-copy">Когда товары появятся в продаже, пришлём цены и ссылку на покупку в Telegram.</p>
+        ${slots}<div id="watchGame"></div>
+        <noscript>Включите JavaScript, чтобы подписаться на уведомление.</noscript>
+      </div>
+    </section>
+    ${similar.length ? `<section class="stock-more">
+      <div><h2 class="h2">Сейчас в наличии</h2><a href="/#games">Весь каталог <svg class="i"><use href="#i-arrow"/></svg></a></div>
+      <div class="stock-related">${similar.map(x => `<a href="/${slugOf(x)}"><img src="${esc(icon(x))}" alt="" width="50" height="50"><b>${esc(x.name)}</b></a>`).join('')}</div>
+    </section>` : ''}`;
+  const shell = homeLinks(html).replaceAll('href="#/', 'href="/#/');
+  return hideHome(head(shell, { title, desc, url, image: new URL(icon(g), base + '/').href }))
+    .replace('<body>', () => `<body data-landing="${esc(g.id)}" data-waiting>`)
+    .replace('<div id="view-game" hidden></div>', () => `<div id="view-game">${content}</div>`)
     .replace('<!--seo-games-->', () => gamesNav(catalog, g.id));
 }
 

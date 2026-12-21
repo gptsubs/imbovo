@@ -9,6 +9,7 @@
   const icon = g => g.iconUrl || 'assets/games/' + g.icon;
   // Страница игры с настоящим адресом (/roblox): сервер ставит её id в <body data-landing>. Без «#/…» в адресе это экран этой игры.
   const LAND = document.body.dataset.landing || '';
+  const WAITING = document.body.hasAttribute('data-waiting');
   const BOOT_TITLE = document.title;
   const NY = $('#view-winter');
   const curHash = () => location.hash || (NY ? '#/winter' : LAND ? '#/game/' + LAND : '#/');
@@ -1196,6 +1197,11 @@
           </div>`}
         </div>
         <aside class="card dark summary">
+          <div class="stock-lot" hidden>
+            <h3 id="watchTitle"></h3>
+            <p class="stock-status">Нет в наличии</p>
+            <div id="watchLot"></div>
+          </div>
           <h3>Ваш заказ</h3>
           <div style="margin-top:14px">
             <div class="row"><span>Игра</span><b>${esc(g.name)}</b></div>
@@ -1224,7 +1230,7 @@
         </aside>
       </div>
       <section class="sec" id="gReviews"></section>
-      <div class="m-buy off" id="mBuy"><span><small id="mBuyT">—</small><b id="mBuyP">—</b></span>${cart ? '<button class="cart-add" id="mCart" type="button" aria-label="В корзину"><svg class="i"><use href="#i-cart"/></svg></button>' : ''}<button type="button" class="cta" id="mBuyGo">Оформить <svg class="i"><use href="#i-arrow"/></svg></button></div>`;
+      <div class="m-buy off" id="mBuy"><span><small id="mBuyT">—</small><b id="mBuyP">—</b></span>${cart ? '<button class="cart-add" id="mCart" type="button" aria-label="В корзину"><svg class="i"><use href="#i-cart"/></svg></button>' : ''}<button type="button" class="cta" id="mWatch" hidden>Уведомить в Telegram</button><button type="button" class="cta" id="mBuyGo">Оформить <svg class="i"><use href="#i-arrow"/></svg></button></div>`;
     loadGameReviews(g);
     const accNoteText = $('#gAccNote')?.textContent || '';
 
@@ -1284,6 +1290,16 @@
     };
     // Сколько пополнить, чтобы хватило: не меньше минимума и не больше разового максимума пополнения.
     const topupFor = short => Math.min(topupLimits?.max || Infinity, Math.max(short, topupLimits?.min || 0));
+    let hiddenTarget = null;
+    if (!demo && wantPkg && !pkg) {
+      const holder = $('#watchLot');
+      API.stockTarget(g.id, wantPkg).then(({ item }) => {
+        if (!item || pkg || !holder.isConnected) return;
+        hiddenTarget = item;
+        $('#gMissing').hidden = true;
+        update();
+      }).catch(() => {});
+    }
     const gPayNoteText = $('#gPayNote')?.textContent || '';
     const update = () => {
       const rawTotal = baseTotal();
@@ -1374,11 +1390,23 @@
       // Нет ни у одного поставщика — купить нельзя (сервер тоже не примет заказ).
       const soldOut = !custom && (!pkg || pkg.soldOut);
       if (soldOut) note.hidden = true;
+      const watch = !demo && !custom && (pkg?.soldOut ? pkg : !pkg && hiddenTarget);
+      const aside = $('#view-game .summary');
+      aside.classList.toggle('stock-mode', !!watch);
+      $('.stock-lot').hidden = !watch;
+      $('#mBuyGo').hidden = !!watch;
+      $('#mWatch').hidden = !watch;
+      if (cart) $('#mCart').hidden = !!watch;
+      if (watch) {
+        $('#watchTitle').textContent = watch.title || watch.name;
+        StockWatch.button($('#watchLot'), g.id, watch.id || watch.pkg, user, toast, $('#mWatch'));
+      }
       $('#mBuyGo').disabled = soldOut;
       if (cart) $('#gCart').disabled = $('#mCart').disabled = busy || soldOut;
       buyBtn.disabled = busy || soldOut || (fromBal && lastShort > 0 && !topupLimits);
       $('#mBuyT').textContent = $('#sItem').textContent;
-      $('#mBuyP').textContent = $('#sTotal').textContent;
+      $('#mBuyP').textContent = watch ? 'Нет в наличии' : $('#sTotal').textContent;
+      if (watch) $('#mBuyT').textContent = watch.title || watch.name;
       buyBtn.innerHTML = soldOut ? (pkg ? 'Нет в наличии' : 'Выберите пакет') : allBonus ? 'Оформить за бонусы' : !fromBal ? 'Перейти к оплате <svg class="i"><use href="#i-arrow"/></svg>'
         : lastShort ? `Пополнить баланс на ${rub(topupFor(lastShort))} <svg class="i"><use href="#i-plus"/></svg>`
         : 'Оплатить с баланса <svg class="i"><use href="#i-bolt"/></svg>';
@@ -1520,6 +1548,11 @@
       mBuyObs = new IntersectionObserver(([en]) => mBuy.classList.toggle('off', en.isIntersecting || en.boundingClientRect.top < 0));
       mBuyObs.observe(summary);
     }
+    $('#mWatch').onclick = () => {
+      const action = $('#watchLot .stock-action');
+      if (action && !action.classList.contains('watch-on')) action.click();
+      summary.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    };
     $('#mBuyGo').onclick = () => {
       const target = accInput && !accInput.value.trim() ? accInput : $('#gBuy');
       target.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -1927,12 +1960,17 @@
         <h2 class="h2">Мои покупки</h2>
         <div class="orders" id="accOrders">${shown}</div>
       </section>
+      ${demo ? '' : `<section class="sec" style="margin-top:36px">
+        <h2 class="h2">Мои подписки</h2>
+        <div id="watchProfile" class="ym-hide-content">Загружаем…</div>
+      </section>`}
       <section class="sec" style="margin-top:36px">
         <h2 class="h2">Устройства</h2>
         <p class="sec-sub">Не узнаёте устройство? Завершите его сеанс.</p>
         <div class="logins" id="accDevices"><p class="note">Загружаем…</p></div>
         <button class="btn-line" id="accEndOthers" type="button" hidden style="margin-top:14px">Завершить другие сеансы</button>
       </section>`;
+    if (!demo) StockWatch.profile($('#watchProfile'), toast);
     // Фото: обрезаем по центру в квадрат 256×256 прямо в браузере и отправляем WebP (или JPEG).
     const pickAva = () => $('#avaFile').click();
     $('#avaPick').onclick = pickAva;
@@ -2446,6 +2484,12 @@
     // Сохраняем метки визита. Результат оплаты обрабатывает один раз уже страница игры.
     const old = location.hash.match(/^#\/game\/([\w-]+)(?:\?(.*))?$/);
     const path = old && PO.gamePath(old[1]);
+    if (old && !path && !demo && !byId[old[1]] && !LAND && !NY) {
+      const hash = location.hash;
+      API.stockTarget(old[1], '').then(({ item }) => {
+        if (item && location.hash === hash) location.replace(packageUrl(item.path, new URLSearchParams(old[2]).get('p')));
+      }).catch(() => {});
+    }
     if (path) {
       const qs = new URLSearchParams(old[2]);
       const url = packageUrl(path, qs.get('p'));
@@ -2470,7 +2514,7 @@
     const m = h.match(/^#\/game\/([\w-]+)/);
     if (h === '#/winter' && !NY && window.createWinterUI) { location.replace('/new-year'); return; }
     const showWinter = NY && (h === '#/winter' || (!h.startsWith('#/') && NY.contains(document.getElementById(h.slice(1)))));
-    const view = showWinter ? 'winter' : h === '#/cart' && cart ? 'cart' : m && byId[m[1]] && !byId[m[1]].partner ? 'game' : h.startsWith('#/account') ? 'account' : h.startsWith('#/reviews') ? 'reviews' : h.startsWith('#/invite') ? 'invite' : 'home';
+    const view = showWinter ? 'winter' : h === '#/cart' && cart ? 'cart' : m && ((WAITING && m[1] === LAND) || (byId[m[1]] && !byId[m[1]].partner)) ? 'game' : h.startsWith('#/account') ? 'account' : h.startsWith('#/reviews') ? 'reviews' : h.startsWith('#/invite') ? 'invite' : 'home';
     if (NY) NY.hidden = !showWinter;
     $('#view-home').hidden = view !== 'home';
     $('#view-game').hidden = view !== 'game';
@@ -2483,7 +2527,8 @@
     if (view === 'invite') renderInvite();
     $$('#nav a[data-nav]').forEach(a => a.classList.toggle('active', a.dataset.nav === view));
     if (view !== 'account') clearTimeout(accPoll);
-    if (view === 'game') renderGame(byId[m[1]]);
+    if (view === 'game' && WAITING) StockWatch.waiting(LAND, user, toast);
+    else if (view === 'game') renderGame(byId[m[1]]);
     if (view === 'account') renderAccount();
     sug.hidden = true; q.blur();
     if (view !== 'home' || h === '#/') window.scrollTo(0, 0);

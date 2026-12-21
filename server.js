@@ -17,7 +17,8 @@ import { createAdjustments, matchesCisInvoice } from './order-adjustments.mjs';
 import { createBrawlInventory } from './gordstore.mjs';
 import { activeOrigin, isLabOrigin } from './lab/origins.mjs';
 import { fileURLToPath } from 'node:url';
-import { storefrontLinks, seoGames, gameBySlug, aliasOf, slugOf, renderLanding, renderHome, sitemapXml, fingerprint, homeFingerprint, llmsTxt, GIFTS, giftGames, renderGifts, giftsFingerprint } from './seo.mjs';
+import { createStockWatch, confirmedLot } from './stock-watch.mjs';
+import { renderWaiting, storefrontLinks, seoGames, gameBySlug, aliasOf, slugOf, renderLanding, renderHome, sitemapXml, fingerprint, homeFingerprint, llmsTxt, GIFTS, giftGames, renderGifts, giftsFingerprint } from './seo.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -4100,6 +4101,7 @@ function tgMainKeyboard() {
       [tgBtn('orders', 'Мои заказы', { callback_data: 'faq:orders' }), tgBtn('operator', 'Написать оператору', { callback_data: 'faq:operator', style: 'primary' })],
       [tgBtn('delivery', 'Сроки выдачи', { callback_data: 'faq:delivery' }), tgBtn('pay', 'Способы оплаты', { callback_data: 'faq:pay' })],
       [tgBtn('safety', 'Безопасность', { callback_data: 'faq:safety' }), tgBtn('refund', 'Возврат средств', { callback_data: 'faq:refund' })],
+      [{ text: '🔔 Мои подписки', callback_data: 'stock:list' }],
       [tgBtn('vaigame', 'Открыть Vaigame', { url: PUBLIC_URL, style: 'primary' })],
     ],
   };
@@ -4185,6 +4187,7 @@ function getCustomerOrdersByTg(tgId) {
 
 async function handleTelegramUpdate(u) {
   if (!TG_TOKEN || !u) return;
+  if (await stock.handle(u)) return;
 
   // 1) Нажатия на inline-кнопки
   if (u.callback_query) {
@@ -4836,6 +4839,7 @@ function healthScan() {
   });
   healthAt = Date.now();
   loadSoldOut();
+  refreshStock();
 }
 
 // Заказы, которые ждут человека: закупка не прошла, зависла у поставщика, ручная выдача дольше 30 минут, активация не прошла.
@@ -5071,6 +5075,38 @@ function ymHealth() {
 // У каждой игры — свой адрес (vaigame.com/roblox): та же страница магазина, но с заголовком, описанием и блоком «как купить»
 // под поиск (seo.mjs). Каталог для них берём не чаще раза в минуту. Тексты и цены страниц сверяем раз в 6 часов:
 // изменившиеся адреса отправляем в IndexNow (Яндекс узнаёт о них сразу), дата изменения идёт в lastmod в sitemap.xml.
+const stock = createStockWatch({
+  db, inTx, httpError, base: PUBLIC_URL, bot: TG_TOKEN ? TG_BOT_USERNAME : '', telegram: tgCall,
+  recover: !['reset-2fa', 'make-admin', 'set-tg-webhook'].includes(process.argv[2]),
+  inventory: () => getEffectiveCatalog({ includeHidden: true }),
+  confirmed() {
+    // supplierRows отметит use только у свежего доступного предложения
+    // с учётом ручного выбора поставщика. Цены для покупателя берём с витрины.
+    const ready = new Set();
+    const loss = supMaxLossPct();
+    const activationReady = ref => {
+      const item = bpCache.stock.get(ref);
+      return item?.available > 0 && Date.now() - item.at < 15 * 60_000;
+    };
+    for (const r of supplierRows().rows) {
+      if (r.profitRub != null && r.profitRub < -r.price * loss / 100) continue;
+      if (confirmedLot(r, activationReady)) ready.add(r.gameId + '|' + r.packageId);
+    }
+    return (game, pkg) => ready.has(game + '|' + pkg);
+  },
+});
+const stockTick = () => stock.tick().catch(e => console.error('stock tick:', e.code || 'error'));
+let waitingPages;
+function refreshStock() {
+  seoCache.at = 0;
+  waitingPages = null;
+  stock.changed();
+  if (TG_TOKEN) setImmediate(stockTick);
+}
+function catalogChanged() {
+  refreshStock();
+  stock.sync();
+}
 let seoCache = { at: 0, cat: null };
 const seoCatalog = () => (Date.now() - seoCache.at > 60e3 ? (seoCache = { at: Date.now(), cat: getEffectiveCatalog({ includeHidden: false }) }) : seoCache).cat;
 const INDEXNOW = PUBLIC_URL.startsWith('https://') && process.env.INDEXNOW !== 'off';
@@ -5161,8 +5197,15 @@ function seoRoute(url, res) {
   if (p === `/${GIFTS}` && giftGames(seoCatalog()).length) { sendHtml(res, renderGifts({ catalog: seoCatalog(), base: PUBLIC_URL, ny: winter.summary(null) })); return true; }
   const m = p.match(/^\/([a-z0-9]+(?:-[a-z0-9]+)*)(\/?)$/);
   const g = m && gameBySlug(seoCatalog(), m[1]);
-  const alias = m && !g && aliasOf(seoCatalog(), m[1]);
-  if (alias || (g && m[2])) { res.writeHead(301, { Location: `/${alias || m[1]}${url.search}` }); res.end(); return true; }
+  const pages = m && !g ? (waitingPages ??= stock.pages()) : [];
+  const waiting = pages.find(x => slugOf(x) === m[1]);
+  const oldPage = pages.find(x => x.id === m[1]);
+  const alias = m && !g && !waiting && (aliasOf(seoCatalog(), m[1]) || (oldPage && slugOf(oldPage)));
+  if (alias || ((g || waiting) && m[2])) { res.writeHead(301, { Location: `/${alias || m[1]}${url.search}` }); res.end(); return true; }
+  if (waiting) {
+    sendHtml(res, renderWaiting(index(), { catalog: seoCatalog(), game: waiting, base: PUBLIC_URL }));
+    return true;
+  }
   if (!g) return false;
   sendHtml(res, renderLanding(index(), { catalog: seoCatalog(), game: g, base: PUBLIC_URL }));
   return true;
@@ -5210,6 +5253,35 @@ const routes = {
     return winter.dashboard();
   },
   'GET /api/catalog': () => getEffectiveCatalog({ includeHidden: false }),
+  'GET /api/stock/target': ({ req, url }) => {
+    if (rateLimited(req, 'stock-target', 60)) throw tooMany();
+    const item = stock.target(url.searchParams.get('game') || '', url.searchParams.get('pkg') || '');
+    return { item: item && !item.available ? item : null };
+  },
+  'GET /api/stock': ({ user }) => {
+    requireUser(user);
+    return stock.profile(user);
+  },
+  'POST /api/stock': ({ req, user, body }) => {
+    if (rateLimited(req, 'stock', 20)) throw tooMany();
+    return stock.subscribe(user, String(body.game || ''), String(body.pkg || ''));
+  },
+  'POST /api/stock/:id/cancel': ({ user, params }) => {
+    requireUser(user);
+    stock.unsubscribe(user, params.id);
+    return { ok: true };
+  },
+  'GET /api/admin/stock': ({ user }) => {
+    requireAdmin(user);
+    return stock.demand();
+  },
+  'POST /api/admin/stock/:id': ({ user, params, body }) => {
+    requireAdmin(user);
+    stock.retire(params.id, body.retired);
+    refreshStock();
+    logAdmin(user, 'catalog.update', params.id, body.retired ? 'Страница ожидания отключена, подписки закрыты' : 'Страница ожидания включена');
+    return { ok: true };
+  },
   'POST /api/promo/check': ({ req, body, user }) => {
     // Промокоды не перебрать: не больше 20 проверок в минуту с одного IP.
     if (rateLimited(req, 'promo', 20)) throw tooMany();
@@ -7330,6 +7402,9 @@ const server = http.createServer(async (req, res) => {
     const rawBody = req.method === 'POST' ? await readRawBody(req, upload ? SUPPORT_CHUNK : undefined) : Buffer.alloc(0);
     const body = req.method === 'POST' && !upload ? parseJsonBuf(rawBody) : {};
     const data = await route.handler({ req, res, body, rawBody, url, params: route.params, user: upload ? user : currentUser(req, res) });
+    if (req.method === 'POST' && /^\/api\/admin\/(?:catalog|games)(?:\/|$)/.test(url.pathname)) {
+      try { catalogChanged(); } catch (e) { console.error('stock catalog:', e.code || 'error'); }
+    }
     if (res.writableEnded) return;
     if (data && data.redirect) { res.writeHead(302, { Location: data.redirect, 'Cache-Control': 'no-store' }); return res.end(); }
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -7364,6 +7439,8 @@ if (process.argv[2] === 'make-admin') {
   process.exit(r.changes ? 0 : 1);
 }
 
+// Запоминаем опубликованные игры до первого запроса к магазину.
+if (process.argv[2] !== 'set-tg-webhook') stock.sync();
 // Зарегистрировать вебхук Telegram-бота поддержки: node server.js set-tg-webhook
 if (lab) {
   lab.catalogSync(({fees,ref})=>{
@@ -7393,6 +7470,7 @@ if (lab) {
 } else {
   server.listen(PORT, process.env.HOST || undefined, () => console.log(`Vaigame: ${PUBLIC_URL} (порт ${PORT}, оплата: ${PAYMENT_MODE}, выдача: ${FULFILLMENT_MODE}, автозакуп: ${SUP_IDS.filter(supplierReady).map(supplierName).join(' + ') || 'нет ключей'})`));
   if (TG_TOKEN) {
+    setInterval(stockTick, 30e3).unref();
     runSupportQueue();
     setInterval(runSupportQueue, 5000).unref();
     if (TG_MANUAL_CHAT) {

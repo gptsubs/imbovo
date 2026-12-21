@@ -730,3 +730,8 @@ body:has(.help-viewer[open]){overflow:hidden}
 .wa-supply{border:1px solid #edac505e;border-radius:14px;padding:12px 14px;background:#edac5012;margin:14px 0}
 .wa-supply p{color:var(--ink-2);margin:6px 0 0}
 .wa-card .adm-table td small.wa-alert{color:var(--warn)}
+
+.adm-stock .adm-table{margin-top:16px}
+.adm-stock details{margin-top:24px}
+.adm-stock summary{cursor:pointer;font-size:16px;font-weight:700}
+.adm-stock a{color:var(--panel-accent);text-decoration:underline;text-underline-offset:3px}

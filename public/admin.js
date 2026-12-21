@@ -872,6 +872,40 @@
       ${items.length > LIM ? `<button type="button" class="hl-more" data-hl-more>Показать ещё ${items.length - LIM}</button>` : ''}
     </section>`;
   }
+  async function renderStock(box) {
+    box.innerHTML = '<p class="empty">Считаем подписки…</p>';
+    let d;
+    try { d = await API.admin.stock(); }
+    catch (e) { if (tab === 'stock') box.innerHTML = `<p class="empty">${esc(e.message)}</p>`; return; }
+    if (tab !== 'stock') return;
+    const uncertain = d.items.some(x => x.uncertain);
+    box.innerHTML = `<section class="adm-stock"><h2>Отложенный спрос</h2>
+      <p class="sec-sub">Уникальных подписчиков в Telegram — <b>${d.total}</b>. Один человек может ждать несколько товаров.</p>
+      <div class="adm-table">${d.items.length ? `<table><thead><tr><th>Игра или товар</th><th>Ожидают</th>${uncertain ? '<th>Доставка не подтверждена</th>' : ''}</tr></thead>
+        <tbody>${d.items.map(r => `<tr><td>${esc(r.name)}${r.pkg ? '' : '<small>Любой товар</small>'}</td><td><b>${r.people}</b></td>${uncertain ? `<td>${r.uncertain}</td>` : ''}</tr>`).join('')}</tbody></table>`
+        : '<p class="empty">Пока никто не подписался на поступление.</p>'}</div>
+      ${d.hidden.length ? `<details><summary>Страницы скрытых игр · ${d.hidden.length}</summary>
+        <p class="sec-sub">Страницы ожидания доступны по ссылке. В каталоге и поиске скрытых игр нет. Для окончательно снятых игр можно отключить страницу.</p>
+        <div class="adm-table"><table><thead><tr><th>Игра</th><th>По прямой ссылке</th><th>Действие</th></tr></thead>
+        <tbody>${d.hidden.map(g => `<tr><td>${esc(g.name)}</td>
+          <td>${g.retired ? 'Ошибка 404' : `<a target="_blank" rel="noopener" href="${esc(g.path)}">Страница ожидания ↗</a>`}</td>
+          <td><button class="adm-btn adm-btn-sm" type="button" data-stock-id="${esc(g.id)}">${g.retired ? 'Вернуть страницу' : 'Отключить страницу'}</button></td></tr>`).join('')}
+        </tbody></table></div></details>` : ''}</section>`;
+    box.querySelectorAll('[data-stock-id]').forEach(btn => btn.onclick = async () => {
+      const g = d.hidden.find(x => x.id === btn.dataset.stockId);
+      if (!g.retired && !confirm(`Отключить страницу «${g.name}»? Ссылка начнёт возвращать 404. Все подписки на игру и её товары будут удалены без возможности восстановления.`)) return;
+      btn.disabled = true;
+      try {
+        await API.admin.retire(g.id, !g.retired);
+        if (tab === 'stock') {
+          await renderStock(box);
+          const details = box.querySelector('.adm-stock details');
+          if (details) details.open = true;
+        }
+      } catch (e) { btn.disabled = false; toast(e.message); }
+    });
+  }
+
   async function renderHealth(box, refresh) {
     if (refresh || !box.querySelector('.hl')) box.innerHTML = `<p class="empty">${refresh ? 'Спрашиваем поставщиков заново — это до минуты…' : 'Проверяем поставщиков…'}</p>`;
     let d;
@@ -937,6 +971,7 @@
     }
 
     if (tab === 'winter') return window.renderWinterAdmin({ box, esc, rub, toast, STATUS, current:()=>tab==='winter', stats });
+    if (tab === 'stock') return renderStock(box);
     if (tab === 'health') return renderHealth(box);
     if (tab === 'support') return renderSupport(box);
 
@@ -2334,6 +2369,7 @@
 
   if (location.hash === '#winter') switchTab('winter');
   if (location.hash === '#support') switchTab('support');
+  if (location.hash === '#stock') switchTab('stock');
   if (location.hash === '#health') switchTab('health'); // ссылка из сводки в Telegram
   const linkedOrder = location.hash.match(/^#order=(VG-[A-F0-9]{8})$/i);
   if (linkedOrder) $('#search').value = linkedOrder[1];
