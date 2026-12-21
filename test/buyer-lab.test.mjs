@@ -176,6 +176,30 @@ async function fixture(t) {
 const lab='/api/lab', me='/api/me',reset='/api/lab/reset';
 const setting=(delivery='auto',decline=false,delay=0)=>({action:'settings',delivery,decline,delay});
 
+test('Ссылки витрины ведут на страницы игр, выбор пакета не создаёт вторую страницу для поиска',async t=>{
+  const api=await fixture(t),read=api(37);
+  const home=await read('/');
+  assert.match(home,/href="\/genshin-impact"/);
+  assert.match(home,/href="\/roblox"/);
+  assert.match(home,/href="\/steam"/);
+  assert.doesNotMatch(home,/href="#\/game\//);
+  const paths=JSON.parse(home.match(/data-game-paths="([^"]+)"/)[1].replaceAll('&quot;','"'));
+  assert.equal(paths.genshin,'/genshin-impact');
+  assert.equal(paths.pubg,'/pubg-mobile');
+  assert.equal(paths.hsr,'/honkai-star-rail');
+  for (const suffix of ['', '?p=c330', '?p=welkin&utm_source=example']) {
+    const game=await read(paths.genshin+suffix);
+    assert.match(game,/data-landing="genshin"/);
+    assert.deepEqual(game.match(/<link rel="canonical"[^>]+>/g),[`<link rel="canonical" href="${origin}/genshin-impact">`]);
+    assert.match(game,/330 кристаллов/);
+    assert.match(game,/href="\/" data-nav="home"/);
+    assert.match(game,/href="\/#games" data-scroll="games"/);
+    assert.match(game,/href="\/#\/cart"/);
+    assert.match(game,/href="\/#\/account" data-nav="account"/);
+    assert.doesNotMatch(game,/href="#\/game\//);
+  }
+});
+
 test('Смена домена сохраняет заказы и баланс, проверяет Origin и обновляет ссылки',async t=>{
   const api=await fixture(t),first=api(91);
   const headers={host:new URL(temporary).host,origin:temporary};

@@ -62,7 +62,7 @@
       document.head.appendChild(k);
     }
     window.dataLayer = window.dataLayer || [];
-    // trackHash: страницы игр и кабинета — это #/game/…, #/account; без него Метрика видела бы одну главную.
+    // trackHash нужен для кабинета, корзины и других экранов с #. Страницы игр открываются по прямым адресам.
     window.ym(ID, 'init', { webvisor: true, clickmap: true, trackLinks: true, accurateTrackBounce: true, trackHash: true, ecommerce: 'dataLayer', url: location.href, referrer: document.referrer });
   }
 

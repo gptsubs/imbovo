@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { homeLinks } from './seo.mjs';
 import { DAY, KEYS, MSK, REWARD_MIN, midnight } from './winter-rules.mjs';
 
 const read = file => readFileSync(new URL(`./winter/${file}.html`, import.meta.url), 'utf8');
@@ -51,8 +52,7 @@ export function winterPage(html, s, direct = false) {
   const title = 'Новогодний ивент 2027 — Vaigame';
   const desc = 'Календарь, задания, подарки и правила новогодней акции Vaigame. Сроки и текущий призовой фонд.';
   // У ивента отдельный документ с noindex. На главную возвращаемся по её настоящему адресу.
-  return html.replace(/href="#\/" data-scroll="(games|faq)"/g, 'href="/#$1" data-scroll="$1"')
-    .replaceAll('href="#/"', 'href="/"')
+  return homeLinks(html)
     .replace(/<title>.*?<\/title>/, `<title>${title}</title><meta name="robots" content="noindex,follow">`)
     .replace(/(<meta property="og:title" content=")[^"]+/, '$1'+title)
     .replace(/(<meta (?:name="description"|property="og:description") content=")[^"]+/, '$1'+desc)

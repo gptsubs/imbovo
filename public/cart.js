@@ -1,6 +1,6 @@
 // Корзина живёт в текущей вкладке. На сервер до оформления отправляем только лоты,
 // количество и способ оплаты. Данные разных покупателей не смешиваются.
-window.createStoreCart = function ({ byId,icon,rub,esc,toast,newReqKey,getUser,login,complete }) {
+window.createStoreCart = function ({ byId,gameUrl,icon,rub,esc,toast,newReqKey,getUser,login,complete }) {
   const view = document.getElementById('view-cart');
   const btn = document.getElementById('cartBtn'), badge = document.getElementById('cartCount');
   const find = s=>view.querySelector(s), limit = 10;
@@ -71,7 +71,7 @@ window.createStoreCart = function ({ byId,icon,rub,esc,toast,newReqKey,getUser,l
     if (method && count()===1) draft.payMethod=method;
     undo=null; save(true); closeNotice();
     notice.innerHTML=`<span>${svg('check')} В корзине · ${count()} ${label(count())}</span>
-      <a href="#/cart">Перейти ${svg('arrow')}</a><button type="button" aria-label="Закрыть">${svg('x')}</button>`;
+      <a href="/#/cart">Перейти ${svg('arrow')}</a><button type="button" aria-label="Закрыть">${svg('x')}</button>`;
     notice.querySelector('button').onclick=closeNotice;
     notice.hidden=false;
     noticeTimer=setTimeout(closeNotice,5200);
@@ -108,7 +108,7 @@ window.createStoreCart = function ({ byId,icon,rub,esc,toast,newReqKey,getUser,l
 
   function card(i,index) {
     const g=gameOf(i), pack=g?.packages.find(p=>p.id===i.packageId);
-    const link='#/game/'+encodeURIComponent(i.gameId)+(i.packageId?'?p='+encodeURIComponent(i.packageId):'');
+    const link=g ? esc(gameUrl(g,i.packageId)) : '';
     const title=pack?.title || i.title || 'Товар';
     return `<article class="cart-card" data-line="${index}">
       <div class="cart-product">

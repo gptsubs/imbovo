@@ -17,7 +17,7 @@ import { createAdjustments, matchesCisInvoice } from './order-adjustments.mjs';
 import { createBrawlInventory } from './gordstore.mjs';
 import { activeOrigin, isLabOrigin } from './lab/origins.mjs';
 import { fileURLToPath } from 'node:url';
-import { seoGames, gameBySlug, aliasOf, slugOf, renderLanding, renderHome, sitemapXml, fingerprint, homeFingerprint, llmsTxt, GIFTS, giftGames, renderGifts, giftsFingerprint } from './seo.mjs';
+import { storefrontLinks, seoGames, gameBySlug, aliasOf, slugOf, renderLanding, renderHome, sitemapXml, fingerprint, homeFingerprint, llmsTxt, GIFTS, giftGames, renderGifts, giftsFingerprint } from './seo.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -5151,7 +5151,8 @@ function seoRoute(url, res) {
     return true;
   }
   if (/^\/[a-f0-9]{32}\.txt$/.test(p) && p === `/${getSetting('indexnow_key')}.txt`) { res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end(p.slice(1, -4)); return true; }
-  const index = (direct = false) => winterPage(fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8'),winter.summary(null),direct);
+  const index = (direct = false) => storefrontLinks(
+    winterPage(fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8'), winter.summary(null), direct), seoCatalog());
   if (p === '/new-year/' && winter.summary(null).enabled) { res.writeHead(301, { Location: '/new-year' + url.search }); res.end(); return true; }
   if (p === '/new-year' && winter.summary(null).enabled) { sendHtml(res, index(true)); return true; }
   if (p === '/') { sendHtml(res, renderHome(index(), { catalog: seoCatalog(), base: PUBLIC_URL })); return true; }

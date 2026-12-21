@@ -5,6 +5,12 @@
 (function () {
   const PO = (window.PO = {});
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  // Сервер даёт только адреса существующих страниц. Для демо и остальных игр оставляем старый маршрут.
+  const paths = JSON.parse(document.getElementById('games')?.dataset.gamePaths || '{}');
+  PO.gamePath = id => Object.hasOwn(paths, id) ? paths[id] : '';
+  PO.gameUrl = (g, pkg) => (PO.gamePath(g.id) || '#/game/' + encodeURIComponent(g.id))
+    + (pkg ? '?p=' + encodeURIComponent(pkg) : '');
+  PO.gameLink = g => g.partner ? `href="${esc(g.partner)}" target="_blank" rel="noopener"` : `href="${esc(PO.gameUrl(g))}"`;
   const fmt = n => Math.round(n).toLocaleString('ru-RU');
   const rub = n => fmt(n) + ' ₽';
   const money = (n, sign) => (sign === '$' ? '$' + fmt(n) : fmt(n) + ' ' + (sign || '₽'));
@@ -236,7 +242,6 @@
   const limit = () => (window.matchMedia && matchMedia('(max-width:900px)').matches ? 6 : 12);
   PO.lots = (g, sel) => {
     const d = D[g.id]; if (!d || !d.items.length) return '<div class="packs"></div>';
-    if (!d.byId[sel]) sel = (d.items.find(p => !p.out) || d.items[0]).id; // по умолчанию — самый покупаемый из тех, что в наличии
     const groups = lotGroups(d), shown = groups.flatMap(x => x.items);
     const lim = limit(), si = shown.findIndex(p => p.id === sel);
     const cut = shown.length > lim + 2 && si < lim ? lim : 0; // прячем, только если под кнопкой хотя бы 3 товара
@@ -244,7 +249,7 @@
     const cards = groups.map(x => {
       // Заголовок группы — только в «Все товары» и если групп больше одной; спрятан, если все её товары под «Показать ещё».
       const head = groups.length > 1 ? `<div class="po-gh" data-po-gh="${esc(x.id)}"${cut && n >= cut ? ' hidden' : ''}>${esc(x.name)}</div>` : '';
-      return head + x.items.map(p => `<button type="button" class="po-card${p.id === sel ? ' on' : ''}${p.out ? ' out' : ''}" data-id="${esc(p.id)}" data-sub="${esc(p.sub)}"${cut && n++ >= cut ? ' data-po-rest hidden' : ''}>${art(p)}<span class="po-ci"><b>${esc(p.title)}</b></span><span class="po-pr">${p.out ? '<span class="po-na">Нет в наличии</span>' : rub(p.price)}</span></button>`).join('');
+      return head + x.items.map(p => `<button type="button" class="po-card${p.id === sel ? ' on' : ''}${p.out ? ' out' : ''}" data-id="${esc(p.id)}" aria-pressed="${p.id === sel}" data-sub="${esc(p.sub)}"${cut && n++ >= cut ? ' data-po-rest hidden' : ''}>${art(p)}<span class="po-ci"><b>${esc(p.title)}</b></span><span class="po-pr">${p.out ? '<span class="po-na">Нет в наличии</span>' : rub(p.price)}</span></button>`).join('');
     }).join('');
     return `<div class="po-lots">
       ${d.subs.length > 1 ? `<div class="po-tabs">${[{ id: '', name: 'Все товары', count: d.items.length }, ...d.subs].map((s, i) =>
@@ -267,7 +272,7 @@
     if (more) more.hidden = !!tab || open;
     // Выбранный товар скрылся вкладкой — выбираем первый видимый, чтобы «Ваш заказ» не показывал невидимый лот.
     const on = box.querySelector('.po-card.on');
-    if (on && on.hidden) box.querySelector('.po-card:not([hidden])')?.click();
+    if ((!on && tab) || on?.hidden) box.querySelector('.po-card:not([hidden])')?.click();
   }
   /* ───────── Пополнение на свою сумму (Steam и другие игры с g.custom): баннер и форма ─────────
      Готовых сумм нет: покупатель вводит сумму сам. Поля и их обработчики — в app.js (renderGame). */
@@ -347,7 +352,7 @@
 
   PO.home = el => {
     if (!el) return;
-    const gi = g => `<a class="po-g" ${g.partner ? `href="${esc(g.partner)}" target="_blank" rel="noopener"` : `href="#/game/${esc(g.id)}"`}>
+    const gi = g => `<a class="po-g" ${PO.gameLink(g)}>
       <span class="po-gi"><img src="${esc(icon(g))}" alt="" loading="lazy" width="58" height="58">${g.fresh ? '<i class="po-new">new</i>' : ''}</span><span class="po-gn">${esc(g.name)}</span></a>`;
     el.innerHTML = `
       <div class="po-games" id="poGames">${list.map(gi).join('')}<button type="button" class="po-g po-g-all" data-po-all aria-expanded="false">${allBtn()}</button></div>
@@ -382,9 +387,9 @@
     return ls.length ? ls.join(', ') + ' и другие регионы' : 'Любой регион';
   };
   const feedCard = p => p.steam
-    ? `<a class="po-c" href="#/game/${esc(p.g.id)}">
+    ? `<a class="po-c" href="${esc(PO.gameUrl(p.g))}">
         ${art({ ...p, big: '', title: 'Пополнение Steam', note: PO.steamRegions(p.g).map(r => r.sign).join(' · ') })}<span class="po-ci"><b>Баланс Steam</b><small>${esc(steamRegionsText(p.g))}</small></span></a>`
-    : `<a class="po-c" href="#/game/${esc(p.g.id)}?p=${encodeURIComponent(p.id)}">
+    : `<a class="po-c" href="${esc(PO.gameUrl(p.g, p.id))}">
         ${art(p)}<span class="po-ci"><b>${esc(p.title)}</b><small>${esc(p.g.name)}</small></span><span class="po-pr">${rub(p.price)}</span></a>`;
   function renderFeed() {
     const box = $('#poFeed'); if (!box) return;
@@ -462,10 +467,10 @@
       if (a < min || a > max) { $('#poErr').textContent = a ? `Сумма от ${money(min, r.sign)} до ${money(max, r.sign)}` : 'Введите сумму пополнения'; $('#poAmt').focus(); return; }
       saveRegion(r.cur);
       store.set(FILL, { g: g.id, a: acc.trim(), v: a });
-      location.hash = '#/game/' + g.id;
+      location.assign(PO.gameUrl(g));
     } else {
       store.set(FILL, { g: g.id, a: acc.trim() });
-      location.hash = '#/game/' + g.id + '?p=' + encodeURIComponent(st.pack[g.id]);
+      location.assign(PO.gameUrl(g, st.pack[g.id]));
     }
   }
 

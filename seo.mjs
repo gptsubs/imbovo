@@ -411,6 +411,21 @@ export const gameBySlug = (catalog, slug) => seoGames(catalog).find(g => slugOf(
 // Старый адрес по id игры (vaigame.com/pubg) — куда перенаправить: на страницу с понятным адресом (/pubg-mobile).
 export const aliasOf = (catalog, id) => { const g = seoGames(catalog).find(x => x.id === id && slugOf(x) !== id); return g ? slugOf(g) : null; };
 
+// Одна таблица доступных адресов для баннеров в HTML и ссылок, которые строит витрина.
+// В статическом демо нет сервера страниц, поэтому в исходном шаблоне остаются ссылки с #.
+export function storefrontLinks(html, catalog) {
+  const paths = Object.fromEntries(seoGames(catalog).map(g => [g.id, '/' + slugOf(g)]));
+  return html
+    .replace('id="games"', () => `id="games" data-game-paths="${esc(JSON.stringify(paths))}"`)
+    .replace(/href="#\/game\/([\w-]+)"/g, (link, id) => Object.hasOwn(paths, id) ? `href="${paths[id]}"` : link);
+}
+
+// Из отдельного документа возвращаемся на главную вместе с её заголовком и canonical.
+export function homeLinks(html) {
+  return html.replace(/href="#\/" data-scroll="(games|faq)"/g, 'href="/#$1" data-scroll="$1"')
+    .replaceAll('href="#/"', 'href="/"');
+}
+
 // JSON внутри <script type="application/ld+json">: «<» экранируем, чтобы текст из каталога не закрыл тег.
 const ld = obj => `<script type="application/ld+json">${JSON.stringify(obj).replace(/</g, '\\u003c')}</script>`;
 
@@ -429,7 +444,7 @@ function gamesNav(catalog, current) {
   return `<nav class="f-games" aria-label="Все игры"><h4>Игры и сервисы</h4><div>${gifts}${links.join('')}</div></nav>`;
 }
 
-// Главная внутри страницы игры скрыта (откроется по «Каталог» без перезагрузки), но поисковики видят её текст.
+// Главная внутри страницы игры скрыта, но поисковики видят её текст.
 // Чтобы у страницы игры не было чужого заголовка и повтора текста главной: h1 главной → h2 (стиль у них общий),
 // Яндекс не индексирует блок (<!--noindex-->), Google не берёт из него сниппет (data-nosnippet).
 function hideHome(html) {
@@ -484,7 +499,8 @@ export function renderLanding(html, { catalog, game: g, base }) {
   // Пока app.js не построил экран покупки — заголовок игры (его же видят поисковики без JavaScript).
   const placeholder = `<nav class="crumbs"><a href="/">Главная</a><span>/</span>${cat && cat.name !== g.name ? `<span>${esc(cat.name)}</span><span>/</span>` : ''}<span>${esc(g.name)}</span></nav>
     <div class="g-head"><img src="${esc(icon)}" alt="" width="112" height="112"><div><h1>${esc(g.name)}</h1><p>${esc(g.cur || '')} · выдача за 1–5 минут</p></div></div>`;
-  return hideHome(head(html, { title: c.title, desc: c.desc, url, image, extra: schema.map(ld).join('\n') + '\n' }))
+  const shell = homeLinks(html).replaceAll('href="#/', 'href="/#/');
+  return hideHome(head(shell, { title: c.title, desc: c.desc, url, image, extra: schema.map(ld).join('\n') + '\n' }))
     .replace('<body>', `<body data-landing="${esc(g.id)}">`)
     .replace('<div id="view-game" hidden></div>', `<div id="view-game">${placeholder}</div>`)
     .replace('<!--seo-->', section)

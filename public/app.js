@@ -74,7 +74,7 @@
   const demo = await API.isDemo();
   if (demo) $('#demoBar').hidden = false;
   const cart = demo ? null : window.createStoreCart({
-    byId,icon,rub,esc,toast,newReqKey,getUser:()=>user,
+    byId,gameUrl:PO.gameUrl,icon,rub,esc,toast,newReqKey,getUser:()=>user,
     login:()=>openAuth('Войдите, чтобы оплатить корзину. Товары сохранятся.'),
     complete(r) {
       setBalance(r.balance);
@@ -183,7 +183,6 @@
 
   // ───────── Каталог на главной ─────────
   // Нейросети продаёт партнёр GPTSubs: такие позиции ведут в его Telegram-бот.
-  const link = g => g.partner ? `href="${g.partner}" target="_blank" rel="noopener"` : `href="#/game/${g.id}"`;
   const priceOf = g => g.partner ? 'в GPTSubs ↗' : minPrice(g);
   // Витрина в стиле Playerok (po.js): иконки игр, быстрый виджет пополнения и «Популярное».
   const popular = games.filter(g => g.popular);
@@ -193,7 +192,7 @@
   function renderRecent() {
     const ids = store.get('vaigame-recent', []).filter(id => byId[id]);
     const list = (ids.length ? ids.map(id => byId[id]) : popular.slice(0, 6)).slice(0, 8);
-    $('#recent').innerHTML = list.map(g => `<a href="#/game/${g.id}"><img src="${icon(g)}" alt="" width="22" height="22"><span class="lbl">${esc(g.name)}</span></a>`).join('');
+    $('#recent').innerHTML = list.map(g => `<a ${PO.gameLink(g)}><img src="${icon(g)}" alt="" width="22" height="22"><span class="lbl">${esc(g.name)}</span></a>`).join('');
   }
   renderRecent();
 
@@ -297,9 +296,9 @@
     if (nums.length) ps.sort((a, b) => exact(b.s) - exact(a.s));
     return { gs: ranked.filter(g => hit(hay.get(g.id))).slice(0, 6), ps: ps.slice(0, 6) };
   }
-  const gameRow = g => `<a ${link(g)}><img src="${icon(g)}" alt="" width="36" height="36"><span class="sug-t"><b>${esc(g.name)}</b><small>${esc(groupOf(g))} · ${priceOf(g)}</small></span><em><svg class="i"><use href="#i-arrow"/></svg></em></a>`;
+  const gameRow = g => `<a ${PO.gameLink(g)}><img src="${icon(g)}" alt="" width="36" height="36"><span class="sug-t"><b>${esc(g.name)}</b><small>${esc(groupOf(g))} · ${priceOf(g)}</small></span><em><svg class="i"><use href="#i-arrow"/></svg></em></a>`;
   // Товар открывает страницу игры, где он уже выбран.
-  const lotRow = ({ g, p }) => `<a href="#/game/${g.id}?p=${encodeURIComponent(p.id)}"><img src="${icon(g)}" alt="" width="36" height="36"><span class="sug-t"><b>${esc(p.title)}</b><small>${esc(g.name)}</small></span><em>${rub(p.price)}</em></a>`;
+  const lotRow = ({ g, p }) => `<a href="${esc(PO.gameUrl(g, p.id))}"><img src="${icon(g)}" alt="" width="36" height="36"><span class="sug-t"><b>${esc(p.title)}</b><small>${esc(g.name)}</small></span><em>${rub(p.price)}</em></a>`;
   const q = $('#q'), sug = $('#suggest');
   // На узком экране длинная подсказка обрезается посреди слова («Найти игр…»).
   const qShort = matchMedia('(max-width:420px)'), qPh = () => { q.placeholder = qShort.matches ? 'Поиск игр' : 'Найти игру или товар'; };
@@ -453,10 +452,10 @@
   document.addEventListener('click', e => {
     if (e.target.closest('[data-nav="home"], .brand')) PO.showAll(false);
     const a = e.target.closest('[data-scroll]'); if (!a) return;
-    if (NY && a.pathname === '/') return;
+    if ((NY || LAND) && a.pathname === '/') return;
     e.preventDefault();
     const id = a.dataset.scroll;
-    if (NY) { location.assign('/#' + id); return; } // динамические ссылки из корзины
+    if (NY || LAND) { location.assign('/#' + id); return; } // динамические ссылки из корзины
     if (id === 'games') PO.showAll(true);
     if (curHash() !== '#/') { location.hash = '#/'; setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }), 60); }
     else document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
@@ -791,8 +790,9 @@
         if (ex.code === 'PRICE_CHANGED' && g && order.packageId) {
           btn.textContent = 'Проверить новую цену';
           btn.onclick = () => {
-            location.hash = '#/game/' + g.id + '?p=' + encodeURIComponent(order.packageId);
-            location.reload();
+            const url = PO.gameUrl(g, order.packageId);
+            if (url.startsWith('#')) { location.hash = url; location.reload(); }
+            else location.assign(url);
           };
         }
       }
@@ -1170,10 +1170,10 @@
     const regions = !custom ? [] : (g.custom.regions || []).filter(r => r.cur === 'RUB' || r.rate > 0);
     if (custom && !regions.some(r => r.cur === 'RUB')) regions.unshift({ cur: 'RUB', label: 'Россия', sign: '₽', rate: 1, quick: [500, 1000, 2500, 5000, 10000] });
     let region = custom ? (regions.find(r => r.cur === store.get('vaigame-steam-region', 'RUB')) || regions[0]) : null;
-    // Товар из поиска (#/game/<id>?p=<товар>) сразу выбран; из адреса его убираем.
-    const wantPkg = new URLSearchParams(curHash().split('?')[1] || '').get('p');
-    if (wantPkg) history.replaceState(null, '', location.pathname + location.search + '#/game/' + g.id);
-    let pkg = g.packages.find(p => p.id === wantPkg) || g.packages.find(p => !p.soldOut) || g.packages[0];
+    // Ссылка на конкретный пакет переживает обновление страницы. Не подменяем исчезнувший товар другим.
+    const query = location.hash ? location.hash.split('?')[1] : location.search;
+    const wantPkg = !custom && new URLSearchParams(query).get('p');
+    let pkg = wantPkg ? g.packages.find(p => p.id === wantPkg) : g.packages.find(p => !p.soldOut) || g.packages[0];
     // Поля «куда зачислить»: у пакетов — в панели «Ваш заказ», у пополнения на свою сумму — в форме слева, рядом с суммой.
     const accHtml = `
           <div class="sum-acc">
@@ -1185,13 +1185,14 @@
             <p class="note" id="gAccNote">${g.field.format === 'steam' ? 'Нужен логин для входа в Steam, а не ник из профиля. ' : ''}${isEmailField ? 'Код появится в «Моих покупках».' : 'Проверьте данные перед оплатой.'} Пароль от аккаунта мы не спрашиваем никогда.</p>
           </div>`;
     $('#view-game').innerHTML = `
-      <nav class="crumbs"><a href="#/">Главная</a><span>/</span>${cat.name !== g.name ? `<span>${esc(cat.name)}</span><span>/</span>` : ''}<span>${esc(g.name)}</span></nav>
+      <nav class="crumbs"><a href="${LAND || NY ? '/' : '#/'}">Главная</a><span>/</span>${cat.name !== g.name ? `<span>${esc(cat.name)}</span><span>/</span>` : ''}<span>${esc(g.name)}</span></nav>
       ${custom ? PO.topupHead(g, regions) : `<div class="g-head"><img src="${icon(g)}" alt="" width="112" height="112"><div><h1>${esc(g.name)}</h1><p>${esc(g.cur)} · выдача за 1–5 минут · без пароля от аккаунта</p>${g.desc ? `<p class="g-desc">${esc(g.desc)}</p>` : ''}</div></div>`}
       <div class="g-body">
         <div>
           ${custom ? PO.topupForm(g, regions, region, accHtml) : `<div class="g-block">
             <div class="step-title"><i>1</i>Выберите пакет</div>
-            ${PO.lots(g, pkg && pkg.id)}
+            <p class="err" role="status" id="gMissing"${pkg ? ' hidden' : ''}>Товар по этой ссылке больше недоступен. Выберите другой пакет.</p>
+            ${PO.lots(g, pkg?.id)}
           </div>`}
         </div>
         <aside class="card dark summary">
@@ -1294,6 +1295,8 @@
         const svc = Math.max(0, rawTotal - customPrice(v, region, 0));
         $('#sSvcRow').hidden = !svcPct();
         if (svcPct()) $('#sSvc').textContent = `${rub(svc)} (${svcPct()}%)`;
+      } else if (!pkg) {
+        $('#sItem').textContent = 'Выберите пакет';
       } else {
         $('#sItem').textContent = pkg.title;
         // Описание выбранного товара (задаётся в админке).
@@ -1369,13 +1372,14 @@
         : `На балансе ${rub(balNow())}, не хватает ${rub(lastShort)}. Выберите другой способ оплаты.`;
       const buyBtn = $('#gBuy');
       // Нет ни у одного поставщика — купить нельзя (сервер тоже не примет заказ).
-      const soldOut = !custom && !!pkg?.soldOut;
+      const soldOut = !custom && (!pkg || pkg.soldOut);
       if (soldOut) note.hidden = true;
+      $('#mBuyGo').disabled = soldOut;
       if (cart) $('#gCart').disabled = $('#mCart').disabled = busy || soldOut;
       buyBtn.disabled = busy || soldOut || (fromBal && lastShort > 0 && !topupLimits);
       $('#mBuyT').textContent = $('#sItem').textContent;
       $('#mBuyP').textContent = $('#sTotal').textContent;
-      buyBtn.innerHTML = soldOut ? 'Нет в наличии' : allBonus ? 'Оформить за бонусы' : !fromBal ? 'Перейти к оплате <svg class="i"><use href="#i-arrow"/></svg>'
+      buyBtn.innerHTML = soldOut ? (pkg ? 'Нет в наличии' : 'Выберите пакет') : allBonus ? 'Оформить за бонусы' : !fromBal ? 'Перейти к оплате <svg class="i"><use href="#i-arrow"/></svg>'
         : lastShort ? `Пополнить баланс на ${rub(topupFor(lastShort))} <svg class="i"><use href="#i-plus"/></svg>`
         : 'Оплатить с баланса <svg class="i"><use href="#i-bolt"/></svg>';
     };
@@ -1495,7 +1499,7 @@
       });
     });
     const buy = async () => {
-      if (busy || (!custom && pkg?.soldOut)) return;
+      if (busy || (!custom && (!pkg || pkg.soldOut))) return;
       if (payPick === 'BALANCE' && lastShort > 0) {
         // Не хватает на балансе: пополняем на недостающую сумму (вернёмся к этому товару — см. gameCtx).
         return showBalance({ amount: topupFor(lastShort) });
@@ -1546,8 +1550,14 @@
       $('#view-game .packs').addEventListener('click', e => {
         const b = e.target.closest('[data-id]'); if (!b) return;
         pkg = g.packages.find(p => p.id === b.dataset.id);
+        $('#gMissing').hidden = true;
+        if (LAND === g.id && !location.hash) history.replaceState(null, '', packageUrl(location.pathname, pkg.id));
+        else if (location.hash.startsWith('#/game/')) history.replaceState(null, '', PO.gameUrl(g, pkg.id));
         withoutDiscount = false; $('#gNoDiscount').hidden = $('#gErr').hidden = true;
-        $$('#view-game .packs [data-id]').forEach(x => x.classList.toggle('on', x === b));
+        $$('#view-game .packs [data-id]').forEach(x => {
+          x.classList.toggle('on', x === b);
+          x.setAttribute('aria-pressed', String(x === b));
+        });
         update();
       });
     }
@@ -1579,6 +1589,15 @@
     };
     // Данные, введённые в виджете на главной.
     PO.fill(g);
+    if (wantPkg && pkg) {
+      const selected = $('#view-game .packs .on');
+      requestAnimationFrame(() => {
+        if (!selected?.isConnected || !selected.offsetHeight) return;
+        const rect = selected.getBoundingClientRect();
+        const bottom = Math.min(innerHeight, ...[mBuy, $('#cookie')].filter(el => el.offsetHeight).map(el => el.getBoundingClientRect().top));
+        if (rect.top < 0 || rect.bottom > bottom) selected.scrollIntoView({ block: 'center', behavior: 'instant' });
+      });
+    }
   }
 
   // ───────── Устройства: где выполнен вход ─────────
@@ -2063,7 +2082,7 @@
       <div class="rv-top">${starsHtml(r.rating)}<small>${fmtDay(r.createdAt)}</small></div>
       ${r.text ? `<p>${esc(r.text)}</p>` : '<p class="rv-empty">Оценка без комментария</p>'}
       <div class="who"><span class="ava">${avaHtml({ name: r.userName, avatar: r.avatar })}</span><div><b>${esc(r.userName)}</b>
-        <small>${showGame && g ? `<a href="#/game/${esc(g.id)}">${esc(g.name)}</a>${item ? ' · ' : ''}` : ''}${esc(item)}</small></div></div>
+        <small>${showGame && g ? `<a ${PO.gameLink(g)}>${esc(g.name)}</a>${item ? ' · ' : ''}` : ''}${esc(item)}</small></div></div>
       ${rvReplyHtml(r.reply)}
       ${user?.isAdmin ? `<div class="rv-mod-act"><button type="button" class="rv-mod-btn" data-mod-reply="${esc(r.id)}">${r.reply ? 'Изменить ответ модератора' : 'Ответить от Vaigame'}</button></div>` : ''}
     </article>`;
@@ -2414,13 +2433,36 @@
   }
 
   // ───────── Роутинг ─────────
-  let routedPath = null; // путь адреса при последней отрисовке (/roblox или /)
+  function packageUrl(path, pkg) {
+    const url = new URL(location.href);
+    url.pathname = path;
+    url.hash = '';
+    if (pkg) url.searchParams.set('p', pkg);
+    else url.searchParams.delete('p');
+    return url;
+  }
   function route() {
-    routedPath = location.pathname;
-    takeTopupReturn();
+    // Старые закладки, возвраты из авторизации и с оплаты баланса используют #/game/<id>.
+    // Сохраняем метки визита. Результат оплаты обрабатывает один раз уже страница игры.
+    const old = location.hash.match(/^#\/game\/([\w-]+)(?:\?(.*))?$/);
+    const path = old && PO.gamePath(old[1]);
+    if (path) {
+      const qs = new URLSearchParams(old[2]);
+      const url = packageUrl(path, qs.get('p'));
+      if (LAND !== old[1]) {
+        if (qs.has('topup') || qs.has('topup_failed')) url.hash = location.hash;
+        location.replace(url);
+        return;
+      }
+      takeTopupReturn();
+      history.replaceState(null, '', url);
+    } else takeTopupReturn();
     const h = curHash();
-    // Старые ссылки /new-year#/ и программные переходы из заданий и профиля.
-    if (NY && h === '#/') { location.replace('/'); return; }
+    // Старые ссылки и программные переходы из заданий и профиля.
+    if ((NY || LAND) && h === '#/') { location.replace('/'); return; }
+    // Корзина и личный кабинет принадлежат главной странице. Не меняем путь документа
+    // игры через replaceState: после возврата по истории у экрана оказался бы чужой адрес.
+    if (LAND && location.hash) { location.replace('/' + location.hash); return; }
     if (h.startsWith('#/login-admin')) {
       if (user) { location.replace('admin.html'); return; }
       openAuth('Войдите заново, и сразу откроется админка.', () => location.replace('admin.html'));
@@ -2485,16 +2527,7 @@
     };
   }
   // Переход на другую страницу закрывает окно оплаты, баланса или «Оплачено!» (и его опрос заказов).
-  // Со страницы игры (/roblox) ушли по ссылке «#/…» — адрес как у всех страниц магазина: /#/… (назад — снова /roblox).
-  window.addEventListener('hashchange', () => { if (LAND && location.pathname !== '/' && location.hash) history.replaceState(null, '', '/' + location.hash); });
-  window.addEventListener('hashchange', () => { $('#payModal').hidden = true; });
-  // «Назад» с /#/… на /roblox меняет и путь, и решётку — hashchange браузер тогда не присылает (Chrome), рисуем сами.
-  let popRouted = null;
-  window.addEventListener('popstate', () => {
-    if (!LAND || location.pathname === routedPath) return;
-    $('#payModal').hidden = true; route(); popRouted = location.href;
-  });
-  window.addEventListener('hashchange', () => { const dup = popRouted === location.href; popRouted = null; if (!dup) route(); });
+  window.addEventListener('hashchange', () => { $('#payModal').hidden = true; route(); });
   // Сеанс завершили (выход на другом устройстве, админ, истёк срок): показываем гостя и останавливаем опросы.
   window.addEventListener('vaigame:signedout', () => {
     if (!user) return;
