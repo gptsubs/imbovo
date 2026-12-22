@@ -279,14 +279,17 @@
     <button type="button" class="icon-btn x" data-close aria-label="Закрыть"><svg class="i"><use href="#i-x"/></svg></button>
     <h2 id="authTitle">Вход или регистрация</h2>
     <p class="sub-t" id="authSub">Здесь хранятся ваши заказы и коды.</p>
-    <label class="field"><span>Email</span><input id="authEmail" class="ym-disable-keys" type="email" autocomplete="email" enterkeyhint="next" placeholder="name@mail.ru" required></label>
-    <div class="field pw"><span><label for="authPass">Пароль</label></span><input id="authPass" class="ym-disable-keys" type="password" autocomplete="current-password" enterkeyhint="go" placeholder="От 8 символов" aria-describedby="authHint" required><button type="button" id="authShow" aria-label="Показать пароль">Показать</button></div>
-    <p class="auth-hint" id="authHint">Впервые здесь? Придумайте новый пароль, не от игры: аккаунт создастся сам.</p>
+    <label class="field in-enter"><span>Email</span><input id="authEmail" class="ym-disable-keys" type="email" autocomplete="email" enterkeyhint="next" placeholder="name@mail.ru" required></label>
+    <label class="field in-code"><span>Код из письма</span><input id="authCode" class="ym-disable-keys" type="text" inputmode="numeric" autocomplete="one-time-code" enterkeyhint="next" placeholder="6 цифр"></label>
+    <div class="field pw"><span><label for="authPass" id="authPassName">Пароль</label></span><input id="authPass" class="ym-disable-keys" type="password" autocomplete="current-password" enterkeyhint="go" placeholder="От 8 символов" aria-describedby="authHint" required><button type="button" id="authShow" aria-label="Показать пароль">Показать</button><button type="button" id="authForgot" class="in-enter" hidden>Забыли пароль?</button></div>
+    <p class="auth-hint in-enter" id="authHint">Впервые здесь? Придумайте новый пароль, не от игры: аккаунт создастся сам.</p>
     <p class="err" id="authErr" role="alert" hidden></p>
+    <button type="button" class="btn-line in-enter" id="authGetCode" hidden>Получить код на почту</button>
     <button class="cta" type="submit" id="authSubmit">Продолжить</button>
-    <p class="soc-note">Продолжая<span id="socNote" hidden> или входя через соцсеть</span>, вы принимаете <a href="legal.html#offer" target="_blank">оферту</a> и даёте согласие на обработку персональных данных по <a href="legal.html#privacy" target="_blank">политике конфиденциальности</a>.</p>
-    <div class="or" id="socOr" hidden><span>или войдите через</span></div>
-    <div class="social" id="socialLogin"><button type="button" class="soc soc-telegram" data-provider="telegram" hidden><svg><use href="#b-telegram"/></svg><span>Telegram</span></button><button type="button" class="soc soc-google" data-provider="google" hidden><svg><use href="#b-google"/></svg><span>Google</span></button><button type="button" class="soc soc-steam" data-provider="steam" hidden><svg><use href="#b-steam"/></svg><span>Steam</span></button><button type="button" class="soc soc-discord" data-provider="discord" hidden><svg><use href="#b-discord"/></svg><span>Discord</span></button></div>
+    <div class="auth-more in-code"><button type="button" id="authAgain">Отправить новый код</button><button type="button" id="authBack">Назад ко входу</button></div>
+    <p class="soc-note in-enter">Продолжая<span id="socNote" hidden> или входя через соцсеть</span>, вы принимаете <a href="legal.html#offer" target="_blank">оферту</a> и даёте согласие на обработку персональных данных по <a href="legal.html#privacy" target="_blank">политике конфиденциальности</a>.</p>
+    <div class="or in-enter" id="socOr" hidden><span>или войдите через</span></div>
+    <div class="social in-enter" id="socialLogin"><button type="button" class="soc soc-telegram" data-provider="telegram" hidden><svg><use href="#b-telegram"/></svg><span>Telegram</span></button><button type="button" class="soc soc-google" data-provider="google" hidden><svg><use href="#b-google"/></svg><span>Google</span></button><button type="button" class="soc soc-steam" data-provider="steam" hidden><svg><use href="#b-steam"/></svg><span>Steam</span></button><button type="button" class="soc soc-discord" data-provider="discord" hidden><svg><use href="#b-discord"/></svg><span>Discord</span></button></div>
   </form>
 </div>
 

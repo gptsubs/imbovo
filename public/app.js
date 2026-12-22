@@ -39,9 +39,9 @@
 
   // ───────── Тосты ─────────
   let toastT;
-  function toast(text) {
+  function toast(text, ms = 2800) {
     const t = $('#toast'); t.textContent = text; t.hidden = false;
-    clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), 2800);
+    clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), ms);
   }
 
   let catalog;
@@ -491,35 +491,42 @@
   // ───────── Вход и регистрация одним окном ─────────
   // По знакомой почте входим, по новой создаём аккаунт: раньше новички придумывали пароль на вкладке «Вход»
   // и получали «Неверный пароль». Проверяет сервер, поэтому каждая попытка видна в его логах.
-  const authEmail = $('#authEmail'), authPass = $('#authPass'), authErr = $('#authErr'), authBtn = $('#authSubmit');
+  const authForm = $('#authForm'), authEmail = $('#authEmail'), authPass = $('#authPass'), authErr = $('#authErr'), authBtn = $('#authSubmit');
   let afterAuth = null;
+  let authWhy = '';       // зачем открыли окно: строка под заголовком
   let authPay = false;    // окно открыто из заказа или корзины: новый аккаунт создаём сразу, без вопроса
   let authNew = false;    // почта новая, об этом уже сказали: кнопка создаёт аккаунт
   let authFilled = '';    // почта, которую подставили из заказа
   function openAuth(reason, then, pay = false) {
     afterAuth = then || null;
     authPay = pay;
-    $('#authSub').textContent = reason || 'Здесь хранятся ваши заказы и коды.';
+    authWhy = reason || 'Здесь хранятся ваши заказы и коды.';
     // Почту из заказа или корзины второй раз не спрашиваем.
     const mail = $$('#gAccount[type="email"], #view-cart [data-field="account"][type="email"]')
       .filter(el => el.offsetParent).map(el => el.value.trim()).find(v => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v));
     if (mail && (!authEmail.value.trim() || authEmail.value === authFilled)) authEmail.value = authFilled = mail;
-    authSay(); authAsk(false); showPass(false);
+    const sent = codeSent();
+    authMode(sent?.email, sent && 60 - (Date.now() - sent.at) / 1000);
+    showPass(false);
     $('#authModal').hidden = false;
-    setTimeout(() => (authEmail.value ? authPass : authEmail).focus(), 30);
+    setTimeout(() => (codeTo ? authCode : authEmail.value ? authPass : authEmail).focus(), 30);
   }
-  // Текст под паролем вместо подсказки. code — какое поле исправить; NO_ACCOUNT — не ошибка, а вопрос про новую почту.
-  function authSay(text = '', code = null) {
+  // Текст под паролем вместо подсказки. code — какое поле исправить; NO_ACCOUNT и INFO — не ошибка, а вопрос или сообщение.
+  // offer — под текстом кнопка «Получить код на почту».
+  function authSay(text = '', code = null, offer = false) {
     authErr.textContent = text;
     authErr.hidden = !text;
     $('#authHint').hidden = !!text;
-    authErr.classList.toggle('ask', code === 'NO_ACCOUNT');
+    $('#authGetCode').hidden = !(offer && mailOn);
+    authErr.classList.toggle('ask', code === 'NO_ACCOUNT' || code === 'INFO');
     authEmail.classList.toggle('invalid', code === 'EMAIL');
+    authCode.classList.toggle('invalid', code === 'CODE');
     authPass.classList.toggle('invalid', code === 'PASSWORD');
   }
   function authAsk(isNew) {
     authNew = isNew;
-    authBtn.textContent = isNew ? 'Создать аккаунт' : authPay ? 'Продолжить к оплате' : 'Продолжить';
+    authBtn.textContent = codeTo ? authPay ? 'Сохранить и перейти к оплате' : 'Сохранить и войти'
+      : isNew ? 'Создать аккаунт' : authPay ? 'Продолжить к оплате' : 'Продолжить';
   }
   function showPass(on) {
     authPass.type = on ? 'text' : 'password';
@@ -532,22 +539,98 @@
   authPass.oninput = () => { if (!authErr.classList.contains('ask')) authSay(); };
   authEmail.onkeydown = e => { if (e.key === 'Enter' && !authPass.value) { e.preventDefault(); authPass.focus(); } };
 
+  // ───────── «Забыли пароль?» ─────────
+  // Код приходит на почту, его вводят в этом же окне вместе с новым паролем: заказ не теряется.
+  // Помним во вкладке, куда ушёл код: телефон может перезагрузить страницу, пока покупатель смотрит письмо.
+  const authCode = $('#authCode'), authAgain = $('#authAgain'), CODE_KEY = 'vaigame-auth-code';
+  let mailOn = false;     // сервер умеет отправлять письма
+  let codeTo = '';        // почта, на которую ушёл код; пусто — обычный вход
+  let againAt = 0, againTimer = null;
+  function codeSent() {
+    try { const s = JSON.parse(sessionStorage.getItem(CODE_KEY)); return s && Date.now() - s.at < 15 * 60e3 ? s : null; } catch (e) { return null; }
+  }
+  // email — показать ввод кода, без него — обычный вход. wait — через сколько секунд можно попросить ещё одно письмо.
+  function authMode(email = '', wait = 0) {
+    if (email !== codeTo) authPass.value = '';
+    codeTo = email;
+    authCode.value = '';
+    authForm.classList.toggle('by-code', !!email);
+    $('#authTitle').textContent = email ? 'Новый пароль' : 'Вход или регистрация';
+    $('#authSub').textContent = email ? `Отправили код на ${email}. Если письма нет, проверьте «Спам».` : authWhy;
+    $('#authPassName').textContent = email ? 'Новый пароль' : 'Пароль';
+    authPass.autocomplete = email ? 'new-password' : 'current-password';
+    authSay(); authAsk(false);
+    againAt = Date.now() + wait * 1000;
+    clearInterval(againTimer);
+    if (email) { againTimer = setInterval(againTick, 500); againTick(); }
+  }
+  function againTick() {
+    const s = Math.ceil((againAt - Date.now()) / 1000);
+    authAgain.disabled = s > 0;
+    authAgain.textContent = s > 0 ? `Новый код через ${s} с` : 'Отправить новый код';
+    if (s <= 0) clearInterval(againTimer);
+  }
+  function authBusy(on) {
+    for (const b of [authBtn, $('#authForgot'), $('#authGetCode'), $('#authBack')]) b.disabled = on;
+    if (on) authAgain.disabled = true; else againTick();
+  }
+  async function sendCode(email) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { authSay('Введите почту от аккаунта. На неё придёт код.', 'EMAIL'); return authEmail.focus(); }
+    const again = !!codeTo;
+    authBusy(true);
+    try {
+      const r = await API.forgot(email, authPay);
+      try { sessionStorage.setItem(CODE_KEY, JSON.stringify({ email, at: Date.now() - (60 - r.wait) * 1000 })); } catch (e) {}
+      authMode(email, r.wait);
+      if (!r.sent) authSay(r.note || 'Код уже отправлен. Письмо может идти пару минут.', 'INFO');
+      else if (again) authSay('Отправили новый код.', 'INFO');
+      authCode.focus();
+    } catch (ex) {
+      if (again && ex.code === 'EMAIL') authMode();
+      authSay(ex.message, ex.code);
+      if (ex.code === 'EMAIL') authEmail.focus();
+    }
+    authBusy(false);
+  }
+  const forgetCode = () => { try { sessionStorage.removeItem(CODE_KEY); } catch (e) {} };
+  for (const b of [$('#authForgot'), $('#authGetCode')]) b.onclick = async () => {
+    const label = b.textContent;
+    b.textContent = 'Отправляем код…';
+    await sendCode(authEmail.value.trim());
+    b.textContent = label;
+  };
+  authAgain.onclick = () => sendCode(codeTo);
+  $('#authBack').onclick = () => { forgetCode(); authMode(); (authEmail.value ? authPass : authEmail).focus(); };
+  // Код можно вставить вместе с пробелами или текстом вокруг: оставляем шесть цифр.
+  authCode.oninput = () => {
+    const v = authCode.value.replace(/\D/g, '').slice(0, 6);
+    if (v !== authCode.value) authCode.value = v;
+    if (!authErr.classList.contains('ask')) authSay();
+  };
+  authCode.onkeydown = e => { if (e.key === 'Enter' && !authPass.value) { e.preventDefault(); authPass.focus(); } };
+
   // ───────── Быстрый вход: Telegram, Google, Steam, Discord ─────────
   const PROVIDER_NAMES = { google: 'Google', discord: 'Discord', steam: 'Steam', telegram: 'Telegram' };
   API.providers().then(p => {
     let any = false;
     $$('.soc').forEach(b => { b.hidden = !p[b.dataset.provider]; any = any || !b.hidden; });
     $('#socNote').hidden = $('#socOr').hidden = !any;
+    mailOn = !!p.mail;
+    $('#authForgot').hidden = !mailOn;
   }).catch(() => {});
-  function signedIn(u, how) {
+  // logins — после смены пароля: чем ещё можно войти в аккаунт, почту которого раньше не подтверждали.
+  function signedIn(u, how, logins = []) {
+    const reset = !!codeTo;
     user = u;
     if (u.isNew) ymGoal('signup');
     $('#authModal').hidden = true;
     authPass.value = '';
+    forgetCode(); authMode();
     showPass(false);
     renderUser();
     refreshOrdersDot();
-    toast(how ? `Вы вошли через ${how}. Привет, ${user.name}!` : u.isNew ? 'Аккаунт создан. Запомните почту и пароль.' : `С возвращением, ${user.name}!`);
+    if (logins.length) toast(`Новый пароль сохранён. Войти сюда можно и через ${logins.join(' и ')}. Если это не вы, отвяжите этот вход в профиле.`, 10000);
+    else toast(how ? `Вы вошли через ${how}. Привет, ${user.name}!` : reset ? 'Новый пароль сохранён. Вы вошли.' : u.isNew ? 'Аккаунт создан. Запомните почту и пароль.' : `С возвращением, ${user.name}!`);
     loadHomeReviews();
     if (afterAuth) { const f = afterAuth; afterAuth = null; f(); }
     else { route(); flushPendingGameRequest(); }
@@ -612,22 +695,27 @@
   }));
   document.addEventListener('keydown', e => { if (e.key === 'Escape') $$('.modal').forEach(m => (m.hidden = true)); });
 
-  $('#authForm').addEventListener('submit', async e => {
+  authForm.addEventListener('submit', async e => {
     e.preventDefault();
-    const email = authEmail.value.trim(), password = authPass.value;
-    authBtn.disabled = true;
-    try { signedIn((await API.enter({ email, password, create: authPay || authNew, consent: true }, authPay)).user); }
-    catch (ex) {
+    const email = codeTo || authEmail.value.trim(), password = authPass.value;
+    authBusy(true);
+    try {
+      const r = await (codeTo ? API.newPassword({ email, code: authCode.value, password }, authPay)
+        : API.enter({ email, password, create: authPay || authNew, consent: true }, authPay));
+      signedIn(r.user, null, r.logins);
+    } catch (ex) {
       if (ex.code === 'NO_ACCOUNT') {
         authAsk(true);
         authSay(`Аккаунта с почтой ${email} ещё нет. Проверьте адрес и нажмите «Создать аккаунт».`, ex.code);
       } else {
-        authSay(ex.message, ex.code);
+        // Пароль не подошёл, вход закрыт из-за ошибок или пароля ещё нет: код из письма решает всё это.
+        authSay(ex.message, ex.code, !codeTo && (ex.status === 401 || ex.status === 429 || ex.code === 'NO_PASSWORD'));
         if (ex.code === 'EMAIL') authEmail.focus();
-        if (ex.code === 'PASSWORD') { authPass.focus(); authPass.select(); }
+        const el = ex.code === 'PASSWORD' ? authPass : ex.code === 'CODE' ? authCode : null;
+        if (el) { el.focus(); el.select(); }
       }
     }
-    authBtn.disabled = false;
+    authBusy(false);
   });
 
   // ───────── Баланс ─────────

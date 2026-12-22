@@ -18,7 +18,7 @@
   // События безопасности в журнале
   const SEC_EV = {
     'security.admin.login': '🔐 вход на сайт', 'security.admin.resume': '🔐 доверенный браузер', 'security.admin.2fa': '🔐 вход в админку по коду', 'security.2fa.on': '🔐 подключено приложение',
-    'security.2fa.fail': '⚠️ неверный код админки', 'security.2fa.backup': '🔐 новые резервные коды', 'security.admin.pw_locked': '⚠️ подбор пароля: вход закрыт',
+    'security.2fa.fail': '⚠️ неверный код админки', 'security.2fa.backup': '🔐 новые резервные коды', 'security.admin.pw_locked': '⚠️ подбор пароля: вход закрыт', 'security.admin.pw_reset': '🔐 новый пароль по коду из письма',
     'security.admin.session_end': '🔐 завершён сеанс', 'security.admin.sessions_end_all': '🔐 выход на других устройствах', 'security.2fa.reset_cli': '🔐 сброс кода (сервер)',
     // Действия админов
     'support.reply': 'ответ в поддержку', 'support.close': 'обращение закрыто', 'support.open': 'обращение открыто',

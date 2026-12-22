@@ -22,6 +22,8 @@ import { fileURLToPath } from 'node:url';
 import { createStockWatch, confirmedLot } from './stock-watch.mjs';
 import { createCrm } from './crm.mjs';
 import { createVisits, createSpend } from './crm-visits.mjs';
+import { createMailer } from './mail.mjs';
+import { createPasswordReset } from './password-reset.mjs';
 import { renderWaiting, storefrontLinks, seoGames, gameBySlug, aliasOf, slugOf, renderLanding, renderHome, sitemapXml, fingerprint, homeFingerprint, llmsTxt, GIFTS, giftGames, renderGifts, giftsFingerprint } from './seo.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -4366,6 +4368,18 @@ function createByPassword(req, res, { email, name, password }) {
   return publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(id));
 }
 
+// ───────── «Забыли пароль?» ─────────
+// Письма с кодом уходят через Resend с адреса поддержки. Без RESEND_API_KEY восстановления на сайте не видно.
+const mailer = createMailer({ key: process.env.RESEND_API_KEY || '', url: (process.env.RESEND_API_URL || 'https://api.resend.com').replace(/\/$/, ''),
+  from: process.env.MAIL_FROM || 'Vaigame <support@vaigame.com>' });
+let mailAlertAt = 0;
+const resets = createPasswordReset({ db, mailer, httpError, onFail(why) {
+  console.error('mail:', why);
+  if (Date.now() - mailAlertAt < 3600e3) return;
+  mailAlertAt = Date.now();
+  notifyAdmins(`Не уходят письма с кодом для нового пароля: ${why}. Покупатели не могут восстановить вход.`);
+} });
+
 // Находит пользователя по привязанному входу; если его нет — привязывает к аккаунту с тем же
 // подтверждённым email или создаёт новый. Нажимая кнопку входа, человек соглашается с офертой и политикой
 // (об этом сказано прямо под кнопками), поэтому согласие фиксируется временем создания.
@@ -5473,6 +5487,7 @@ const routes = {
   'GET /api/auth/providers': () => ({
     google: !!(OAUTH.google.id && OAUTH.google.secret), discord: !!(OAUTH.discord.id && OAUTH.discord.secret),
     steam: STEAM_ON, telegram: !!TG_TOKEN,
+    mail: mailer.on, // пароль можно восстановить по коду из письма
   }),
 
   'GET /api/auth/:provider/start': ({ req, res, params, url, user }) => {
@@ -6872,20 +6887,56 @@ const routes = {
     if (!password) throw httpError(400, 'Введите пароль. Если вы здесь впервые, придумайте новый: от 8 символов.', 'PASSWORD');
     const u = db.prepare('SELECT id, pass_hash FROM users WHERE email = ?').get(email);
     if (u?.pass_hash) {
-      const forgot = OAUTH.google?.id && /@(gmail|googlemail)\.com$/.test(email)
-        ? 'Забыли пароль? Нажмите «Google» ниже: откроется этот же аккаунт.' : 'Забыли пароль? Напишите в поддержку.';
+      const google = OAUTH.google?.id && /@(gmail|googlemail)\.com$/.test(email);
+      const forgot = mailer.on ? `Забыли пароль? Пришлём код.${google ? ' Или войдите через Google: аккаунт тот же.' : ''}`
+        : google ? 'Забыли пароль? Нажмите «Google» ниже: откроется этот же аккаунт.' : 'Забыли пароль? Напишите в поддержку.';
       return { user: loginByPassword(req, res, email, password, `Неверный пароль. Аккаунт с этой почтой уже есть. ${forgot}`) };
     }
     if (u) {
       const via = db.prepare('SELECT provider FROM identities WHERE user_id = ?').all(u.id).map(i => PROVIDER_RU[i.provider]).filter(Boolean);
-      throw httpError(409, via.length ? `С этой почтой вы входили через ${via.join(' или ')}. Войдите так же, кнопкой ниже.`
-        : 'По паролю в этот аккаунт войти нельзя. Напишите в поддержку.');
+      const social = `С этой почтой вы входили через ${via.join(' или ')}. Войдите так же, кнопкой ниже`;
+      throw httpError(409, mailer.on ? via.length ? `${social}, или задайте пароль по коду из письма.` : 'Пароля у этого аккаунта ещё нет. Задайте его по коду из письма.'
+        : via.length ? `${social}.` : 'По паролю в этот аккаунт войти нельзя. Напишите в поддержку.', 'NO_PASSWORD');
     }
     if (password.length < 8) throw httpError(400, 'Придумайте пароль от 8 символов.', 'PASSWORD');
     if (!body.create) throw httpError(404, 'Аккаунта с этой почтой ещё нет.', 'NO_ACCOUNT');
     if (!body.consent) throw httpError(400, 'Нужно согласие с условиями и политикой конфиденциальности.');
     // Имя видно в отзывах, поэтому не берём его из почты. Сменить можно в аккаунте.
     return { user: { ...createByPassword(req, res, { email, name: `Игрок ${crypto.randomInt(1000, 10000)}`, password }), isNew: true } };
+  },
+
+  // «Забыли пароль?»: сначала код на почту, потом код вместе с новым паролем. ?pay=1 — как у входа, для логов nginx.
+  'POST /api/auth/forgot': async ({ req, body }) => {
+    if (rateLimited(req, 'forgot', 6)) throw tooMany();
+    if (!mailer.on) throw httpError(404, 'Восстановить пароль можно через поддержку.');
+    const email = emailOf(body);
+    // Скобки и запятые в адресе — это «Имя <чужая@почта>»: такому письма не шлём.
+    if (!EMAIL_RE.test(email) || /[<>(),;:"\\[\]]/.test(email)) throw httpError(400, 'Введите почту от аккаунта. На неё придёт код.', 'EMAIL');
+    const u = db.prepare('SELECT id, email, is_banned, ban_reason FROM users WHERE email = ?').get(email);
+    if (!u) throw httpError(404, `Аккаунта с почтой ${email} нет. Проверьте, нет ли в адресе опечатки.`, 'EMAIL');
+    if (u.is_banned) throw httpError(403, `Аккаунт заблокирован${u.ban_reason ? ': ' + u.ban_reason : '.'}`);
+    return resets.request(u, clientIp(req));
+  },
+  'POST /api/auth/reset': ({ req, res, body }) => {
+    if (rateLimited(req)) throw tooMany();
+    const email = emailOf(body), password = String(body.password || '');
+    const u = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+    resets.check(u?.id, body.code);
+    if (password.length < 8) throw httpError(400, 'Придумайте новый пароль от 8 символов.', 'PASSWORD');
+    if (u.is_banned) throw httpError(403, `Аккаунт заблокирован${u.ban_reason ? ': ' + u.ban_reason : '.'}`);
+    // Код пришёл на почту — значит, она подтверждена. Прежний пароль мог знать кто-то ещё, поэтому старые сеансы завершаем.
+    inTx(() => {
+      db.prepare('UPDATE users SET pass_hash = ?, email_verified = 1 WHERE id = ?').run(hashPassword(password), u.id);
+      db.prepare('DELETE FROM sessions WHERE user_id = ?').run(u.id);
+      resets.done(u.id);
+    });
+    fails.delete('pw:' + email);
+    secLog(u.id, u.is_admin ? 'admin.pw_reset' : 'pw_reset', req);
+    if (u.is_admin) notifyAdmins(`${u.name} задал новый пароль по коду из письма, IP ${clientIp(req)}, ${deviceOf(uaOf(req))}. Если это не вы — проверьте почту админа и смените пароль. Код из приложения для админки по-прежнему нужен.`);
+    createSession(req, res, u.id, 'password');
+    // Раньше эту почту никто не подтверждал: аккаунт мог завести чужой человек и привязать свой вход. Владелец почты должен о нём узнать.
+    const logins = u.email_verified ? [] : db.prepare('SELECT provider FROM identities WHERE user_id = ?').all(u.id).map(i => PROVIDER_RU[i.provider]);
+    return { user: publicUser(u), logins };
   },
 
   // Прежние отдельные формы: ими пользуются страницы, открытые до обновления сайта.

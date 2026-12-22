@@ -470,8 +470,18 @@ svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-widt
 /* Окно «Вход или регистрация» */
 .pw{position:relative}
 .pw input{padding-right:104px}
-.pw button{position:absolute;right:6px;bottom:6px;height:42px;padding:0 12px;border-radius:10px;font-size:13.5px;font-weight:600;color:var(--muted)}
-.pw button:hover{color:var(--ink)}
+#authShow{position:absolute;right:6px;bottom:6px;height:42px;padding:0 12px;border-radius:10px;font-size:13.5px;font-weight:600;color:var(--muted)}
+#authForgot{position:absolute;right:0;top:-6px;height:28px;font-size:13px;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+#authShow:hover,.auth-more button:not(:disabled):hover{color:var(--ink)}
+/* «Забыли пароль?»: то же окно, но вместо почты — код из письма */
+#authForm:not(.by-code) .in-code,#authForm.by-code .in-enter{display:none}
+#authCode{letter-spacing:.18em}
+#authCode::placeholder{letter-spacing:normal}
+#authGetCode{width:100%;margin-top:12px}
+.auth-more{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px;margin-top:12px}
+.auth-more button{min-height:40px;font-size:14px;font-weight:600;color:var(--muted)}
+.auth-more button:disabled{cursor:default;font-weight:500}
+#authSub{overflow-wrap:anywhere}
 .auth-hint{font-size:13px;line-height:1.45;color:var(--muted);margin-top:8px}
 #authErr{line-height:1.45}
 #authErr.ask{padding:11px 14px;border-radius:12px;background:var(--chip);color:var(--ink);overflow-wrap:anywhere}
@@ -546,7 +556,7 @@ svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-widt
 .cookie .cta{padding:12px 18px}
 .cookie .cta.ghost{margin:0}
 
-.toast{position:fixed;left:50%;top:20px;transform:translateX(-50%);z-index:70;background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:14px;font-weight:600;box-shadow:var(--shadow)}
+.toast{position:fixed;left:50%;top:20px;width:max-content;max-width:min(calc(100vw - 32px),560px);transform:translateX(-50%);z-index:70;background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:14px;font-weight:600;box-shadow:var(--shadow)}
 .demo-bar{background:var(--lime);color:var(--lime-ink);font-size:13px;font-weight:600;text-align:center;padding:7px 16px}
 
 /* ───────── Подвал ───────── */

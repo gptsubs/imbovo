@@ -363,6 +363,8 @@ window.API = (function () {
     me: () => call('GET', 'me'),
     // pay — окно входа открыто из заказа или корзины: метка в адресе видна в логах сервера.
     enter: (b, pay) => call('POST', 'auth/enter' + (pay ? '?pay=1' : ''), b),
+    forgot: (email, pay) => call('POST', 'auth/forgot' + (pay ? '?pay=1' : ''), { email }),
+    newPassword: (b, pay) => call('POST', 'auth/reset' + (pay ? '?pay=1' : ''), b),
     logout: () => call('POST', 'auth/logout', {}),
     support: {
       inbox: () => real('GET','support'),
