@@ -217,6 +217,10 @@ select.po-in option{background:var(--panel-2);color:var(--panel-ink)}
   .po-qf h3{font-size:16px}
 }
 @media (max-width:900px){
+  /* Вкладки — одной строкой с прокруткой: вторая строка отодвигала товары за край экрана */
+  .po-tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -16px 10px;padding-inline:16px}
+  .po-tabs::-webkit-scrollbar{display:none}
+  .po-gh:first-child{font-size:14px}
   #view-home .hero+.po{margin-top:14px}
   .po-qf{gap:9px;padding-block:16px}
   .po-in{font-size:16px}

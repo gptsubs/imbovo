@@ -50,6 +50,7 @@
   }
 
   let running = false;
+  const steps = new Set();
   function load() {
     if (!ID || off() || running) return;
     running = true;
@@ -87,6 +88,9 @@
     on: () => !!ID && running && !off(),
     // Цель Метрики: order_create — оформил заказ, signup — регистрация. Оплаты отправляет сервер (офлайн-конверсии).
     goal(name, params) { if (ID && running && window.ym && !off()) window.ym(ID, 'reachGoal', name, params || {}); },
+    // Шаг покупки для отчёта «Параметры визитов»: lot — выбрал товар, pay — нажал «Перейти к оплате», login — открылось окно входа,
+    // bank — ушёл на страницу оплаты. Только название шага, по разу за загрузку страницы.
+    step(name) { if (ID && running && window.ym && !off() && !steps.has(name)) { steps.add(name); window.ym(ID, 'params', { step: name }); } },
     // Электронная коммерция: detail — смотрит товар, add — оформил заказ, purchase — оплатил.
     ecom(data) { if (ID && running && !off()) (window.dataLayer = window.dataLayer || []).push({ ecommerce: { currencyCode: 'RUB', ...data } }); },
   };

@@ -102,13 +102,13 @@
   let payFees = [];
   let onPayFees = null;
   let onBalance = null; // страница игры перерисовывает способ оплаты, когда меняется баланс
-  let mBuyObs = null; // следит, видна ли панель «Ваш заказ» (нижняя панель покупки на телефоне)
+  let mBuyObs = null, sumObs = null; // видна ли панель «Ваш заказ» (нижняя панель покупки) и какой она высоты
   let gameCtx = null; // открытая страница игры: back() — адрес с выбранным товаром, save() — запомнить введённые данные
   const FEE_NAME = { SBP: 'СБП', CARD: 'оплаты картой', CRYPTO: 'оплаты в USDT' };
   // Пределы пополнения баланса (null — пополнение недоступно).
   let topupLimits = { min: 100, max: 50000 };
   // «Пригласи друга»: общие условия (null — программа выключена) и скидка, которая ждёт этого покупателя.
-  let refTerms = null, refOffer = null, onRefOffer = null, refUserKey;
+  let refTerms = null, refOffer = null, refReady = null, onRefOffer = null, refUserKey;
   // Пришли по ссылке приглашения (/?ref=КОД): код уже запомнил сервер, из адреса его убираем, чтобы не разошёлся дальше.
   let refArrived = false;
   {
@@ -129,7 +129,7 @@
     $('#refBar').hidden = false;
   }
   $('#refBarX').onclick = () => ($('#refBar').hidden = true);
-  API.config().then(c => {
+  const configReady = API.config().then(c => {
     if (c && 'topup' in c) topupLimits = c.topup;
     refTerms = c?.ref || null;
     $$('[data-ref-link]').forEach(a => (a.hidden = !refTerms));
@@ -164,6 +164,7 @@
   // Админы проверяют магазин своими заказами — в Метрику их действия не идут (как и оплаты с сервера).
   const ymGoal = (name, params) => { if (!user?.isAdmin) window.VGTrack?.goal(name, params); };
   const ymEcom = data => { if (!user?.isAdmin) window.VGTrack?.ecom(data); };
+  const ymStep = name => { if (!user?.isAdmin) window.VGTrack?.step(name); };
   // Один id товара на всех шагах: у пополнения на свою сумму (Steam) — «topup».
   const ymProduct = o => ({ id: `${o.gameId}/${o.packageId || 'topup'}`, name: o.title, brand: byId[o.gameId]?.name || o.gameId, price: o.amount - (o.fee || 0), quantity: 1 });
   function ymPurchase(o,orders) {
@@ -481,7 +482,7 @@
     onBalance?.();
     // Вошли, вышли или сменили аккаунт: привязка к пригласившему и скидка могли измениться.
     const key = user ? user.id : 0;
-    if (key !== refUserKey) { refUserKey = key; loadRefOffer(); }
+    if (key !== refUserKey) { refUserKey = key; refReady = loadRefOffer(); }
   }
   const openAccount = () => (user ? (location.hash = '#/account') : openAuth());
   $('#meBtn').onclick = openAccount;
@@ -500,6 +501,7 @@
   function openAuth(reason, then, pay = false) {
     afterAuth = then || null;
     authPay = pay;
+    if (pay) ymStep('login');
     authWhy = reason || 'Здесь хранятся ваши заказы и коды.';
     // Почту из заказа или корзины второй раз не спрашиваем.
     const mail = $$('#gAccount[type="email"], #view-cart [data-field="account"][type="email"]')
@@ -638,9 +640,9 @@
   $$('.soc').forEach(b => (b.onclick = async () => {
     authSay(); authAsk(false);
     $$('.soc').forEach(x => (x.disabled = true));
-    // Уходим на сайт провайдера: вернёмся на эту же страницу, а введённое на странице игры восстановится.
+    // Уходим на сайт провайдера: вернёмся на эту же страницу, введённое восстановится, а начатый заказ продолжится сам.
     const onGame = gameCtx && !$('#view-game').hidden;
-    if (onGame) gameCtx.save();
+    if (onGame) gameCtx.save(authPay);
     store.set('vaigame-after-auth', onGame ? gameCtx.back() : NY && !NY.hidden ? '#/winter' : location.hash);
     try { const r = await API.oauth(b.dataset.provider); if (r && r.user) signedIn(r.user, PROVIDER_NAMES[b.dataset.provider]); }
     catch (ex) { authSay(ex.message); }
@@ -891,7 +893,7 @@
       const btn = $('#payBtn'); btn.disabled = true;
       try {
         const r = await API.pay(order.id);
-        if (r.confirmationUrl) { location.href = r.confirmationUrl; return; }
+        if (r.confirmationUrl) { ymStep('bank'); location.href = r.confirmationUrl; return; }
         markPaying(order.id, false);
         if (['canceled', 'refunded'].includes(r.order?.status)) throw new Error(`Заказ ${order.id} ${r.order.status === 'refunded' ? 'возвращён' : 'отменён'} — оплатить его нельзя.`);
         paid(r.order, g);
@@ -1325,7 +1327,8 @@
           ${custom ? '' : accHtml}
           <label id="gBonusRow" class="ny-use ym-hide-content" hidden><input type="checkbox" id="gBonus" checked><span id="gBonusText"></span></label>
           <div class="pay-pick" id="gPay" hidden></div>
-          <div class="promo-row"><input id="gPromo" placeholder="Промокод" autocomplete="off" maxlength="24"><button type="button" id="gPromoBtn">Применить</button></div>
+          <button type="button" class="promo-open" id="gPromoOpen">Есть промокод?</button>
+          <div class="promo-row" id="gPromoRow" hidden><input id="gPromo" placeholder="Промокод" autocomplete="off" maxlength="24"><button type="button" id="gPromoBtn">Применить</button></div>
           <p class="note" id="gPromoMsg" hidden style="margin-top:6px"></p>
           <p class="note ref-note" id="gRefNote" hidden></p>
           <div class="sum"><span>К оплате</span><b id="sTotal">—</b></div>
@@ -1338,7 +1341,7 @@
           <p class="note"><span id="gPayNote">Оплата: ${payMethods ? esc(payMethods.map(m => ({ SBP: 'СБП', CARD: 'карты РФ', CRYPTO: 'криптовалюта' })[m]).filter(Boolean).join(', ')) : 'СБП, карты РФ, криптовалюта'}.</span> Нажимая кнопку, вы принимаете <a class="legal-link" href="legal.html#offer" target="_blank">оферту</a>.</p>
         </aside>
       </div>
-      <section class="sec" id="gReviews"></section>
+      <section class="sec" id="gReviews" hidden></section>
       <div class="m-buy off" id="mBuy"><span><small id="mBuyT">—</small><b id="mBuyP">—</b></span>${cart ? '<button class="cart-add" id="mCart" type="button" aria-label="В корзину"><svg class="i"><use href="#i-cart"/></svg></button>' : ''}<button type="button" class="cta" id="mWatch" hidden>Уведомить в Telegram</button><button type="button" class="cta" id="mBuyGo">Оформить <svg class="i"><use href="#i-arrow"/></svg></button></div>`;
     loadGameReviews(g);
     const accNoteText = $('#gAccNote')?.textContent || '';
@@ -1539,6 +1542,8 @@
       }
       if (document.body.contains(msg)) update();
     };
+    const openPromo = () => { $('#gPromoOpen').hidden = true; $('#gPromoRow').hidden = false; };
+    $('#gPromoOpen').onclick = () => { openPromo(); $('#gPromo').focus(); };
     $('#gPromoBtn').onclick = () => {
       withoutDiscount = false; $('#gNoDiscount').hidden = true;
       applyPromo($('#gPromo').value.trim());
@@ -1636,7 +1641,9 @@
       });
     });
     const buy = async () => {
-      if (busy || (!custom && (!pkg || pkg.soldOut))) return;
+      // Окно оплаты уже открыто: второе нажатие Enter в поле под ним создало бы второй такой же заказ.
+      if (busy || !$('#payModal').hidden || (!custom && (!pkg || pkg.soldOut))) return;
+      ymStep('pay');
       if (payPick === 'BALANCE' && lastShort > 0) {
         // Не хватает на балансе: пополняем на недостающую сумму (вернёмся к этому товару — см. gameCtx).
         return showBalance({ amount: topupFor(lastShort) });
@@ -1650,13 +1657,26 @@
       const b = e.target.closest('[data-pm]'); if (!b) return;
       payPick = b.dataset.pm; payChosen = true; update();
     });
-    // Телефон: «Ваш заказ» ниже лотов — снизу панель с товаром и ценой, пока панель заказа впереди.
+    // Одна колонка: «Ваш заказ» ниже лотов — снизу панель с товаром и ценой, пока панель заказа впереди. На первом экране её нет,
+    // чтобы не закрывать цены: появляется, когда покупатель выбрал товар или начал листать (ушли крошки).
     const summary = $('#view-game .summary'), mBuy = $('#mBuy');
-    mBuyObs?.disconnect();
+    let ahead = false, wanted = !!wantPkg;
+    const syncBar = () => mBuy.classList.toggle('off', !(ahead && wanted));
+    const showBar = () => { wanted = true; syncBar(); };
+    mBuyObs?.disconnect(); sumObs?.disconnect();
     if ('IntersectionObserver' in window) {
-      mBuyObs = new IntersectionObserver(([en]) => mBuy.classList.toggle('off', en.isIntersecting || en.boundingClientRect.top < 0));
-      mBuyObs.observe(summary);
+      mBuyObs = new IntersectionObserver(list => {
+        for (const en of list) {
+          if (en.target === summary) ahead = !en.isIntersecting && en.boundingClientRect.top > 0;
+          else if (!en.isIntersecting) wanted = true;
+        }
+        syncBar();
+      });
+      mBuyObs.observe(summary); mBuyObs.observe($('#view-game .crumbs'));
     }
+    // Две колонки: «Ваш заказ» выше экрана прилипает так, чтобы кнопка оплаты оставалась на виду.
+    const stick = () => summary.style.setProperty('--sum-top', Math.min(100, innerHeight - summary.offsetHeight - 16) + 'px');
+    if (window.ResizeObserver) { sumObs = new ResizeObserver(stick); sumObs.observe(summary); sumObs.observe(document.documentElement); }
     $('#mWatch').onclick = () => {
       const action = $('#watchLot .stock-action');
       if (action && !action.classList.contains('watch-on')) action.click();
@@ -1669,7 +1689,7 @@
     };
     gameCtx = {
       back: () => '#/game/' + g.id + (!custom && pkg ? '?p=' + pkg.id : ''),
-      save: () => { try { sessionStorage.setItem(DRAFT, JSON.stringify({ g: g.id, a: accInput.value, x: Object.fromEntries(extraEls.map(el => [el.dataset.extra, el.value])), v: custom ? $('#gAmount').value : null, promo: appliedPromo?.code || null })); } catch (e) {} },
+      save: buying => { try { sessionStorage.setItem(DRAFT, JSON.stringify({ ...(buying ? { buyAt: Date.now(), pay: payPick } : {}), g: g.id, a: accInput.value, x: Object.fromEntries(extraEls.map(el => [el.dataset.extra, el.value])), v: custom ? $('#gAmount').value : null, promo: appliedPromo?.code || null })); } catch (e) {} },
     };
     onPayFees = () => { if (document.body.contains(accInput)) update(); };
     winterPrice = onPayFees;
@@ -1685,7 +1705,7 @@
         $$('#gRegion [data-cur]').forEach(x => x.classList.toggle('on', x === b));
         renderRegion(); update();
       });
-      $('#gAmount').addEventListener('input', () => { PO.groupDigits($('#gAmount')); amtHint(); update(); });
+      $('#gAmount').addEventListener('input', () => { PO.groupDigits($('#gAmount')); amtHint(); update(); showBar(); });
       $('#gAmount').addEventListener('blur', () => { const bad = amountVal() && amtCheck(); if (bad) amtFail(bad, true); });
       $('#gAmount').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); buy(); } });
     } else {
@@ -1693,6 +1713,7 @@
         const b = e.target.closest('[data-id]'); if (!b) return;
         pkg = g.packages.find(p => p.id === b.dataset.id);
         $('#gMissing').hidden = true;
+        showBar(); ymStep('lot');
         if (LAND === g.id && !location.hash) history.replaceState(null, '', packageUrl(location.pathname, pkg.id));
         else if (location.hash.startsWith('#/game/')) history.replaceState(null, '', PO.gameUrl(g, pkg.id));
         withoutDiscount = false; $('#gNoDiscount').hidden = $('#gErr').hidden = true;
@@ -1706,7 +1727,7 @@
     for (const el of [accInput, ...extraEls.filter(x => x.tagName === 'INPUT')]) {
       el.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); buy(); } });
     }
-    // Вернулись после пополнения баланса — подставляем то, что покупатель уже ввёл.
+    // Вернулись после пополнения баланса или входа через соцсеть — подставляем то, что покупатель уже ввёл.
     try {
       const d = JSON.parse(sessionStorage.getItem(DRAFT) || 'null');
       if (d && d.g === g.id) {
@@ -1714,7 +1735,15 @@
         if (d.a) accInput.value = d.a;
         for (const el of extraEls) if (d.x && d.x[el.dataset.extra] != null) el.value = d.x[el.dataset.extra];
         if (custom && d.v) $('#gAmount').value = d.v;
-        if (d.promo) { $('#gPromo').value = d.promo; $('#gPromoBtn').click(); }
+        if (d.promo) { openPromo(); $('#gPromo').value = d.promo; }
+        const promo = d.promo && applyPromo(d.promo);
+        // Нажал «Перейти к оплате» и вошёл через соцсеть: заказ создаём сразу, тем же способом оплаты.
+        // Сначала ждём комиссию и скидки, чтобы сумма в заказе совпала с той, что на экране.
+        if (user && Date.now() - d.buyAt < 15 * 60e3) Promise.all([promo, configReady, refReady]).then(() => {
+          if (!accInput.isConnected) return;
+          payChosen = true; payPick = d.pay;
+          update(); buy();
+        });
       }
     } catch (e) {}
     update();
@@ -2293,23 +2322,27 @@
   const rvTagText = r => `${r.avg.toFixed(1).replace('.', ',')} ★ · ${r.total} ${plural(r.total, 'отзыв', 'отзыва', 'отзывов')}`;
   const rvEmpty = (what = '') => `<div class="rv rv-cta"><b>Пока нет отзывов${what}</b><p>Оставить отзыв можно в «Моих покупках», когда заказ выполнен. Ваш может стать первым!</p><a class="btn-line" href="#/account">Мои покупки</a></div>`;
 
+  // Пока отзывов нет, блоков на главной и на страницах игр тоже нет: «Пока нет отзывов» только отпугивает нового покупателя.
+  // Раздел «Отзывы» в меню остаётся, первый же отзыв вернёт блоки сам.
   async function loadHomeReviews() {
-    const box = $('#homeReviews'); if (!box) return;
-    try {
-      const r = await API.reviews({ limit: 6 });
-      $('#rvTag').hidden = !r.total; if (r.total) $('#rvTag').textContent = rvTagText(r);
-      box.innerHTML = r.reviews.length ? r.reviews.map(x => rvCard(x)).join('') : rvEmpty();
-    } catch (e) { box.innerHTML = rvEmpty(); }
+    const sec = $('#reviews'); if (!sec) return;
+    let r;
+    try { r = await API.reviews({ limit: 6 }); } catch (e) { return; }
+    sec.hidden = !r.total;
+    if (!r.total) return;
+    $('#rvTag').hidden = false; $('#rvTag').textContent = rvTagText(r);
+    $('#homeReviews').innerHTML = r.reviews.map(x => rvCard(x)).join('');
   }
 
   async function loadGameReviews(g) {
     const box = $('#gReviews'); if (!box) return;
     let r;
-    try { r = await API.reviews({ game: g.id, limit: 6 }); } catch (e) { box.hidden = true; return; }
+    try { r = await API.reviews({ game: g.id, limit: 6 }); } catch (e) { return; }
     if (!box.isConnected) return;
-    box.innerHTML = `
+    box.hidden = !r.total;
+    if (r.total) box.innerHTML = `
       <div class="sec-head"><h2 class="h2">Отзывы о ${esc(g.name)}${r.total ? `<span class="tag">${rvTagText(r)}</span>` : ''}</h2>${r.total > r.reviews.length ? `<a class="more" href="#/reviews?game=${esc(g.id)}">Все отзывы →</a>` : ''}</div>
-      <div class="reviews">${r.reviews.length ? r.reviews.map(x => rvCard(x, { showGame: false })).join('') : rvEmpty(` о ${esc(g.name)}`)}</div>`;
+      <div class="reviews">${r.reviews.map(x => rvCard(x, { showGame: false })).join('')}</div>`;
   }
 
   async function renderReviews() {
