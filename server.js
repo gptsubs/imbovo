@@ -21,6 +21,7 @@ import { activeOrigin, isLabOrigin } from './lab/origins.mjs';
 import { fileURLToPath } from 'node:url';
 import { createStockWatch, confirmedLot } from './stock-watch.mjs';
 import { createCrm } from './crm.mjs';
+import { createFacts } from './crm-facts.mjs';
 import { createVisits, createSpend } from './crm-visits.mjs';
 import { createMailer } from './mail.mjs';
 import { createPasswordReset } from './password-reset.mjs';
@@ -1184,6 +1185,8 @@ async function yookassa(method, urlPath, body, requestId) {
 
 // cisPay Merchant API (https://api.cispay.app/docs): суммы в копейках, подпись вебхука HMAC-SHA256(X-Api-Key, rawBody).
 async function cispay(method, urlPath, body, signal) {
+  // Счёт не создался, ответила платёжка отказом или не ответила совсем: покупателю нечего оплачивать, и CRM должна это видеть.
+  const failed = () => { if (method === 'POST' && urlPath === '/payments') payFacts.refused(body?.payload); };
   const r = await fetch(`${CISPAY_API_URL}${urlPath}`, {
     method, signal,
     headers: {
@@ -1192,12 +1195,14 @@ async function cispay(method, urlPath, body, signal) {
       'Content-Type': 'application/json',
     },
     body: body ? JSON.stringify(body) : undefined,
-  });
+  }).catch(e => { failed(); throw e; });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) {
     const msg = typeof data.detail === 'string' ? data.detail : Array.isArray(data.detail) ? data.detail.map(d => d.msg).join('; ') : data.message || 'ошибка';
+    failed();
     throw Object.assign(new Error(`cisPay ${r.status}: ${msg}`),{ gatewayStatus:r.status });
   }
+  payFacts.heard(method, urlPath, data); // что стало со счётом — для CRM, на оплату не влияет
   return data;
 }
 
@@ -3739,6 +3744,7 @@ const TG_SUPPORT_CHAT = (process.env.TELEGRAM_SUPPORT_CHAT_ID || '').trim();
 const TG_HELPDESK = (process.env.TELEGRAM_HELPDESK_CHAT_ID || '').trim() || TG_SUPPORT_CHAT;
 // Получатель сигналов о ручной выдаче не получает прав на заказы.
 const TG_MANUAL_CHAT = (process.env.TELEGRAM_MANUAL_CHAT_ID || '').trim();
+const payFacts = createFacts({ db, inTx }); // счета платёжки и время смены статуса заказа — для CRM
 const supplierHistory = createSupplierHistory(db, {
   publicUrl: PUBLIC_URL,
   sendNotice: TG_TOKEN && TG_MANUAL_CHAT
@@ -4592,8 +4598,13 @@ function statsKpi(S, A, B) {
     topups: tu.s, topupsN: tu.n,
   };
 }
-// Сегодняшний день у админа — для задач и дат связи в CRM.
-const localDay = q => new Date(Date.now() + Math.max(-840, Math.min(840, Math.round(Number(q.get('tzo')) || 0))) * 60e3).toISOString().slice(0, 10);
+// CRM считает по Москве, чей бы ни был браузер: сутки рекламы и Метрики — тоже московские. month и week — для гипотез.
+function crmPeriods(q) {
+  const get = k => String((q.get ? q.get(k) : q[k]) ?? ''), of = x => statsPeriod(new URLSearchParams({ tzo: '180', ...x }));
+  const period = of({ period: get('period') || '7d', from: get('from'), to: get('to') });
+  const day = n => new Date(Date.parse(period.info.now.slice(0, 10)) - n * DAY_MS).toISOString().slice(0, 10);
+  return Object.assign(period, { month: of({ period: '30d' }), week: of({ period: 'custom', from: day(7), to: day(1) }) });
+}
 const CRM_STAGE = { '': 'не в работе', work: 'в работе', wait: 'ждём ответа', closed: 'закрыто', quiet: 'не беспокоить', skip: 'не клиент' };
 // Для вкладки «Статистика»: график по часам, дням или месяцам и разбивки за период.
 function statsDetail(S, P) {
@@ -4944,7 +4955,7 @@ function healthDigestText() {
   line(of('loss').length, `В минус: ${ruN(of('loss').length, 'товар', 'товара', 'товаров')} (${names(of('loss'))})`);
   line(of('single').length, `Популярные товары, оставшиеся у одного поставщика: ${ruN(of('single').length, 'товар', 'товара', 'товаров')}`);
   for (const r of of('metrika')) line(1, `Яндекс Метрика: ${ymHealthText(r.info)}`);
-  const plan = crm.due(new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10));
+  const plan = crm.due();
   line(plan.tasks + plan.contacts, `CRM, срок сегодня или раньше: ${[plan.tasks && ruN(plan.tasks, 'задача', 'задачи', 'задач'), plan.contacts && `связаться с ${ruN(plan.contacts, 'клиентом', 'клиентами', 'клиентами')}`].filter(Boolean).join(', ')} — ${PUBLIC_URL}/admin.html#crm`);
   const day = new Date().toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', timeZone: 'Europe/Moscow' });
   if (!lines.length) return `✅ Vaigame, ${day}: всё в порядке — нет открытых проблем с товарами и заказами.`;
@@ -5164,20 +5175,32 @@ let seoCache = { at: 0, cat: null };
 const seoCatalog = () => (Date.now() - seoCache.at > 5e3 ? (seoCache = { at: Date.now(), cat: getEffectiveCatalog({ includeHidden: false }) }) : seoCache).cat;
 
 // ───────── CRM ─────────
-// Показатели, клиенты, задачи и подсказки для админов (crm.mjs). Посещения — из Метрики, расход на рекламу — из файла,
-// который пишет таймер vaigame-ads (scripts/ads-spend.mjs); нет Метрики или файла — эти числа не показываются.
+// Деньги, срочные случаи, неоплаты, задачи и клиенты для админов (crm.mjs). Посещения — из Метрики, расход на рекламу — из файла,
+// который пишет таймер vaigame-ads (scripts/ads-spend.mjs); нет Метрики или файла — эти числа не показываются, остальное работает.
 const crm = createCrm({
-  db, inTx, httpError, sql: statsSql, sourceOf: raw => srcGroup(srcClean(raw)),
+  db, inTx, httpError, facts: payFacts, sourceOf: raw => srcGroup(srcClean(raw)),
   games: () => new Map(getEffectiveCatalog({ includeHidden: true }).games.map(g => [g.id, { id: g.id, name: g.name, path: g.partner ? null : '/' + slugOf(g) }])),
-  visits: createVisits({ id: METRIKA_ID, token: METRIKA_TOKEN, api: METRIKA_API, byHost: host => srcGroup({ ref: `https://${host}/` }) }),
+  visits: createVisits({ id: METRIKA_ID, token: METRIKA_TOKEN, api: METRIKA_API, byHost: host => srcGroup({ ref: `https://${host}/` }),
+    paths: () => seoCatalog().games.filter(g => !g.partner).map(slugOf) }),
   spend: createSpend(process.env.ADS_FILE || '/var/lib/vaigame-ads/spend.json'),
   compose: support.compose, telegram: !!TG_TOKEN,
+  // Доля платёжки, курс и имена поставщиков — те же, что при закупке и в «Статистике».
+  feePct: method => shopFeeFor(method), rate: usdRate, supplierName,
+  // Сколько принесёт следующая продажа этого товара: цена на сайте сейчас и последняя известная закупка.
+  lotNow(gameId, packageId) {
+    const p = seoCatalog().games.find(g => g.id === gameId)?.packages?.find(p => p.id === packageId), last = p && priceBook.current(gameId, packageId);
+    if (!p) return null;
+    const price = p.sale ?? p.price, opt = payOptions()[0], pay = price + payFeeRub(price, opt?.fee || 0);
+    return { price, pay, cost: last?.cost ?? null, supplier: last ? supplierName(last.sid) : null, at: last ? new Date(last.at).toISOString() : null, expect: last ? Math.round((pay * (1 - shopFeeFor(opt?.method) / 100) - last.cost) * 100) : null };
+  },
+  lotsOf: gameId => (seoCatalog().games.find(g => g.id === gameId)?.packages || []).map(p => ({ id: p.id, title: p.title, price: p.sale ?? p.price, out: lotSoldOut(gameId, p.id) })),
+  // Проверить оплату у платёжки перед тем, как писать покупателю.
+  sync: PAYMENT_MODE === 'test' ? null : id => syncOrderWithGateway(db.prepare('SELECT * FROM orders WHERE id=?').get(id)),
   eventOf: id => { const s = winter.summary({ id }); return s.enabled ? { on: s.active, joined: !!s.joined, paid: s.paid || 0 } : null; },
   signals() {
     const event = winter.summary(null), have = new Set(seoCatalog().games.map(g => g.name.toLowerCase()));
     return {
-      orders: [...new Map(Object.values(healthOrders()).flat().map(o => [o.id, o])).values()],
-      support: support.waiting(), stock: stock.demand(), methods: payOptions().map(m => m.label),
+      stock: stock.demand(), methods: payOptions().map(m => m.label),
       issues: db.prepare(`SELECT kind, supplier, since, info FROM health_issues WHERE kind IN ('supdown', 'nostock', 'loss')
         AND (muted_until IS NULL OR muted_until <= datetime('now'))`).all().map(r => ({ ...r, info: parseJson(r.info, {}) })),
       event: event.enabled ? { on: event.active, from: event.start, members: db.prepare('SELECT COUNT(*) n FROM ny_members').get().n } : null,
@@ -5660,72 +5683,105 @@ const routes = {
       refBalances: one('SELECT COALESCE(SUM(ref_balance),0) s FROM users WHERE ref_balance > 0').s,
       health: healthCounts(),
       metrika: ymStats(),
-      crm: crm.due(P.info.now.slice(0, 10)),
+      crm: crm.due(),
     };
   },
 
   // ───── CRM ─────
-  // Обзор за период. Подсказки «На что сделать упор» — всегда по последним 30 дням. Без wait=1 отвечаем сразу тем, что известно,
-  // с wait=1 — дожидаемся свежих посещений из Метрики.
+  // Обзор за период. Без wait=1 отвечаем сразу тем, что известно, с wait=1 — дожидаемся свежих посещений из Метрики.
+  // model=label — источники только по меткам заказов, без подсказки Метрики. Просмотр ничего не создаёт и не меняет.
   'GET /api/admin/crm': ({ user, url }) => {
     requireAdmin(user);
-    const q = url.searchParams, tzo = q.get('tzo') || '0', of = x => statsPeriod(new URLSearchParams({ tzo, ...x }));
-    const period = statsPeriod(q), day = n => new Date(Date.parse(period.info.now.slice(0, 10)) - n * DAY_MS).toISOString().slice(0, 10);
-    return crm.overview({ period, month: of({ period: '30d' }), week: of({ period: 'custom', from: day(7), to: day(1) }), wait: q.get('wait') === '1' });
+    const q = url.searchParams, period = crmPeriods(q);
+    return crm.overview({ period, month: period.month, week: period.week, wait: q.get('wait') === '1', model: q.get('model') === 'label' ? 'label' : '', me: user.id });
+  },
+  // Расчёт результата по каждому заказу и разрезы: игры, товары, источники.
+  'GET /api/admin/crm/money': ({ user, url }) => {
+    requireAdmin(user);
+    return crm.ledger({ period: crmPeriods(url.searchParams), model: url.searchParams.get('model') === 'label' ? 'label' : '' });
+  },
+  // Неоплаченные покупки по людям и попыткам.
+  'GET /api/admin/crm/unpaid': ({ user, url }) => {
+    requireAdmin(user);
+    return crm.unpaid({ period: crmPeriods(url.searchParams) });
+  },
+  // Из чего сложилась цифра обзора: заказы, покупатели, регистрации, ответы, выдачи.
+  'GET /api/admin/crm/rows/:of': ({ user, url, params }) => {
+    requireAdmin(user);
+    return crm.rows(params.of, { period: crmPeriods(url.searchParams), model: url.searchParams.get('model') === 'label' ? 'label' : '' });
+  },
+  // Всё, что требует внимания сейчас, независимо от периода отчёта.
+  'GET /api/admin/crm/queue': ({ user }) => {
+    requireAdmin(user);
+    return crm.board();
+  },
+  'GET /api/admin/crm/suppliers': ({ user, url }) => {
+    requireAdmin(user);
+    return crm.supply({ period: crmPeriods(url.searchParams) });
+  },
+  'GET /api/admin/crm/pages/:id': ({ user, url, params }) => {
+    requireAdmin(user);
+    return crm.page(params.id, { period: crmPeriods(url.searchParams) });
   },
   'GET /api/admin/crm/clients': ({ user, url }) => {
     requireAdmin(user);
     const q = url.searchParams;
-    return crm.clients({ segment: q.get('segment') || 'all', search: q.get('q') || '', sort: q.get('sort') || '', offset: q.get('offset'), today: localDay(q) });
+    return crm.clients({ segment: q.get('segment') || 'all', search: q.get('q') || '', sort: q.get('sort') || '', offset: q.get('offset') });
   },
   'GET /api/admin/crm/clients/:id': ({ user, params }) => {
     requireAdmin(user);
-    return crm.card(params.id);
+    return crm.card(params.id, user.id);
   },
   // Этап, ответственный и день следующей связи.
   'POST /api/admin/crm/clients/:id': ({ user, params, body }) => {
     requireAdmin(user);
     const r = crm.update(params.id, body, user);
     if (r.was !== r.stage) logAdmin(user, 'crm.stage', `#${params.id} (${r.name})`, `${CRM_STAGE[r.was]} → ${CRM_STAGE[r.stage]}`);
-    return crm.card(params.id);
+    return crm.card(params.id, user.id);
   },
   'POST /api/admin/crm/clients/:id/notes': ({ user, params, body }) => {
     requireAdmin(user);
     crm.addNote(params.id, body, user);
-    return crm.card(params.id);
+    return crm.card(params.id, user.id);
   },
-  // Сообщение клиенту в Telegram или в чат на сайте. Уходит через поддержку, ответ придёт туда же.
-  'POST /api/admin/crm/clients/:id/message': ({ req, user, params, body }) => {
+  // Сообщение клиенту в Telegram или в чат на сайте. Уходит через поддержку, ответ придёт туда же. Для почты — только проверка, что повод ещё есть.
+  'POST /api/admin/crm/clients/:id/message': async ({ req, user, params, body }) => {
     requireAdmin(user);
     if (rateLimited(req, 'crm-message', 30)) throw tooMany();
-    const r = crm.message(params.id, body, user);
-    if (!r.repeated) {
+    const r = await crm.message(params.id, body, user);
+    if (r.thread) {
       logAdmin(user, 'crm.message', `#${params.id} (${r.name})`, `${body.channel === 'telegram' ? 'Telegram' : 'чат на сайте'}, обращение №${r.thread}`);
       runSupportQueue();
     }
-    return crm.card(params.id);
+    return crm.card(params.id, user.id);
   },
   'POST /api/admin/crm/notes/:id/delete': ({ user, params }) => {
     requireAdmin(user);
-    return crm.card(crm.dropNote(params.id));
+    return crm.card(crm.dropNote(params.id), user.id);
   },
-  'GET /api/admin/crm/tasks': ({ user, url }) => {
+  'GET /api/admin/crm/tasks': ({ user }) => {
     requireAdmin(user);
-    return crm.tasks(localDay(url.searchParams));
+    return crm.tasks.list(user.id);
   },
-  'POST /api/admin/crm/tasks': ({ user, url, body }) => {
+  'GET /api/admin/crm/tasks/:id': ({ user, params }) => {
     requireAdmin(user);
-    const r = crm.addTask(body, user);
+    return crm.tasks.card(params.id, user.id);
+  },
+  // case — ключ случая: остальное сервер заполнит сам. На один случай — одна открытая задача, кто бы и сколько раз ни нажал.
+  'POST /api/admin/crm/tasks': async ({ user, body }) => {
+    requireAdmin(user);
+    const r = body.case ? await crm.tasks.take(String(body.case), body, user, crmPeriods(body)) : crm.tasks.add(body, user);
     if (!r.repeated) logAdmin(user, 'crm.task', '№' + r.id, r.title);
-    return crm.tasks(localDay(url.searchParams));
+    return { ...crm.tasks.card(r.id, user.id), repeated: !!r.repeated };
   },
-  'POST /api/admin/crm/tasks/:id': ({ user, url, params, body }) => {
+  // Действие с задачей: взять, назначить, отложить, отметить контакт, записать итог. Перед ним заказ сверяется с платёжкой.
+  'POST /api/admin/crm/tasks/:id': async ({ user, params, body }) => {
     requireAdmin(user);
-    const r = crm.editTask(params.id, body, user);
+    const r = await crm.tasks.act(params.id, body, user);
     if (r.deleted || 'done' in r) logAdmin(user, r.deleted ? 'crm.task.delete' : r.done ? 'crm.task.done' : 'crm.task.reopen', '№' + params.id, r.title);
-    return crm.tasks(localDay(url.searchParams));
+    return r.deleted ? { deleted: true } : { ...crm.tasks.card(params.id, user.id), ended: r.ended || null };
   },
-  // Скрыть подсказку на days дней (0 — вернуть).
+  // Скрыть гипотезу на days дней (0 — вернуть).
   'POST /api/admin/crm/focus': ({ user, body }) => {
     requireAdmin(user);
     const r = crm.hide(body.key, body.days, user);
@@ -7392,6 +7448,7 @@ const routes = {
     // События подписок имеют поле event — пропускаем их.
     if (body?.event) return { ok: true };
     if (body?.is_sandbox && !CISPAY_ALLOW_SANDBOX) return { ok: true };
+    payFacts.told(body);
     if (await carts.webhook(body)) return { ok:true };
     const orderId = body?.payload || String(body?.order_id || '').replace(/-[a-z0-9]+$/i, '');
     // Пополнение баланса (TU-…): зачисляем один раз и только на ту сумму, что выставляли.
@@ -7762,6 +7819,13 @@ if (lab) {
   if (METRIKA_ID && METRIKA_TOKEN) {
     setTimeout(() => ymUpload().catch(() => {}), 60e3).unref();
     setInterval(() => ymUpload().catch(() => {}), 10 * 60e3).unref();
+  }
+  // CRM: задачи, которые решились сами (заказ оплатили, выдали, на вопрос ответили), и что стало со счетами после проверки ниже.
+  setInterval(() => { try { crm.tasks.settle(); } catch (e) { console.error('crm settle:', e.message); } }, 20e3).unref();
+  if (PAYMENT_MODE === 'cispay') {
+    const look = limit => payFacts.catchUp(path => cispay('GET', path, undefined, AbortSignal.timeout(15e3)), limit).catch(e => console.error('crm invoices:', e.message));
+    setTimeout(() => look(200), 10e3).unref(); // первый раз — вся история счетов за 90 дней
+    setInterval(() => look(), 10 * 60e3).unref();
   }
   if (PAYMENT_MODE !== 'test') {
     let busy = false;

@@ -961,21 +961,26 @@
   });
 
   const crmUi = window.createCrmUI({
-    esc, when, toast, rub, num, money, plural, delta, rangeText, gIcon, statQuery, me, STATUS,
-    games: () => gamesMap, active: () => tab === 'crm', openProfile: openUserModal,
-    // Подсказка ведёт в другую вкладку сразу с нужным фильтром или поиском.
-    open(go) {
-      switchTab(go.tab);
-      if (go.status != null) $('#statusFilter').value = go.status;
-      if (go.filter != null) $(go.tab === 'support' ? '#supportFilter' : '#supFilter').value = go.filter;
-      $('#search').value = go.search || '';
-      renderTab();
-    },
+    esc, toast, num, plural, rangeText, gIcon, statQuery, me, STATUS,
+    games: () => gamesMap, active: () => tab === 'crm', current: () => tab, openProfile: openUserModal, go: goTab,
   });
+  // Переход из CRM в другую вкладку сразу с нужным фильтром или поиском. Правки цен перед уходом не теряем.
+  function goTab(go) {
+    if (!leaveCatalogOk()) return;
+    $$('#table .cat-card.is-dirty').forEach(c => c.classList.remove('is-dirty'));
+    switchTab(go.tab, go);
+    $('#statusFilter').value = go.status || '';
+    if (go.filter != null) $(go.tab === 'support' ? '#supportFilter' : '#supFilter').value = go.filter;
+    $('#search').value = go.search || '';
+    // На телефоне над списком стоят показатели: сразу показываем то, за чем пришли.
+    return renderTab().then(() => { if ($('#table').getBoundingClientRect().top > innerHeight / 2) $('.adm-tabs').scrollIntoView({ block: 'start', behavior: 'instant' }); });
+  }
 
-  function switchTab(next) {
+  function switchTab(next, go) {
     if (tab === 'support' || next === 'support') { resetSupport(); $('#search').value = ''; $('#supportFilter').value = ''; }
+    const was = tab;
     tab = next;
+    crmUi.moved(was, next, go);
     $('#supportFilter').hidden = tab !== 'support';
     $$('.adm-tabs button').forEach(x => x.classList.toggle('on', x.dataset.tab === tab));
     $('#statusFilter').hidden = tab !== 'orders';
@@ -2370,6 +2375,10 @@
     btn.disabled = false;
   };
 
+  // Телефон: редкие кнопки шапки — под «⋯», чтобы первый экран занимали данные.
+  $('#admMoreBtn').onclick = e => { e.stopPropagation(); const on = $('#admMore').classList.toggle('open'); $('#admMoreBtn').setAttribute('aria-expanded', on); };
+  document.addEventListener('click', e => { if (!e.target.closest('#admMore')) { $('#admMore').classList.remove('open'); $('#admMoreBtn').setAttribute('aria-expanded', false); } });
+
   // Модалки: закрытие по фону, крестику и Escape
   $$('.modal').forEach(m => m.addEventListener('click', e => { if (e.target === m || e.target.closest('[data-close]')) m.hidden = true; }));
   document.addEventListener('keydown', e => { if (e.key === 'Escape') $$('.modal').forEach(m => (m.hidden = true)); });
@@ -2396,13 +2405,13 @@
     stats(); renderTab(); toast('Обновлено');
   };
 
-  if (location.hash === '#crm') switchTab('crm'); // ссылка из сводки в Telegram
-  if (location.hash === '#winter') switchTab('winter');
-  if (location.hash === '#support') switchTab('support');
-  if (location.hash === '#stock') switchTab('stock');
-  if (location.hash === '#health') switchTab('health'); // ссылка из сводки в Telegram
+  // Прямые ссылки: #crm и #health — из сводки в Telegram, #crm=task:12 — на задачу. После перезагрузки остаёмся там же.
+  const linkedTab = location.hash.match(/^#(\w+)(=.*)?$/)?.[1];
+  if (linkedTab === 'crm') { crmUi.boot(); switchTab('crm'); }
+  else if (linkedTab && $(`.adm-tabs [data-tab="${linkedTab}"]`)) switchTab(linkedTab, history.state?.go);
   const linkedOrder = location.hash.match(/^#order=(VG-[A-F0-9]{8})$/i);
   if (linkedOrder) $('#search').value = linkedOrder[1];
+  if (history.state?.go?.tab === tab) { const go = history.state.go; if (go.status) $('#statusFilter').value = go.status; if (go.filter && tab === 'support') $('#supportFilter').value = go.filter; if (go.filter && tab === 'suppliers') $('#supFilter').value = go.filter; $('#search').value = go.search || ''; }
   await Promise.all([stats(), renderTab()]);
   setInterval(() => {
     if (!document.hidden && tab === 'support' && !$('#app').hidden) renderSupport($('#table'), true);
