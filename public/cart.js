@@ -1,6 +1,6 @@
 // Корзина живёт в текущей вкладке. На сервер до оформления отправляем только лоты,
 // количество и способ оплаты. Данные разных покупателей не смешиваются.
-window.createStoreCart = function ({ byId,gameUrl,icon,rub,esc,toast,newReqKey,getUser,login,complete }) {
+window.createStoreCart = function ({ byId,gameUrl,icon,rub,esc,toast,newReqKey,getUser,login,toBank,complete }) {
   const view = document.getElementById('view-cart');
   const btn = document.getElementById('cartBtn'), badge = document.getElementById('cartCount');
   const find = s=>view.querySelector(s), limit = 10;
@@ -374,7 +374,7 @@ window.createStoreCart = function ({ byId,gameUrl,icon,rub,esc,toast,newReqKey,g
       pay.disabled=true;
       try {
         const r=await API.pay(order.id);
-        if (r.confirmationUrl) { location.href=r.confirmationUrl; return; }
+        if (r.confirmationUrl) return toBank(r.confirmationUrl,order.id);
         modal.hidden=true; location.reload();
       } catch (e) { err.textContent=e.message; err.hidden=false; pay.disabled=false; }
     };

@@ -6729,7 +6729,11 @@ const routes = {
   },
 
 
-  'GET /api/me': ({ user }) => ({ user }),
+  // due — последний заказ, если он ждёт оплаты: сайт напоминает о нём полоской под шапкой.
+  'GET /api/me': ({ user }) => {
+    const last = user && db.prepare('SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1').get(user.id);
+    return { user, due: last?.status === 'pending' ? publicOrder(last) : null };
+  },
 
   // ───── Отзывы ─────
   'GET /api/reviews': ({ url }) => {

@@ -45,7 +45,7 @@
     clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), ms);
   }
 
-  const meReady = API.me().then(r => r.user, () => null);
+  const meReady = API.me().catch(() => ({}));
   let catalog;
   try { catalog = await API.catalog(); }
   catch (e) { toast('Не удалось загрузить каталог. Обновите страницу.'); return; }
@@ -79,7 +79,7 @@
   if (demo) $('#demoBar').hidden = false;
   const cart = demo ? null : window.createStoreCart({
     byId,gameUrl:PO.gameUrl,icon,rub,esc,toast,newReqKey,getUser:()=>user,
-    login:()=>openAuth('Аккаунт нужен, чтобы оплатить корзину. Товары сохранятся.',null,true),
+    login:()=>openAuth('Аккаунт нужен, чтобы оплатить корзину. Товары сохранятся.',null,true),toBank,
     complete(r) {
       setBalance(r.balance);
       loadRefOffer(); winterUI?.refresh(); refreshOrdersDot();
@@ -88,7 +88,7 @@
         ymGoal('order_create',{ order_price:products.reduce((v,p)=>v+p.price,0),currency:'RUB' });
         ymEcom({ add:{ products } });
       }
-      if (r.confirmationUrl) { location.href=r.confirmationUrl; return; }
+      if (r.confirmationUrl) return toBank(r.confirmationUrl,r.orders[0].id);
       ymPurchase(r.orders.find(o=>o.amount>0),r.orders);
       toast(r.status==='paid' ? 'Корзина оплачена. Статус каждого товара есть в «Моих покупках».' :
         'Проверяем общий счёт. Следите за статусом в «Моих покупках».');
@@ -650,6 +650,17 @@
     catch (ex) { authSay(ex.message); }
     $$('.soc').forEach(x => (x.disabled = false));
   }));
+  // Ушли в банк или соцсеть и вернулись кнопкой «Назад»: браузер показывает страницу из памяти — со старым входом
+  // и выключенными кнопками. Без этого оплатить или войти было нельзя, пока не обновишь страницу.
+  addEventListener('pageshow', async e => {
+    if (!e.persisted) return;
+    $$('.soc,#payBtn,#tuGo').forEach(b => (b.disabled = false));
+    const now = await API.me().catch(() => null);
+    if (now && now.user?.id !== user?.id) return location.reload();
+    refreshOrdersDot();
+    if (!$('#view-account').hidden) renderAccount();
+    backFromBank(true);
+  });
   // Возврат с сайта провайдера: #/auth-ok, #/auth-error?причина или #tgAuthResult=… от Telegram.
   async function handleAuthReturn() {
     // #tgAuthResult=… metrika.js уже убрал из адреса (до Метрики) и оставил в window.__vgTgAuth.
@@ -895,7 +906,7 @@
       const btn = $('#payBtn'); btn.disabled = true;
       try {
         const r = await API.pay(order.id);
-        if (r.confirmationUrl) { ymStep('bank'); location.href = r.confirmationUrl; return; }
+        if (r.confirmationUrl) return toBank(r.confirmationUrl, order.id);
         markPaying(order.id, false);
         if (['canceled', 'refunded'].includes(r.order?.status)) throw new Error(`Заказ ${order.id} ${r.order.status === 'refunded' ? 'возвращён' : 'отменён'} — оплатить его нельзя.`);
         paid(r.order, g);
@@ -957,16 +968,57 @@
     $('#revYes').onclick = () => doReveal(order, $('#revYes'));
   }
 
+  // ───────── Заказ ждёт оплаты ─────────
+  // Последний заказ не оплачен — сутки напоминаем полоской под шапкой: его не нужно искать в «Моих покупках» и оформлять второй раз.
+  // Какой заказ ушли оплачивать, помним в этой вкладке: вернулись кнопкой «Назад» — продолжаем с него же.
+  const BANK_KEY = 'vaigame-bank', DUE_HIDE = 'vaigame-due-hide';
+  let due = null;
+  const showDue = () => { $('#dueBar').hidden = !due || !$('#view-account').hidden; };
+  function setDue(o) {
+    const sum = o && (o.cartId ? o.cartTotal : o.amount);
+    due = sum > 0 && o.status === 'pending' && !payingSince(o) && minutesSince(o.createdAt) < 24 * 60 && store.get(DUE_HIDE) !== o.id ? o : null;
+    if (due) {
+      $('#dueHead').textContent = o.cartId ? 'Корзина ждёт оплаты' : 'Заказ ждёт оплаты';
+      $('#dueText').textContent = `${rub(sum)} · ${o.cartId ? `${o.cartCount} шт.` : o.title}`; // сумма впереди: на телефоне длинное название обрежется
+    }
+    showDue();
+  }
+  function toBank(url, id) {
+    ymStep('bank');
+    try { sessionStorage.setItem(BANK_KEY, id); } catch (e) {}
+    location.href = url;
+  }
+  // Сначала сверяем с платёжкой: заказ могли оплатить минуту назад. Не оплачен — окно оплаты, иначе — «Мои покупки» с его статусом.
+  async function resumeOrder(id) {
+    const { order } = await API.syncOrder(id);
+    if (order.status !== 'pending') { location.hash = '#/account?paid=' + encodeURIComponent(id); return; }
+    const { orders } = await API.orders(), o = orders.find(x => x.id === id);
+    if (o && $('#payModal').hidden) showPay(o, orders);
+  }
+  function backFromBank(back) {
+    let id = null;
+    try { id = sessionStorage.getItem(BANK_KEY); sessionStorage.removeItem(BANK_KEY); } catch (e) {}
+    if (back && id && user) resumeOrder(id).catch(() => {});
+  }
+  $('#duePay').onclick = async () => {
+    const btn = $('#duePay'); btn.disabled = true;
+    await resumeOrder(due.id).catch(e => toast(e.message));
+    btn.disabled = false;
+  };
+  $('#dueX').onclick = () => { store.set(DUE_HIDE, due.id); setDue(null); };
+
   const pendingClaim = a => a.state === 'review' || a.state === 'hold';
   function refreshOrdersDot(orders, claims = []) {
     const dot = $('#ordersDot');
     if (!dot) return;
-    if (!user) { dot.hidden = true; return; }
+    if (!user) { dot.hidden = true; setDue(null); return; }
     if (orders) {
+      setDue(orders[0]);
       dot.hidden = !claims.some(pendingClaim) && !orders.some(o => o.status === 'pending' || o.status === 'paid' || o.status === 'processing');
       return;
     }
-    API.orders().then(r => refreshOrdersDot(r.orders, r.winterClaims)).catch(() => { dot.hidden = true; });
+    (due ? API.syncOrder(due.id).catch(() => {}) : Promise.resolve()).then(() => API.orders())
+      .then(r => refreshOrdersDot(r.orders, r.winterClaims)).catch(() => { dot.hidden = true; });
   }
 
   function paid(order, g) {
@@ -2627,6 +2679,7 @@
     $('#view-account').hidden = view !== 'account';
     $('#view-reviews').hidden = view !== 'reviews';
     $('#view-invite').hidden = view !== 'invite';
+    showDue();
     if (view === 'reviews') renderReviews();
     if (view === 'invite') renderInvite();
     $$('#nav a[data-nav]').forEach(a => a.classList.toggle('active', a.dataset.nav === view));
@@ -2690,11 +2743,14 @@
     if (location.hash.startsWith('#/account') || location.hash.startsWith('#/invite')) route();
   });
 
-  user = await meReady;
+  const me = await meReady;
+  user = me.user || null;
   await configReady;
   renderUser();
+  setDue(me.due);
   refreshOrdersDot();
   if (!(await handleAuthReturn())) { route(); flushPendingGameRequest(); }
+  backFromBank(performance.getEntriesByType('navigation')[0]?.type === 'back_forward');
   loadHomeReviews();
   window.VGEarlyTap?.(!user);
   if (document.activeElement === q) search(); // начал искать раньше, чем загрузились скрипты
