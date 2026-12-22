@@ -40,7 +40,7 @@ window.API = (function () {
   const KEY = 'vaigame-demo';
   const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || { users: [], orders: [], me: null }; } catch (e) { return { users: [], orders: [], me: null }; } };
   const save = s => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) {} };
-  const fail = m => { throw new Error(m); };
+  const fail = (m, code) => { throw Object.assign(new Error(m), { code: code || null }); };
   const hash = async t => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('vaigame:' + t)))).map(b => b.toString(16).padStart(2, '0')).join('');
   // В демо каждый вошедший — администратор, чтобы можно было посмотреть админку.
   const pub = u => u && { id: u.id, email: u.email || null, name: u.name, isAdmin: true, balance: u.balance || 0 };
@@ -188,21 +188,17 @@ window.API = (function () {
       case 'GET admin/2fa': return { enabled: true, active: true, backupLeft: 8, hours: 12 };
       case 'POST admin/2fa/lock': return { ok: true };
       case 'POST admin/users/:id/sessions/end': return { ok: true, ended: 0 };
-      case 'POST auth/register': {
-        const email = String(body.email || '').trim().toLowerCase();
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail('Проверьте email.');
-        if (!String(body.name || '').trim()) fail('Укажите имя или ник.');
-        if (String(body.password || '').length < 8) fail('Пароль должен быть не короче 8 символов.');
-        if (!body.consent) fail('Нужно согласие с условиями и политикой конфиденциальности.');
-        if (s.users.some(u => u.email === email)) fail('Этот email уже зарегистрирован. Войдите.');
-        const u = { id: Date.now(), email, name: body.name.trim().slice(0, 40), pw: await hash(body.password) };
-        s.users.push(u); s.me = u.id; save(s); return { user: pub(u) };
-      }
-      case 'POST auth/login': {
-        const pw = await hash(String(body.password || ''));
-        const u = s.users.find(x => x.email === String(body.email || '').trim().toLowerCase() && x.pw === pw);
-        if (!u) fail('Неверный email или пароль.');
-        s.me = u.id; save(s); return { user: pub(u) };
+      case 'POST auth/enter': {
+        const email = String(body.email || '').trim().toLowerCase(), password = String(body.password || '');
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail('Нужна почта, например name@mail.ru. Ник или телефон не подойдут.', 'EMAIL');
+        const pw = await hash(password);
+        let u = s.users.find(x => x.email === email);
+        if (u && u.pw !== pw) fail('Неверный пароль. Аккаунт с этой почтой уже есть.', 'PASSWORD');
+        if (!u && password.length < 8) fail('Придумайте пароль от 8 символов.', 'PASSWORD');
+        if (!u && !body.create) fail('Аккаунта с этой почтой ещё нет.', 'NO_ACCOUNT');
+        const isNew = !u;
+        if (isNew) s.users.push(u = { id: Date.now(), email, name: 'Игрок ' + (1000 + Math.floor(Math.random() * 9000)), pw, createdAt: new Date().toISOString() });
+        s.me = u.id; save(s); return { user: { ...pub(u), isNew } };
       }
       case 'POST auth/logout': s.me = null; save(s); return { ok: true };
       case 'GET orders': {
@@ -365,8 +361,8 @@ window.API = (function () {
     refWithdraw: b => call('POST', 'ref/withdraw', b),
     refCancelWithdrawal: id => call('POST', `ref/withdrawals/${encodeURIComponent(id)}/cancel`, {}),
     me: () => call('GET', 'me'),
-    login: b => call('POST', 'auth/login', b),
-    register: b => call('POST', 'auth/register', b),
+    // pay — окно входа открыто из заказа или корзины: метка в адресе видна в логах сервера.
+    enter: (b, pay) => call('POST', 'auth/enter' + (pay ? '?pay=1' : ''), b),
     logout: () => call('POST', 'auth/logout', {}),
     support: {
       inbox: () => real('GET','support'),

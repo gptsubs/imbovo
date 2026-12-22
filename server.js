@@ -4338,6 +4338,32 @@ function finishProvider(req, res, provider, info) {
   catch (e) { return linkDone(provider, e.status ? e.message : 'Не удалось привязать'); }
 }
 
+// ───────── Вход и регистрация по почте ─────────
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const emailOf = body => String(body.email || '').trim().toLowerCase();
+// Неверный пароль: после 8 ошибок вход в аккаунт закрыт на 15 минут (failGuard). wrong — что ответить покупателю.
+function loginByPassword(req, res, email, password, wrong) {
+  failGuard('pw:' + email);
+  const u = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+  if (!u || !u.pass_hash || !checkPassword(password, u.pass_hash)) {
+    if (failNote('pw:' + email, 8) && u) secLog(u.id, u.is_admin ? 'admin.pw_locked' : 'pw_locked', req);
+    throw httpError(401, wrong, 'PASSWORD');
+  }
+  if (u.is_banned) throw httpError(403, `Аккаунт заблокирован${u.ban_reason ? ': ' + u.ban_reason : '.'}`);
+  fails.delete('pw:' + email);
+  createSession(req, res, u.id, 'password');
+  return publicUser(u);
+}
+// Почта свободна и согласие получено — это проверяет вызывающий.
+function createByPassword(req, res, { email, name, password }) {
+  const id = Number(db.prepare(`INSERT INTO users (email, name, pass_hash, consent_at) VALUES (?, ?, ?, datetime('now'))`)
+    .run(email, name, hashPassword(password)).lastInsertRowid);
+  createSession(req, res, id, 'password');
+  refBindFromCookie(id, req, res);
+  srcBind(id, req);
+  return publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(id));
+}
+
 // Находит пользователя по привязанному входу; если его нет — привязывает к аккаунту с тем же
 // подтверждённым email или создаёт новый. Нажимая кнопку входа, человек соглашается с офертой и политикой
 // (об этом сказано прямо под кнопками), поэтому согласие фиксируется временем создания.
@@ -6734,37 +6760,49 @@ const routes = {
     return { ok: true };
   },
 
+  // Одно окно «Вход или регистрация»: по знакомой почте входим, по новой создаём аккаунт с введённым паролем.
+  // Без create сначала переспрашиваем (NO_ACCOUNT): из-за опечатки в почте покупатель не нашёл бы свои заказы.
+  // ?pay=1 в адресе — окно открыто из заказа или корзины; серверу не нужно, видно в логах nginx.
+  'POST /api/auth/enter': ({ req, res, body }) => {
+    if (rateLimited(req)) throw tooMany();
+    const email = emailOf(body), password = String(body.password || '');
+    if (!EMAIL_RE.test(email)) throw httpError(400, 'Нужна почта, например name@mail.ru. Ник или телефон не подойдут.', 'EMAIL');
+    if (!password) throw httpError(400, 'Введите пароль. Если вы здесь впервые, придумайте новый: от 8 символов.', 'PASSWORD');
+    const u = db.prepare('SELECT id, pass_hash FROM users WHERE email = ?').get(email);
+    if (u?.pass_hash) {
+      const forgot = OAUTH.google?.id && /@(gmail|googlemail)\.com$/.test(email)
+        ? 'Забыли пароль? Нажмите «Google» ниже: откроется этот же аккаунт.' : 'Забыли пароль? Напишите в поддержку.';
+      return { user: loginByPassword(req, res, email, password, `Неверный пароль. Аккаунт с этой почтой уже есть. ${forgot}`) };
+    }
+    if (u) {
+      const via = db.prepare('SELECT provider FROM identities WHERE user_id = ?').all(u.id).map(i => PROVIDER_RU[i.provider]).filter(Boolean);
+      throw httpError(409, via.length ? `С этой почтой вы входили через ${via.join(' или ')}. Войдите так же, кнопкой ниже.`
+        : 'По паролю в этот аккаунт войти нельзя. Напишите в поддержку.');
+    }
+    if (password.length < 8) throw httpError(400, 'Придумайте пароль от 8 символов.', 'PASSWORD');
+    if (!body.create) throw httpError(404, 'Аккаунта с этой почтой ещё нет.', 'NO_ACCOUNT');
+    if (!body.consent) throw httpError(400, 'Нужно согласие с условиями и политикой конфиденциальности.');
+    // Имя видно в отзывах, поэтому не берём его из почты. Сменить можно в аккаунте.
+    return { user: { ...createByPassword(req, res, { email, name: `Игрок ${crypto.randomInt(1000, 10000)}`, password }), isNew: true } };
+  },
+
+  // Прежние отдельные формы: ими пользуются страницы, открытые до обновления сайта.
   'POST /api/auth/register': ({ req, res, body }) => {
     if (rateLimited(req)) throw tooMany();
-    const email = String(body.email || '').trim().toLowerCase();
+    const email = emailOf(body);
     const name = String(body.name || '').trim().slice(0, 40);
     const password = String(body.password || '');
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw httpError(400, 'Проверьте email.');
+    if (!EMAIL_RE.test(email)) throw httpError(400, 'Проверьте email.');
     if (!name) throw httpError(400, 'Укажите имя или ник.');
     if (password.length < 8) throw httpError(400, 'Пароль должен быть не короче 8 символов.');
     if (!body.consent) throw httpError(400, 'Нужно согласие с условиями и политикой конфиденциальности.');
     if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) throw httpError(409, 'Этот email уже зарегистрирован. Войдите.');
-    const { lastInsertRowid } = db.prepare('INSERT INTO users (email, name, pass_hash, consent_at) VALUES (?, ?, ?, datetime(\'now\'))')
-      .run(email, name, hashPassword(password));
-    createSession(req, res, Number(lastInsertRowid), 'password');
-    refBindFromCookie(Number(lastInsertRowid), req, res);
-    srcBind(Number(lastInsertRowid), req);
-    return { user: publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(Number(lastInsertRowid))) };
+    return { user: createByPassword(req, res, { email, name, password }) };
   },
 
   'POST /api/auth/login': ({ req, res, body }) => {
     if (rateLimited(req)) throw tooMany();
-    const email = String(body.email || '').trim().toLowerCase();
-    failGuard('pw:' + email);
-    const u = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
-    if (!u || !u.pass_hash || !checkPassword(String(body.password || ''), u.pass_hash)) {
-      if (failNote('pw:' + email, 8) && u) secLog(u.id, u.is_admin ? 'admin.pw_locked' : 'pw_locked', req);
-      throw httpError(401, 'Неверный email или пароль.');
-    }
-    if (u.is_banned) throw httpError(403, `Аккаунт заблокирован${u.ban_reason ? ': ' + u.ban_reason : '.'}`);
-    fails.delete('pw:' + email);
-    createSession(req, res, u.id, 'password');
-    return { user: publicUser(u) };
+    return { user: loginByPassword(req, res, emailOf(body), String(body.password || ''), 'Неверный email или пароль.') };
   },
 
   'POST /api/auth/logout': ({ req, res, user }) => {

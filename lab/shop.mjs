@@ -267,7 +267,7 @@ export function createShop({db,inTx,httpError,snapshot,publicUser,onOrderPaid,cr
       }
       return original(ctx);
     });
-    for (const key of ['POST /api/auth/login','POST /api/auth/register','POST /api/auth/logout']) wrapper(key,async(ctx,original)=>{
+    for (const key of ['POST /api/auth/enter','POST /api/auth/login','POST /api/auth/register','POST /api/auth/logout']) wrapper(key,async(ctx,original)=>{
       const result=await original(ctx);set('last',result.user?.id||0);return result;
     });
     for (const key of ['POST /api/cart/checkout','POST /api/orders/:id/pay','POST /api/balance/topup','POST /api/orders']) wrapper(key,async(ctx,original)=>{

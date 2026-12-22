@@ -77,7 +77,7 @@
   if (demo) $('#demoBar').hidden = false;
   const cart = demo ? null : window.createStoreCart({
     byId,gameUrl:PO.gameUrl,icon,rub,esc,toast,newReqKey,getUser:()=>user,
-    login:()=>openAuth('Войдите, чтобы оплатить корзину. Товары сохранятся.'),
+    login:()=>openAuth('Аккаунт нужен, чтобы оплатить корзину. Товары сохранятся.',null,true),
     complete(r) {
       setBalance(r.balance);
       loadRefOffer(); winterUI?.refresh(); refreshOrdersDot();
@@ -488,26 +488,49 @@
   $('#userBtn').onclick = openAccount;
   $('#balBtn').onclick = () => showBalance();
 
-  let authMode = 'login', afterAuth = null;
-  function openAuth(reason, then) {
+  // ───────── Вход и регистрация одним окном ─────────
+  // По знакомой почте входим, по новой создаём аккаунт: раньше новички придумывали пароль на вкладке «Вход»
+  // и получали «Неверный пароль». Проверяет сервер, поэтому каждая попытка видна в его логах.
+  const authEmail = $('#authEmail'), authPass = $('#authPass'), authErr = $('#authErr'), authBtn = $('#authSubmit');
+  let afterAuth = null;
+  let authPay = false;    // окно открыто из заказа или корзины: новый аккаунт создаём сразу, без вопроса
+  let authNew = false;    // почта новая, об этом уже сказали: кнопка создаёт аккаунт
+  let authFilled = '';    // почта, которую подставили из заказа
+  function openAuth(reason, then, pay = false) {
     afterAuth = then || null;
+    authPay = pay;
     $('#authSub').textContent = reason || 'Здесь хранятся ваши заказы и коды.';
-    setMode(authMode);
-    $('#authErr').hidden = true;
+    // Почту из заказа или корзины второй раз не спрашиваем.
+    const mail = $$('#gAccount[type="email"], #view-cart [data-field="account"][type="email"]')
+      .filter(el => el.offsetParent).map(el => el.value.trim()).find(v => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v));
+    if (mail && (!authEmail.value.trim() || authEmail.value === authFilled)) authEmail.value = authFilled = mail;
+    authSay(); authAsk(false); showPass(false);
     $('#authModal').hidden = false;
-    setTimeout(() => (authMode === 'register' ? $('#authName') : $('#authEmail')).focus(), 30);
+    setTimeout(() => (authEmail.value ? authPass : authEmail).focus(), 30);
   }
-  function setMode(m) {
-    authMode = m;
-    $$('.tabs button[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
-    const reg = m === 'register';
-    $('#nameField').hidden = !reg;
-    $('#consentRow').hidden = !reg;
-    $('#authTitle').textContent = reg ? 'Регистрация' : 'Вход в Vaigame';
-    $('#authSubmit').textContent = reg ? 'Создать аккаунт' : 'Войти';
-    $('#authPass').autocomplete = reg ? 'new-password' : 'current-password';
+  // Текст под паролем вместо подсказки. code — какое поле исправить; NO_ACCOUNT — не ошибка, а вопрос про новую почту.
+  function authSay(text = '', code = null) {
+    authErr.textContent = text;
+    authErr.hidden = !text;
+    $('#authHint').hidden = !!text;
+    authErr.classList.toggle('ask', code === 'NO_ACCOUNT');
+    authEmail.classList.toggle('invalid', code === 'EMAIL');
+    authPass.classList.toggle('invalid', code === 'PASSWORD');
   }
-  $$('.tabs button[data-mode]').forEach(b => (b.onclick = () => setMode(b.dataset.mode)));
+  function authAsk(isNew) {
+    authNew = isNew;
+    authBtn.textContent = isNew ? 'Создать аккаунт' : authPay ? 'Продолжить к оплате' : 'Продолжить';
+  }
+  function showPass(on) {
+    authPass.type = on ? 'text' : 'password';
+    $('#authShow').textContent = on ? 'Скрыть' : 'Показать';
+    $('#authShow').setAttribute('aria-label', on ? 'Скрыть пароль' : 'Показать пароль');
+  }
+  $('#authShow').onmousedown = e => e.preventDefault(); // курсор остаётся в поле, клавиатура телефона не прячется
+  $('#authShow').onclick = () => showPass(authPass.type === 'password');
+  authEmail.oninput = () => { authSay(); authAsk(false); };
+  authPass.oninput = () => { if (!authErr.classList.contains('ask')) authSay(); };
+  authEmail.onkeydown = e => { if (e.key === 'Enter' && !authPass.value) { e.preventDefault(); authPass.focus(); } };
 
   // ───────── Быстрый вход: Telegram, Google, Steam, Discord ─────────
   const PROVIDER_NAMES = { google: 'Google', discord: 'Discord', steam: 'Steam', telegram: 'Telegram' };
@@ -520,22 +543,24 @@
     user = u;
     if (u.isNew) ymGoal('signup');
     $('#authModal').hidden = true;
+    authPass.value = '';
+    showPass(false);
     renderUser();
     refreshOrdersDot();
-    toast(`Вы вошли${how ? ' через ' + how : ''}. Привет, ${user.name}!`);
+    toast(how ? `Вы вошли через ${how}. Привет, ${user.name}!` : u.isNew ? 'Аккаунт создан. Запомните почту и пароль.' : `С возвращением, ${user.name}!`);
     loadHomeReviews();
     if (afterAuth) { const f = afterAuth; afterAuth = null; f(); }
     else { route(); flushPendingGameRequest(); }
   }
   $$('.soc').forEach(b => (b.onclick = async () => {
-    const err = $('#authErr'); err.hidden = true;
+    authSay(); authAsk(false);
     $$('.soc').forEach(x => (x.disabled = true));
     // Уходим на сайт провайдера: вернёмся на эту же страницу, а введённое на странице игры восстановится.
     const onGame = gameCtx && !$('#view-game').hidden;
     if (onGame) gameCtx.save();
     store.set('vaigame-after-auth', onGame ? gameCtx.back() : NY && !NY.hidden ? '#/winter' : location.hash);
     try { const r = await API.oauth(b.dataset.provider); if (r && r.user) signedIn(r.user, PROVIDER_NAMES[b.dataset.provider]); }
-    catch (ex) { err.textContent = ex.message; err.hidden = false; }
+    catch (ex) { authSay(ex.message); }
     $$('.soc').forEach(x => (x.disabled = false));
   }));
   // Возврат с сайта провайдера: #/auth-ok, #/auth-error?причина или #tgAuthResult=… от Telegram.
@@ -589,26 +614,20 @@
 
   $('#authForm').addEventListener('submit', async e => {
     e.preventDefault();
-    const btn = $('#authSubmit'), err = $('#authErr');
-    err.hidden = true;
-    const data = { email: $('#authEmail').value, password: $('#authPass').value, name: $('#authName').value, consent: $('#authConsent').checked };
-    if (authMode === 'register' && !data.consent) { err.textContent = 'Отметьте согласие с офертой, политикой и cookie.'; err.hidden = false; return; }
-    btn.disabled = true;
-    try {
-      const r = await (authMode === 'register' ? API.register(data) : API.login(data));
-      user = r.user;
-      // Регистрация включает согласие на cookie, поэтому баннер больше не показываем.
-      if (authMode === 'register') ymGoal('signup');
-      $('#authModal').hidden = true;
-      $('#authPass').value = '';
-      renderUser();
-      refreshOrdersDot();
-      toast(authMode === 'register' ? `Добро пожаловать, ${user.name}!` : `С возвращением, ${user.name}!`);
-      loadHomeReviews();
-      if (afterAuth) { const f = afterAuth; afterAuth = null; f(); }
-      else { route(); flushPendingGameRequest(); }
-    } catch (ex) { err.textContent = ex.message; err.hidden = false; }
-    btn.disabled = false;
+    const email = authEmail.value.trim(), password = authPass.value;
+    authBtn.disabled = true;
+    try { signedIn((await API.enter({ email, password, create: authPay || authNew, consent: true }, authPay)).user); }
+    catch (ex) {
+      if (ex.code === 'NO_ACCOUNT') {
+        authAsk(true);
+        authSay(`Аккаунта с почтой ${email} ещё нет. Проверьте адрес и нажмите «Создать аккаунт».`, ex.code);
+      } else {
+        authSay(ex.message, ex.code);
+        if (ex.code === 'EMAIL') authEmail.focus();
+        if (ex.code === 'PASSWORD') { authPass.focus(); authPass.select(); }
+      }
+    }
+    authBtn.disabled = false;
   });
 
   // ───────── Баланс ─────────
@@ -730,7 +749,7 @@
   // onCreated(order) — заказ создан (для ключа повтора на странице игры), onFailed(ex) — сервер заказ не принял.
   async function checkout(payload, errEl, onCreated, onFailed) {
     errEl.hidden = true;
-    if (!user) return openAuth('Войдите, чтобы оформить заказ.', () => checkout(payload, errEl, onCreated, onFailed));
+    if (!user) return openAuth('Заказ сохранится в вашем аккаунте.', () => checkout(payload, errEl, onCreated, onFailed), true);
     if (typeof payload === 'function') { payload = payload(); if (!payload) return; }
     try {
       const { order, balance, repeat } = await API.createOrder(payload);

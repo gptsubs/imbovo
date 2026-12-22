@@ -273,25 +273,20 @@
 </footer>
 </main>
 
-<!-- ───────── Модалка входа ───────── -->
-<div class="modal" id="authModal" hidden>
+<!-- ───────── Вход или регистрация ───────── -->
+<div class="modal" id="authModal" role="dialog" aria-modal="true" aria-labelledby="authTitle" hidden>
   <form class="dialog ym-hide-content" id="authForm" novalidate>
     <button type="button" class="icon-btn x" data-close aria-label="Закрыть"><svg class="i"><use href="#i-x"/></svg></button>
-    <h2 id="authTitle">Вход в Vaigame</h2>
+    <h2 id="authTitle">Вход или регистрация</h2>
     <p class="sub-t" id="authSub">Здесь хранятся ваши заказы и коды.</p>
+    <label class="field"><span>Email</span><input id="authEmail" class="ym-disable-keys" type="email" autocomplete="email" enterkeyhint="next" placeholder="name@mail.ru" required></label>
+    <div class="field pw"><span><label for="authPass">Пароль</label></span><input id="authPass" class="ym-disable-keys" type="password" autocomplete="current-password" enterkeyhint="go" placeholder="От 8 символов" aria-describedby="authHint" required><button type="button" id="authShow" aria-label="Показать пароль">Показать</button></div>
+    <p class="auth-hint" id="authHint">Впервые здесь? Придумайте новый пароль, не от игры: аккаунт создастся сам.</p>
+    <p class="err" id="authErr" role="alert" hidden></p>
+    <button class="cta" type="submit" id="authSubmit">Продолжить</button>
+    <p class="soc-note">Продолжая<span id="socNote" hidden> или входя через соцсеть</span>, вы принимаете <a href="legal.html#offer" target="_blank">оферту</a> и даёте согласие на обработку персональных данных по <a href="legal.html#privacy" target="_blank">политике конфиденциальности</a>.</p>
+    <div class="or" id="socOr" hidden><span>или войдите через</span></div>
     <div class="social" id="socialLogin"><button type="button" class="soc soc-telegram" data-provider="telegram" hidden><svg><use href="#b-telegram"/></svg><span>Telegram</span></button><button type="button" class="soc soc-google" data-provider="google" hidden><svg><use href="#b-google"/></svg><span>Google</span></button><button type="button" class="soc soc-steam" data-provider="steam" hidden><svg><use href="#b-steam"/></svg><span>Steam</span></button><button type="button" class="soc soc-discord" data-provider="discord" hidden><svg><use href="#b-discord"/></svg><span>Discord</span></button></div>
-    <p class="soc-note" id="socNote" hidden>Входя через соцсеть, вы принимаете <a href="legal.html#offer" target="_blank">оферту</a> и <a href="legal.html#privacy" target="_blank">политику обработки данных</a>.</p>
-    <div class="or" id="socOr" hidden><span>или по email</span></div>
-    <div class="tabs" role="tablist">
-      <button type="button" class="on" data-mode="login">Вход</button>
-      <button type="button" data-mode="register">Регистрация</button>
-    </div>
-    <label class="field" id="nameField" hidden><span>Имя или ник</span><input id="authName" autocomplete="nickname" maxlength="40"></label>
-    <label class="field"><span>Email</span><input id="authEmail" type="email" autocomplete="email" required></label>
-    <label class="field"><span>Пароль</span><input id="authPass" type="password" autocomplete="current-password" minlength="8" required></label>
-    <label class="check" id="consentRow" hidden><input type="checkbox" id="authConsent"><span>Принимаю <a href="legal.html#offer" target="_blank">оферту</a> и даю согласие на обработку персональных данных по <a href="legal.html#privacy" target="_blank">политике конфиденциальности</a></span></label>
-    <p class="err" id="authErr" hidden></p>
-    <button class="cta" type="submit" id="authSubmit">Войти</button>
   </form>
 </div>
 
