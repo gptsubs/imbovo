@@ -24,6 +24,7 @@ import { createCrm } from './crm.mjs';
 import { createVisits, createSpend } from './crm-visits.mjs';
 import { createMailer } from './mail.mjs';
 import { createPasswordReset } from './password-reset.mjs';
+import { createStorefront, withBoot } from './storefront.mjs';
 import { renderWaiting, storefrontLinks, seoGames, gameBySlug, aliasOf, slugOf, renderLanding, renderHome, sitemapXml, fingerprint, homeFingerprint, llmsTxt, GIFTS, giftGames, renderGifts, giftsFingerprint } from './seo.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -2006,6 +2007,7 @@ function rememberPrices(o, quotes, rate, at, source) {
     });
     priceBook.update(o.game_id, o.package_id, best, at, source);
   });
+  seoCache.at = 0; // страница игры сразу показывает новую цену
   return best;
 }
 
@@ -5159,7 +5161,7 @@ function catalogChanged() {
   stock.sync();
 }
 let seoCache = { at: 0, cat: null };
-const seoCatalog = () => (Date.now() - seoCache.at > 60e3 ? (seoCache = { at: Date.now(), cat: getEffectiveCatalog({ includeHidden: false }) }) : seoCache).cat;
+const seoCatalog = () => (Date.now() - seoCache.at > 5e3 ? (seoCache = { at: Date.now(), cat: getEffectiveCatalog({ includeHidden: false }) }) : seoCache).cat;
 
 // ───────── CRM ─────────
 // Показатели, клиенты, задачи и подсказки для админов (crm.mjs). Посещения — из Метрики, расход на рекламу — из файла,
@@ -5246,9 +5248,17 @@ function sendHtml(res, html) {
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
   res.end(withMetrika(withAssetVersions(html)));
 }
+const storefront = createStorefront(new URL('./public/', import.meta.url));
+// Каталог, способы оплаты и входа — сразу в странице: api.js берёт их вместо запросов. Нет cookie сеанса — значит, гость.
+function pageData(req) {
+  const c = parseCookies(req);
+  return { at: Date.now(), catalog: seoCatalog(), config: routes['GET /api/config'](), providers: routes['GET /api/auth/providers'](),
+    ...(c[SID] || c.sid ? {} : { me: { user: null } }) };
+}
 // Страницы, которые отдаёт SEO: true — ответ отправлен.
-function seoRoute(url, res) {
+function seoRoute(req, url, res) {
   const p = url.pathname;
+  const page = html => { sendHtml(res, lab ? html : withBoot(html, pageData(req))); return true; };
   if (p === '/index.html') { res.writeHead(301, { Location: '/' + url.search }); res.end(); return true; }
   if (p === '/sitemap.xml') {
     const st = seoState(), lastmod = Object.fromEntries(Object.entries(st).map(([u, v]) => [u, v.at]));
@@ -5266,8 +5276,8 @@ function seoRoute(url, res) {
   const index = (direct = false) => storefrontLinks(
     winterPage(fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8'), winter.summary(null), direct), seoCatalog());
   if (p === '/new-year/' && winter.summary(null).enabled) { res.writeHead(301, { Location: '/new-year' + url.search }); res.end(); return true; }
-  if (p === '/new-year' && winter.summary(null).enabled) { sendHtml(res, index(true)); return true; }
-  if (p === '/') { sendHtml(res, renderHome(index(), { catalog: seoCatalog(), base: PUBLIC_URL })); return true; }
+  if (p === '/new-year' && winter.summary(null).enabled) return page(index(true));
+  if (p === '/') return page(renderHome(index(), { catalog: seoCatalog(), base: PUBLIC_URL }));
   // «Подарки геймерам» — своя страница (seo.mjs), не экран магазина.
   if (p === `/${GIFTS}/`) { res.writeHead(301, { Location: `/${GIFTS}${url.search}` }); res.end(); return true; }
   if (p === `/${GIFTS}` && giftGames(seoCatalog()).length) { sendHtml(res, renderGifts({ catalog: seoCatalog(), base: PUBLIC_URL, ny: winter.summary(null) })); return true; }
@@ -5278,13 +5288,10 @@ function seoRoute(url, res) {
   const oldPage = pages.find(x => x.id === m[1]);
   const alias = m && !g && !waiting && (aliasOf(seoCatalog(), m[1]) || (oldPage && slugOf(oldPage)));
   if (alias || ((g || waiting) && m[2])) { res.writeHead(301, { Location: `/${alias || m[1]}${url.search}` }); res.end(); return true; }
-  if (waiting) {
-    sendHtml(res, renderWaiting(index(), { catalog: seoCatalog(), game: waiting, base: PUBLIC_URL }));
-    return true;
-  }
+  if (waiting) return page(renderWaiting(index(), { catalog: seoCatalog(), game: waiting, base: PUBLIC_URL }));
   if (!g) return false;
-  sendHtml(res, renderLanding(index(), { catalog: seoCatalog(), game: g, base: PUBLIC_URL }));
-  return true;
+  const view = lab ? null : storefront.game(seoCatalog(), g.id, { want: url.searchParams.get('p'), ua: uaOf(req), pay: payMethods });
+  return page(renderLanding(index(), { catalog: seoCatalog(), game: g, base: PUBLIC_URL, view }));
 }
 
 // ───────── API ─────────
@@ -7490,7 +7497,7 @@ function parseJsonBuf(buf) {
 
 // ───────── Статика ─────────
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
-  '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json', '.txt': 'text/plain; charset=utf-8' };
+  '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
 
 // «styles.css?v=…» в HTML — версия по содержимому файла: после выкладки браузер сразу берёт новый файл, а не держит старый час в кэше.
 const assetVerCache = new Map();
@@ -7511,7 +7518,7 @@ const withAssetVersions = html => html.replace(/(\b(?:src|href)=")([\w./-]+\.(?:
 });
 
 // Защита страниц (CSP): встроенных скриптов нет, код Метрики — тоже отдельным файлом (metrika.js).
-const CSP = "default-src 'self'; img-src 'self' data: https://*.rbxcdn.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+const CSP = "default-src 'self'; img-src 'self' data: https://*.rbxcdn.com; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 // С Метрикой — адреса из её справки «Использование CSP» (yandex.ru/support/metrica/ru/code/install-counter-csp, 12.12.2026).
 // Общий список — в default-src: оттуда его берут script-src, connect-src (в т. ч. WebSocket Вебвизора) и frame-src, у которых
 // нет своей строки; повторять его в каждой нельзя — заголовок вырастает больше 4 КБ, и nginx отвечает 502 (так и было 12.12.2026).
@@ -7524,14 +7531,14 @@ const YM_UI = ['metrika.yandex.ru', 'analytics.yandex.by', 'analytics.yandex.com
   'metr.yandex.by', 'metr.yandex.com', 'metr.yandex.com.tr', 'metr.yandex.kz', 'metr.yandex.ru', 'metrica.ya.ru', 'metrica.yandex', 'metrica.yandex.by',
   'metrica.yandex.com', 'metrica.yandex.com.tr', 'metrica.yandex.kz', 'metrica.yandex.ru', 'metrika.ya.ru', 'metrika.yandex', 'metrika.yandex.by',
   'metrika.yandex.com', 'metrika.yandex.com.tr', 'metrika.yandex.kz', 'metrika.yandex.uz'].map(h => 'https://' + h).join(' ');
-const CSP_YM = `default-src 'self' ${YM_SRC} ${YM_WSS}; img-src 'self' data: https://*.rbxcdn.com ${YM_SRC}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; `
-  + `font-src https://fonts.gstatic.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self' ${YM_UI}`;
+const CSP_YM = `default-src 'self' ${YM_SRC} ${YM_WSS}; img-src 'self' data: https://*.rbxcdn.com ${YM_SRC}; style-src 'self' 'unsafe-inline'; `
+  + `font-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self' ${YM_UI}`;
 // Номер счётчика — в <script src="metrika.js" data-ym="">: подставляем при отдаче страницы (в репозитории его нет).
 const withMetrika = html => METRIKA_ID ? html.replace(/\bdata-ym=""/g, `data-ym="${METRIKA_ID}"`) : html;
 
-function serveStatic(pathname, res) {
+function serveStatic(req, url, res) {
   let rel;
-  try { rel = pathname === '/' ? 'index.html' : decodeURIComponent(pathname); } catch { return send(res, 400, 'Bad Request'); }
+  try { rel = url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname); } catch { return send(res, 400, 'Bad Request'); }
   const file = path.normalize(path.join(PUBLIC, rel));
   if (!file.startsWith(PUBLIC + path.sep)) return send(res, 403, 'Forbidden');
   fs.stat(file, (err, st) => {
@@ -7541,10 +7548,17 @@ function serveStatic(pathname, res) {
       const html = fs.readFileSync(file, 'utf8');
       return sendHtml(res, html.includes('src="theme.js?') ? holidayPage(html,winter.summary(null)) : html);
     }
-    res.writeHead(200, {
-      'Content-Type': TYPES[ext] || 'application/octet-stream',
-      'Cache-Control': (ext === '.html' || ext === '.json') ? 'no-cache' : 'public, max-age=3600',
-    });
+    // Адрес с верной версией (?v=) и шрифты (новый файл — новое имя) не меняются: браузер хранит их год.
+    // Остальное через час перепроверяет: не изменилось — ответ 304, без повторного скачивания.
+    const own = path.relative(PUBLIC, file), font = own.startsWith('fonts' + path.sep), v = url.searchParams.get('v');
+    const forever = font || (v && v === assetVersion(own));
+    if (font) res.setHeader('Access-Control-Allow-Origin', '*'); // иначе запись Вебвизора показывает чужой шрифт
+    const etag = `"${st.size.toString(36)}-${Math.round(st.mtimeMs).toString(36)}"`;
+    res.setHeader('Cache-Control', forever ? 'public, max-age=31536000, immutable' : ext === '.json' ? 'no-cache' : 'public, max-age=3600');
+    res.setHeader('ETag', etag);
+    // nginx сжимает ответ и помечает его версию как «слабую»: W/"…".
+    if (req.headers['if-none-match']?.replace(/^W\//, '') === etag) { res.writeHead(304); return res.end(); }
+    res.writeHead(200, { 'Content-Type': TYPES[ext] || 'application/octet-stream' });
     fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
   });
 }
@@ -7603,8 +7617,8 @@ async function onRequest(req, res) {
         res.end(buf);
       });
     }
-    if (seoRoute(url, res)) return;
-    return serveStatic(url.pathname, res);
+    if (seoRoute(req, url, res)) return;
+    return serveStatic(req, url, res);
   }
   try {
     const route = matchRoute(req.method, url.pathname);

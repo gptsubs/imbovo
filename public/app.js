@@ -2,7 +2,7 @@
   const $ = s => document.querySelector(s);
   const $$ = s => [...document.querySelectorAll(s)];
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const rub = n => Number(n).toLocaleString('ru-RU') + ' ₽';
+  const rub = n => (Number.isInteger(+n) ? PO.fmt(n) : Number(n).toLocaleString('ru-RU')) + ' ₽';
   const fmtPct = n => String(Number(n)).replace('.', ',') + '%';
   // Ключ повтора запроса: двойное нажатие или повтор после сбоя сети не создаст второй заказ или перевод.
   const newReqKey = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
@@ -10,6 +10,7 @@
   // Страница игры с настоящим адресом (/roblox): сервер ставит её id в <body data-landing>. Без «#/…» в адресе это экран этой игры.
   const LAND = document.body.dataset.landing || '';
   const WAITING = document.body.hasAttribute('data-waiting');
+  let drawn = !!LAND; // страницу игры нарисовал сервер, и её ещё не меняли
   const BOOT_TITLE = document.title;
   const NY = $('#view-winter');
   const curHash = () => location.hash || (NY ? '#/winter' : LAND ? '#/game/' + LAND : '#/');
@@ -44,6 +45,7 @@
     clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), ms);
   }
 
+  const meReady = API.me().then(r => r.user, () => null);
   let catalog;
   try { catalog = await API.catalog(); }
   catch (e) { toast('Не удалось загрузить каталог. Обновите страницу.'); return; }
@@ -189,7 +191,7 @@
   const priceOf = g => g.partner ? 'в GPTSubs ↗' : minPrice(g);
   // Витрина в стиле Playerok (po.js): иконки игр, быстрый виджет пополнения и «Популярное».
   const popular = games.filter(g => g.popular);
-  PO.home($('#games'));
+  if (!LAND) PO.home($('#games')); // на странице игры главной нет: туда ведёт отдельный адрес
 
   // Недавние в сайдбаре.
   function renderRecent() {
@@ -1278,71 +1280,26 @@
     const custom = !!g.custom;
     const isEmailField = /email|почт/i.test(g.field?.label || '');
     // Пополнение на любую сумму (Steam): регион аккаунта = валюта кошелька, сумма вводится в ней, к оплате — в рублях по курсу.
-    // Регион без курса (сервер не получил его у поставщика, демо-версия) не показываем.
-    const regions = !custom ? [] : (g.custom.regions || []).filter(r => r.cur === 'RUB' || r.rate > 0);
-    if (custom && !regions.some(r => r.cur === 'RUB')) regions.unshift({ cur: 'RUB', label: 'Россия', sign: '₽', rate: 1, quick: [500, 1000, 2500, 5000, 10000] });
-    let region = custom ? (regions.find(r => r.cur === store.get('vaigame-steam-region', 'RUB')) || regions[0]) : null;
-    // Ссылка на конкретный пакет переживает обновление страницы. Не подменяем исчезнувший товар другим.
+    const regions = custom ? PO.steamRegions(g) : [];
+    let region = custom ? (regions.find(r => r.cur === 'RUB') || regions[0]) : null; // запомненный регион ставит setRegion ниже
+    // Ссылка на конкретный пакет переживает обновление страницы.
     const query = location.hash ? location.hash.split('?')[1] : location.search;
     const wantPkg = !custom && new URLSearchParams(query).get('p');
-    let pkg = wantPkg ? g.packages.find(p => p.id === wantPkg) : g.packages.find(p => !p.soldOut) || g.packages[0];
-    // Поля «куда зачислить»: у пакетов — в панели «Ваш заказ», у пополнения на свою сумму — в форме слева, рядом с суммой.
-    const accHtml = `
-          <div class="sum-acc">
-            <label class="field"><span>${esc(g.field.label)}</span><input id="gAccount" class="ym-hide-content ym-disable-keys" placeholder="${esc(g.field.placeholder)}" autocomplete="off"${isEmailField ? ` type="email" inputmode="email" value="${esc(user?.email || '')}"` : ''}></label>
-            ${(g.extra || []).map(f => f.options
-              ? `<label class="field x-field"><span>${esc(f.label)}</span><select data-extra="${esc(f.key)}" required><option value="">Выберите</option>${f.options.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('')}</select></label>`
-              : `<label class="field x-field"><span>${esc(f.label)}</span><input data-extra="${esc(f.key)}" class="ym-hide-content ym-disable-keys" placeholder="${esc(f.placeholder || '')}" autocomplete="off"${/\\d/.test(f.pattern || '') ? ' inputmode="numeric"' : ''}></label>${f.hint ? `<p class="note">${esc(f.hint)}</p>` : ''}`).join('')}
-            <p class="err" id="gAccErr" hidden></p>
-            <p class="note" id="gAccNote">${g.field.format === 'steam' ? 'Нужен логин для входа в Steam, а не ник из профиля. ' : ''}${isEmailField ? 'Код появится в «Моих покупках».' : 'Проверьте данные перед оплатой.'} Пароль от аккаунта мы не спрашиваем никогда.</p>
-          </div>`;
-    $('#view-game').innerHTML = `
-      <nav class="crumbs"><a href="${LAND || NY ? '/' : '#/'}">Главная</a><span>/</span>${cat.name !== g.name ? `<span>${esc(cat.name)}</span><span>/</span>` : ''}<span>${esc(g.name)}</span></nav>
-      ${custom ? PO.topupHead(g, regions) : `<div class="g-head"><img src="${icon(g)}" alt="" width="112" height="112"><div><h1>${esc(g.name)}</h1><p>${esc(g.cur)} · выдача за 1–5 минут · без пароля от аккаунта</p>${g.desc ? `<p class="g-desc">${esc(g.desc)}</p>` : ''}</div></div>`}
-      <div class="g-body">
-        <div>
-          ${custom ? PO.topupForm(g, regions, region, accHtml) : `<div class="g-block">
-            <div class="step-title"><i>1</i>Выберите пакет</div>
-            <p class="err" role="status" id="gMissing"${pkg ? ' hidden' : ''}>Товар по этой ссылке больше недоступен. Выберите другой пакет.</p>
-            ${PO.lots(g, pkg?.id)}
-          </div>`}
-        </div>
-        <aside class="card dark summary">
-          <div class="stock-lot" hidden>
-            <h3 id="watchTitle"></h3>
-            <p class="stock-status">Нет в наличии</p>
-            <div id="watchLot"></div>
-          </div>
-          <h3>Ваш заказ</h3>
-          <div style="margin-top:14px">
-            <div class="row"><span>Игра</span><b>${esc(g.name)}</b></div>
-            <div class="row"><span>Товар</span><b id="sItem">—</b></div>
-            ${custom ? `<div class="row" id="sRateRow" hidden><span>Курс</span><b id="sRate">—</b></div>
-            <div class="row" id="sSvcRow" hidden><span>Наценка сервиса</span><b id="sSvc">—</b></div>` : ''}
-            <div class="row" id="sDiscRow" hidden><span id="sDiscLbl">Скидка</span><b id="sDisc" style="color:var(--ok)">—</b></div>
-            <div class="row ym-hide-content" id="sBonusRow" hidden><span>Бонусы</span><b id="sBonus"></b></div>
-            <div class="row" id="sFeeRow"><span id="sFeeLbl">Комиссия</span><b id="sFee">0 ₽</b></div>
-          </div>
-          ${custom ? '' : '<p class="pack-desc" id="gPackDesc" hidden></p>'}
-          ${custom ? '' : accHtml}
-          <label id="gBonusRow" class="ny-use ym-hide-content" hidden><input type="checkbox" id="gBonus" checked><span id="gBonusText"></span></label>
-          <div class="pay-pick" id="gPay" hidden></div>
-          <button type="button" class="promo-open" id="gPromoOpen">Есть промокод?</button>
-          <div class="promo-row" id="gPromoRow" hidden><input id="gPromo" placeholder="Промокод" autocomplete="off" maxlength="24"><button type="button" id="gPromoBtn">Применить</button></div>
-          <p class="note" id="gPromoMsg" hidden style="margin-top:6px"></p>
-          <p class="note ref-note" id="gRefNote" hidden></p>
-          <div class="sum"><span>К оплате</span><b id="sTotal">—</b></div>
-          <p class="note bal-note" id="gBalNote" hidden></p>
-          <p class="err" id="gErr" hidden></p>
-          <button type="button" class="btn-line" id="gNoDiscount" hidden>Посмотреть сумму без скидки</button>
-          ${cart ? '<button class="cart-add" id="gCart" type="button"><svg class="i"><use href="#i-cart"/></svg>В корзину</button>' : ''}
-          <button class="cta" id="gBuy" type="button" style="width:100%;margin-top:18px">Перейти к оплате <svg class="i"><use href="#i-arrow"/></svg></button>
-          ${g.recordWarning ? `<p class="rec-note" id="gRecNote"><svg class="i"><use href="#i-rec"/></svg><span>Код выдаётся в «Моих покупках». Перед открытием кода обязательно включите запись экрана — без видеозаписи претензии «код уже активирован» не принимаются. После открытия кода возврат невозможен.</span></p>` : ''}
-          <p class="note"><span id="gPayNote">Оплата: ${payMethods ? esc(payMethods.map(m => ({ SBP: 'СБП', CARD: 'карты РФ', CRYPTO: 'криптовалюта' })[m]).filter(Boolean).join(', ')) : 'СБП, карты РФ, криптовалюта'}.</span> Нажимая кнопку, вы принимаете <a class="legal-link" href="legal.html#offer" target="_blank">оферту</a>.</p>
-        </aside>
-      </div>
-      <section class="sec" id="gReviews" hidden></section>
-      <div class="m-buy off" id="mBuy"><span><small id="mBuyT">—</small><b id="mBuyP">—</b></span>${cart ? '<button class="cart-add" id="mCart" type="button" aria-label="В корзину"><svg class="i"><use href="#i-cart"/></svg></button>' : ''}<button type="button" class="cta" id="mWatch" hidden>Уведомить в Telegram</button><button type="button" class="cta" id="mBuyGo">Оформить <svg class="i"><use href="#i-arrow"/></svg></button></div>`;
+    let pkg = PO.pick(g, wantPkg);
+    const view = $('#view-game'), page = document.createElement('template');
+    // Ту же страницу уже нарисовал сервер — оставляем её: ничего не мигает, введённое не пропадает.
+    const first = drawn, readyAt = first ? performance.now() : 0;
+    drawn = false;
+    page.innerHTML = PO.gamePage(g, { cat, pkg, region, pay: payMethods, cart: !!cart, home: LAND || NY ? '/' : '#/',
+      lim: first ? +view.querySelector('.po-lots')?.dataset.lim || undefined : undefined });
+    const nodes = [...page.content.childNodes];
+    if (!first || nodes.length !== view.childNodes.length || !nodes.every((n, i) => n.isEqualNode(view.childNodes[i]))) {
+      // Не совпала (например, её изменил переводчик в браузере) — рисуем заново, а введённое переносим.
+      const fields = () => [...view.querySelectorAll('#gAccount,#gAmount,[data-extra]')], typed = first ? fields().map(el => el.value) : [];
+      view.replaceChildren(page.content);
+      typed.forEach((v, i) => { const el = fields()[i]; if (v && el) el.value = v; });
+    }
+    if (isEmailField && user?.email && !$('#gAccount').value) $('#gAccount').value = user.email;
     loadGameReviews(g);
     const accNoteText = $('#gAccNote')?.textContent || '';
 
@@ -1648,6 +1605,8 @@
         // Не хватает на балансе: пополняем на недостающую сумму (вернёмся к этому товару — см. gameCtx).
         return showBalance({ amount: topupFor(lastShort) });
       }
+      // Страница только что ожила, и «Перейти к оплате» сменилось на «Оплатить с баланса»: нажимали ещё прежнюю кнопку.
+      if (payPick === 'BALANCE' && readyAt && performance.now() - readyAt < 700) return;
       // Гость нажал «Перейти к оплате»: после входа не переключаем молча на баланс — оплата пойдёт так, как он выбрал.
       if (!user) payChosen = true;
       busy = true; $('#gBuy').disabled = true;
@@ -1674,9 +1633,8 @@
       });
       mBuyObs.observe(summary); mBuyObs.observe($('#view-game .crumbs'));
     }
-    // Две колонки: «Ваш заказ» выше экрана прилипает так, чтобы кнопка оплаты оставалась на виду.
-    const stick = () => summary.style.setProperty('--sum-top', Math.min(100, innerHeight - summary.offsetHeight - 16) + 'px');
-    if (window.ResizeObserver) { sumObs = new ResizeObserver(stick); sumObs.observe(summary); sumObs.observe(document.documentElement); }
+    // Две колонки: «Ваш заказ» выше экрана прилипает так, чтобы кнопка оплаты оставалась на виду (.summary в styles.css).
+    if (window.ResizeObserver) { sumObs = new ResizeObserver(() => summary.style.setProperty('--sum-h', summary.offsetHeight + 'px')); sumObs.observe(summary); }
     $('#mWatch').onclick = () => {
       const action = $('#watchLot .stock-action');
       if (action && !action.classList.contains('watch-on')) action.click();
@@ -1697,13 +1655,16 @@
     onBalance = onPayFees;
     onRefOffer = onPayFees;
     if (custom) {
-      renderRegion();
+      const setRegion = cur => {
+        region = regions.find(r => r.cur === cur) || region;
+        $$('#gRegion [data-cur]').forEach(x => x.classList.toggle('on', x.dataset.cur === region.cur));
+        renderRegion();
+      };
+      // Регион с прошлого раза. Если сумму уже начали вводить под знаком «₽», оставляем рубли.
+      setRegion(first && amountVal() ? region.cur : store.get('vaigame-steam-region', region.cur));
       $('#gRegion')?.addEventListener('click', e => {
         const b = e.target.closest('[data-cur]'); if (!b) return;
-        region = regions.find(r => r.cur === b.dataset.cur) || regions[0];
-        store.set('vaigame-steam-region', region.cur);
-        $$('#gRegion [data-cur]').forEach(x => x.classList.toggle('on', x === b));
-        renderRegion(); update();
+        setRegion(b.dataset.cur); store.set('vaigame-steam-region', region.cur); update();
       });
       $('#gAmount').addEventListener('input', () => { PO.groupDigits($('#gAmount')); amtHint(); update(); showBar(); });
       $('#gAmount').addEventListener('blur', () => { const bad = amountVal() && amtCheck(); if (bad) amtFail(bad, true); });
@@ -1763,7 +1724,7 @@
     if (wantPkg && pkg) {
       const selected = $('#view-game .packs .on');
       requestAnimationFrame(() => {
-        if (!selected?.isConnected || !selected.offsetHeight) return;
+        if ((first && scrollY) || !selected?.isConnected || !selected.offsetHeight) return; // уже листает — не дёргаем
         const rect = selected.getBoundingClientRect();
         const bottom = Math.min(innerHeight, ...[mBuy, $('#cookie')].filter(el => el.offsetHeight).map(el => el.getBoundingClientRect().top));
         if (rect.top < 0 || rect.bottom > bottom) selected.scrollIntoView({ block: 'center', behavior: 'instant' });
@@ -2325,7 +2286,7 @@
   // Пока отзывов нет, блоков на главной и на страницах игр тоже нет: «Пока нет отзывов» только отпугивает нового покупателя.
   // Раздел «Отзывы» в меню остаётся, первый же отзыв вернёт блоки сам.
   async function loadHomeReviews() {
-    const sec = $('#reviews'); if (!sec) return;
+    const sec = $('#reviews'); if (!sec || LAND) return;
     let r;
     try { r = await API.reviews({ limit: 6 }); } catch (e) { return; }
     sec.hidden = !r.total;
@@ -2621,6 +2582,7 @@
     else url.searchParams.delete('p');
     return url;
   }
+  let keep = !!LAND; // первый показ страницы игры, которую нарисовал сервер: её уже могли листать, наверх не прыгаем
   function route() {
     // Старые закладки, возвраты из авторизации и с оплаты баланса используют #/game/<id>.
     // Сохраняем метки визита. Результат оплаты обрабатывает один раз уже страница игры.
@@ -2672,8 +2634,11 @@
     if (view === 'game' && WAITING) StockWatch.waiting(LAND, user, toast);
     else if (view === 'game') renderGame(byId[m[1]]);
     if (view === 'account') renderAccount();
-    sug.hidden = true; q.blur();
-    if (view !== 'home' || h === '#/') window.scrollTo(0, 0);
+    if (!keep) {
+      sug.hidden = true; q.blur();
+      if (view !== 'home' || h === '#/') window.scrollTo(0, 0);
+    }
+    keep = false;
     if (view === 'home' && (h === '#games' || h === '#faq')) {
       if (h === '#games') PO.showAll(true);
       document.getElementById(h.slice(1))?.scrollIntoView();
@@ -2725,9 +2690,12 @@
     if (location.hash.startsWith('#/account') || location.hash.startsWith('#/invite')) route();
   });
 
-  try { user = (await API.me()).user; } catch (e) {}
+  user = await meReady;
+  await configReady;
   renderUser();
   refreshOrdersDot();
   if (!(await handleAuthReturn())) { route(); flushPendingGameRequest(); }
   loadHomeReviews();
+  window.VGEarlyTap?.(!user);
+  if (document.activeElement === q) search(); // начал искать раньше, чем загрузились скрипты
 })();

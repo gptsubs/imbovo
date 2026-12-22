@@ -11,7 +11,8 @@
   PO.gameUrl = (g, pkg) => (PO.gamePath(g.id) || '#/game/' + encodeURIComponent(g.id))
     + (pkg ? '?p=' + encodeURIComponent(pkg) : '');
   PO.gameLink = g => g.partner ? `href="${esc(g.partner)}" target="_blank" rel="noopener"` : `href="${esc(PO.gameUrl(g))}"`;
-  const fmt = n => Math.round(n).toLocaleString('ru-RU');
+  // «10 000», как toLocaleString('ru-RU'), но без него: первый вызов на телефоне занимает до четверти секунды.
+  const fmt = PO.fmt = n => String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, '\u00a0');
   const rub = n => fmt(n) + ' ₽';
   const money = (n, sign) => (sign === '$' ? '$' + fmt(n) : fmt(n) + ' ' + (sign || '₽'));
   const icon = g => g.iconUrl || 'assets/games/' + g.icon;
@@ -240,10 +241,10 @@
   /* ───────── Страница игры: вкладки и карточки товаров ─────────
      Карточки — button.pack[data-id] внутри .packs: выбор товара и правую панель «Ваш заказ» ведёт app.js. */
   const limit = () => (window.matchMedia && matchMedia('(max-width:900px)').matches ? 6 : 12);
-  PO.lots = (g, sel) => {
+  PO.lots = (g, sel, lim = limit()) => {
     const d = D[g.id]; if (!d || !d.items.length) return '<div class="packs"></div>';
     const groups = lotGroups(d), shown = groups.flatMap(x => x.items);
-    const lim = limit(), si = shown.findIndex(p => p.id === sel);
+    const si = shown.findIndex(p => p.id === sel);
     const cut = shown.length > lim + 2 && si < lim ? lim : 0; // прячем, только если под кнопкой хотя бы 3 товара
     let n = 0;
     const cards = groups.map(x => {
@@ -251,7 +252,7 @@
       const head = groups.length > 1 ? `<div class="po-gh" data-po-gh="${esc(x.id)}"${cut && n >= cut ? ' hidden' : ''}>${esc(x.name)}</div>` : '';
       return head + x.items.map(p => `<button type="button" class="po-card${p.id === sel ? ' on' : ''}${p.out ? ' out' : ''}" data-id="${esc(p.id)}" aria-pressed="${p.id === sel}" data-sub="${esc(p.sub)}"${cut && n++ >= cut ? ' data-po-rest hidden' : ''}>${art(p)}<span class="po-ci"><b>${esc(p.title)}</b></span><span class="po-pr">${p.out ? '<span class="po-na">Нет в наличии</span>' : rub(p.price)}</span></button>`).join('');
     }).join('');
-    return `<div class="po-lots">
+    return `<div class="po-lots" data-lim="${lim}">
       ${d.subs.length > 1 ? `<div class="po-tabs">${[{ id: '', name: 'Все товары', count: d.items.length }, ...d.subs].map((s, i) =>
         `<button type="button" class="chip${i ? '' : ' on'}" data-po-tab="${esc(s.id)}">${esc(s.name)} <span>${s.count}</span></button>`).join('')}</div>` : ''}
       <div class="packs po-cards">${cards}</div>
@@ -305,7 +306,7 @@
     const step = t => `<div class="step-title"><i>${++n}</i>${t}</div>`;
     return `<div class="po-tu">
       ${regions.length > 1 ? `<div>${step('Регион аккаунта')}
-        <div class="po-regs" id="gRegion">${regions.map(r => `<button type="button" class="po-reg${r === region ? ' on' : ''}" data-cur="${esc(r.cur)}"><span class="po-reg-s">${esc(r.sign)}</span><b>${esc(r.label)}</b><small>${esc(r.cur)}</small></button>`).join('')}</div>
+        <div class="po-regs" id="gRegion">${regions.map(r => `<button type="button" class="po-reg${r.cur === region.cur ? ' on' : ''}" data-cur="${esc(r.cur)}"><span class="po-reg-s">${esc(r.sign)}</span><b>${esc(r.label)}</b><small>${esc(r.cur)}</small></button>`).join('')}</div>
         <p class="note reg-note">Регион — страна, в которой зарегистрирован аккаунт ${esc(g.name)}. Его валюта видна в ${esc(g.name)} рядом с балансом.</p></div>` : ''}
       <div>${step('Сумма пополнения')}
         <label class="po-amt" id="gAmtBox"><input id="gAmount" inputmode="numeric" autocomplete="off" placeholder="0" aria-describedby="gAmtLbl"><span class="po-amt-s" id="gAmtSign">${esc(region.sign)}</span></label>
@@ -325,6 +326,76 @@
     let i = 0;
     for (let seen = 0; i < out.length && seen < before; i++) if (/\d/.test(out[i])) seen++;
     try { el.setSelectionRange(i, i); } catch (e) {}
+  };
+
+  /* ───────── Страница игры целиком ─────────
+     Одна разметка на двоих: сервер кладёт её прямо в страницу (storefront.mjs), и цены видны до загрузки скриптов,
+     а app.js рисует ту же и, если она совпала, только подключает кнопки. Личных данных здесь нет. */
+  // Товар из ссылки ?p= не подменяем другим, даже если его больше нет; без ссылки — самый покупаемый из тех, что в наличии.
+  PO.pick = (g, want) => want ? g.packages.find(p => p.id === want) : g.packages.find(p => !p.soldOut) || g.packages[0];
+  const PAY_SHORT = { SBP: 'СБП', CARD: 'карты РФ', CRYPTO: 'криптовалюта' };
+  // cat — раздел каталога, pkg — выбранный товар, region — регион пополнения, pay — способы оплаты, cart — есть корзина,
+  // home — адрес главной, lim — сколько карточек видно сразу (по умолчанию — по ширине экрана).
+  PO.gamePage = (g, { cat, pkg, region, pay, cart, home, lim }) => {
+    const custom = !!g.custom, email = /email|почт/i.test((g.field && g.field.label) || '');
+    // Поля «куда зачислить»: у пакетов — в панели «Ваш заказ», у пополнения на свою сумму — в форме слева, рядом с суммой.
+    const accHtml = `
+          <div class="sum-acc">
+            <label class="field"><span>${esc(g.field.label)}</span><input id="gAccount" class="ym-hide-content ym-disable-keys" placeholder="${esc(g.field.placeholder)}" autocomplete="off"${email ? ' type="email" inputmode="email"' : ''}></label>
+            ${(g.extra || []).map(f => f.options
+              ? `<label class="field x-field"><span>${esc(f.label)}</span><select data-extra="${esc(f.key)}" required><option value="">Выберите</option>${f.options.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('')}</select></label>`
+              : `<label class="field x-field"><span>${esc(f.label)}</span><input data-extra="${esc(f.key)}" class="ym-hide-content ym-disable-keys" placeholder="${esc(f.placeholder || '')}" autocomplete="off"${/\\d/.test(f.pattern || '') ? ' inputmode="numeric"' : ''}></label>${f.hint ? `<p class="note">${esc(f.hint)}</p>` : ''}`).join('')}
+            <p class="err" id="gAccErr" hidden></p>
+            <p class="note" id="gAccNote">${g.field.format === 'steam' ? 'Нужен логин для входа в Steam, а не ник из профиля. ' : ''}${email ? 'Код появится в «Моих покупках».' : 'Проверьте данные перед оплатой.'} Пароль от аккаунта мы не спрашиваем никогда.</p>
+          </div>`;
+    const regions = custom ? PO.steamRegions(g) : [];
+    return `
+      <nav class="crumbs"><a href="${home}">Главная</a><span>/</span>${cat.name !== g.name ? `<span>${esc(cat.name)}</span><span>/</span>` : ''}<span>${esc(g.name)}</span></nav>
+      ${custom ? PO.topupHead(g, regions) : `<div class="g-head"><img src="${esc(icon(g))}" alt="" width="112" height="112"><div><h1>${esc(g.name)}</h1><p>${esc(g.cur)} · выдача за 1–5 минут · без пароля от аккаунта</p>${g.desc ? `<p class="g-desc">${esc(g.desc)}</p>` : ''}</div></div>`}
+      <div class="g-body">
+        <div>
+          ${custom ? PO.topupForm(g, regions, region, accHtml) : `<div class="g-block">
+            <div class="step-title"><i>1</i>Выберите пакет</div>
+            <p class="err" role="status" id="gMissing"${pkg ? ' hidden' : ''}>Товар по этой ссылке больше недоступен. Выберите другой пакет.</p>
+            ${PO.lots(g, pkg && pkg.id, lim)}
+          </div>`}
+        </div>
+        <aside class="card dark summary">
+          <div class="stock-lot" hidden>
+            <h3 id="watchTitle"></h3>
+            <p class="stock-status">Нет в наличии</p>
+            <div id="watchLot"></div>
+          </div>
+          <h3>Ваш заказ</h3>
+          <div style="margin-top:14px">
+            <div class="row"><span>Игра</span><b>${esc(g.name)}</b></div>
+            <div class="row"><span>Товар</span><b id="sItem">—</b></div>
+            ${custom ? `<div class="row" id="sRateRow" hidden><span>Курс</span><b id="sRate">—</b></div>
+            <div class="row" id="sSvcRow" hidden><span>Наценка сервиса</span><b id="sSvc">—</b></div>` : ''}
+            <div class="row" id="sDiscRow" hidden><span id="sDiscLbl">Скидка</span><b id="sDisc" style="color:var(--ok)">—</b></div>
+            <div class="row ym-hide-content" id="sBonusRow" hidden><span>Бонусы</span><b id="sBonus"></b></div>
+            <div class="row" id="sFeeRow"><span id="sFeeLbl">Комиссия</span><b id="sFee">0 ₽</b></div>
+          </div>
+          ${custom ? '' : '<p class="pack-desc" id="gPackDesc" hidden></p>'}
+          ${custom ? '' : accHtml}
+          <label id="gBonusRow" class="ny-use ym-hide-content" hidden><input type="checkbox" id="gBonus" checked><span id="gBonusText"></span></label>
+          <div class="pay-pick" id="gPay" hidden></div>
+          <button type="button" class="promo-open" id="gPromoOpen">Есть промокод?</button>
+          <div class="promo-row" id="gPromoRow" hidden><input id="gPromo" placeholder="Промокод" autocomplete="off" maxlength="24"><button type="button" id="gPromoBtn">Применить</button></div>
+          <p class="note" id="gPromoMsg" hidden style="margin-top:6px"></p>
+          <p class="note ref-note" id="gRefNote" hidden></p>
+          <div class="sum"><span>К оплате</span><b id="sTotal">—</b></div>
+          <p class="note bal-note" id="gBalNote" hidden></p>
+          <p class="err" id="gErr" hidden></p>
+          <button type="button" class="btn-line" id="gNoDiscount" hidden>Посмотреть сумму без скидки</button>
+          ${cart ? '<button class="cart-add" id="gCart" type="button"><svg class="i"><use href="#i-cart"/></svg>В корзину</button>' : ''}
+          <button class="cta" id="gBuy" type="button" style="width:100%;margin-top:18px">Перейти к оплате <svg class="i"><use href="#i-arrow"/></svg></button>
+          ${g.recordWarning ? `<p class="rec-note" id="gRecNote"><svg class="i"><use href="#i-rec"/></svg><span>Код выдаётся в «Моих покупках». Перед открытием кода обязательно включите запись экрана — без видеозаписи претензии «код уже активирован» не принимаются. После открытия кода возврат невозможен.</span></p>` : ''}
+          <p class="note"><span id="gPayNote">Оплата: ${(pay && pay.length ? pay : Object.keys(PAY_SHORT)).map(m => PAY_SHORT[m]).filter(Boolean).join(', ')}.</span> Нажимая кнопку, вы принимаете <a class="legal-link" href="legal.html#offer" target="_blank">оферту</a>.</p>
+        </aside>
+      </div>
+      <section class="sec" id="gReviews" hidden></section>
+      <div class="m-buy off" id="mBuy"><span><small id="mBuyT">—</small><b id="mBuyP">—</b></span>${cart ? '<button class="cart-add" id="mCart" type="button" aria-label="В корзину"><svg class="i"><use href="#i-cart"/></svg></button>' : ''}<button type="button" class="cta" id="mWatch" hidden>Уведомить в Telegram</button><button type="button" class="cta" id="mBuyGo">Оформить <svg class="i"><use href="#i-arrow"/></svg></button></div>`;
   };
 
   // После отрисовки страницы игры: данные, введённые в виджете на главной (товар из ссылки ?p= выбирает app.js).
@@ -477,6 +548,7 @@
   document.addEventListener('click', e => {
     const t = e.target;
     let b;
+    if (window.VGEarlyTap && t.closest('#view-game')) return; // app.js ещё не готов: нажатие запомнил и повторит theme.js
     if ((b = t.closest('[data-po-tab]'))) return applyTab(b.closest('.po-lots'), b.dataset.poTab);
     if ((b = t.closest('[data-po-more]'))) return applyTab(b.closest('.po-lots'), '', true);
     if ((b = t.closest('[data-po-feedmore]'))) { $('#poFeedMore').classList.add('open'); b.hidden = true; return; }

@@ -26,7 +26,7 @@ for (const slug of brands) {
     .replaceAll(BASE_RGB, b.accentRgb)
     .replaceAll(BASE_HEX[0], b.accentHi)
     .replaceAll(BASE_HEX[1], b.accent)
-    .replace(/https:\/\/fonts\.googleapis\.com\/css2\?[^"]+/g, b.fonts)
+    .replace('<link rel="stylesheet" href="styles.css', `<link rel="stylesheet" href="${b.fonts}">\n$&`)
     .replace(/<meta name="theme-color" content="[^"]+">/, `<meta name="theme-color" content="${b.themeColor}">`);
 
   for (const f of ['index.html', 'legal.html', 'app.js', 'api.js', 'theme.js', 'styles.css']) {

@@ -678,7 +678,8 @@ function hideHome(html) {
   const end = home.lastIndexOf('</div>');
   if (end < 0) return html;
   home = home.slice(0, end) + '<!--/noindex-->' + home.slice(end);
-  home = home.replace('<div id="view-home">', '<div id="view-home" hidden data-nosnippet><!--noindex-->').replace(/<(\/?)h1>/g, '<$1h2>');
+  home = home.replace('<div id="view-home">', '<div id="view-home" hidden data-nosnippet><!--noindex-->').replace(/<(\/?)h1>/g, '<$1h2>')
+    .replace(/<img /g, '<img loading="lazy" '); // не видно — не качаем
   return html.slice(0, a) + home + html.slice(b);
 }
 
@@ -695,8 +696,8 @@ function gameOffers(g) {
   return inStock(g).map(p => ({ ...common, name: p.title, sku: `${g.id}:${p.id}`, price: p.price }));
 }
 
-// Страница игры: та же index.html, но с заголовками, разметкой и блоком для поиска; экран покупки строит app.js.
-export function renderLanding(html, { catalog, game: g, base }) {
+// Страница игры: та же index.html, но с заголовками, разметкой и блоком для поиска. view — готовый экран покупки (storefront.mjs).
+export function renderLanding(html, { catalog, game: g, base, view = null }) {
   const url = `${base}/${slugOf(g)}`;
   const c = copyOf(g);
   const cat = catalog.categories.find(x => x.id === g.cat);
@@ -730,13 +731,13 @@ export function renderLanding(html, { catalog, game: g, base }) {
     ${related.length ? `<p class="seo-rel">Ещё в разделе «${esc(cat?.name || 'Каталог')}»: ${related.map(x => `<a href="/${slugOf(x)}">${esc(x.name)}</a>`).join(', ')}.</p>` : ''}
     ${giftKind(g) ? `<p class="seo-rel">Выбираете подарок? <a href="/${GIFTS}">Что подарить геймеру</a> — все способы и цены.</p>` : ''}
   </section>`;
-  // Пока app.js не построил экран покупки — заголовок игры (его же видят поисковики без JavaScript).
-  const placeholder = `<nav class="crumbs"><a href="/">Главная</a><span>/</span>${cat && cat.name !== g.name ? `<span>${esc(cat.name)}</span><span>/</span>` : ''}<span>${esc(g.name)}</span></nav>
+  // Готового экрана нет — хотя бы заголовок игры, пока app.js не построит остальное.
+  view ??= `<nav class="crumbs"><a href="/">Главная</a><span>/</span>${cat && cat.name !== g.name ? `<span>${esc(cat.name)}</span><span>/</span>` : ''}<span>${esc(g.name)}</span></nav>
     <div class="g-head"><img src="${esc(icon)}" alt="" width="112" height="112"><div><h1>${esc(g.name)}</h1><p>${esc(g.cur || '')} · большинство заказов за 1–5 минут</p></div></div>`;
   const shell = homeLinks(html).replaceAll('href="#/', 'href="/#/');
   return hideHome(head(shell, { title: c.title, desc: c.desc, url, image, extra: schema.map(ld).join('\n') + '\n' }))
     .replace('<body>', `<body data-landing="${esc(g.id)}">`)
-    .replace('<div id="view-game" hidden></div>', () => `<div id="view-game">${placeholder}</div>`)
+    .replace('<div id="view-game" hidden></div>', () => `<div id="view-game">${view}</div>`)
     .replace('<!--seo-->', () => section)
     .replace('<!--seo-games-->', () => gamesNav(catalog, g.id));
 }
@@ -950,9 +951,6 @@ export function renderGifts({ catalog, base, ny = null, now = Date.now() }) {
 <meta property="og:locale" content="ru_RU">
 <meta property="og:image" content="${esc(base)}/icon-512.png">
 <link rel="icon" href="/favicon.ico" sizes="48x48"><link rel="icon" href="/assets/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="manifest" href="/site.webmanifest">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Unbounded:wght@700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/styles.css?v=1">
 <script src="/theme.js?v=1"></script>
 <style>${GIFTS_CSS}</style>

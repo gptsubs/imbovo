@@ -1,3 +1,7 @@
+/* Шрифты лежат у нас: страница не ждёт соединения с Google. Собирает их scripts/build-fonts.sh; новая сборка — новое имя файла,
+   браузер хранит его год. Заранее (rel=preload) не грузим: проверено, цены из-за этого появлялись позже. */
+@font-face{font-family:'Onest';src:url(fonts/onest-v1.woff2) format('woff2');font-weight:400 700;font-display:swap}
+@font-face{font-family:'Unbounded';src:url(fonts/unbounded-v1.woff2) format('woff2');font-weight:500 800;font-display:swap}
 /* Vaigame. Единая графитовая палитра для магазина и админки. */
 :root{
   --bg:#0f0f13;
@@ -372,8 +376,8 @@ svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-widt
 .pack b{font-size:16px}
 .pack span{font:700 20px var(--display);letter-spacing:-.03em;font-variant-numeric:tabular-nums}
 .pack.on span{color:var(--ink)}
-/* «Ваш заказ» выше экрана — прилипает нижним краем, чтобы кнопка оплаты была видна (--sum-top ставит app.js). */
-.summary{position:sticky;top:var(--sum-top,100px)}
+/* «Ваш заказ» выше экрана — прилипает нижним краем, чтобы кнопка оплаты была видна (--sum-h, её высоту, ставит app.js). */
+.summary{position:sticky;top:min(100px,calc(100vh - var(--sum-h,0px) - 16px))}
 .summary .row{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--panel-line);font-size:15px}
 .summary .row span{color:var(--panel-muted)}
 .summary .row b{text-align:right}

@@ -1,8 +1,17 @@
 // Клиент API. Если сервера нет (например, на GitHub Pages), включается демо-режим:
 // аккаунты и заказы хранятся в localStorage этого браузера, оплата тестовая.
 window.API = (function () {
-  let demo = null;
+  // Каталог, способы оплаты и входа сервер кладёт в саму страницу (#boot): первый экран не ждёт запросов.
+  // Берём один раз, дальше — запросы. Страница из истории браузера или старая копия не подходит: цены и вход могли смениться.
+  const bootEl = document.getElementById('boot');
+  let boot = {};
+  try {
+    const b = JSON.parse(bootEl.textContent);
+    if (Math.abs(Date.now() - b.at) < 10 * 60e3 && performance.getEntriesByType('navigation')[0]?.type !== 'back_forward') boot = b;
+  } catch (e) {}
+  const booted = (key, load) => { const v = boot[key]; delete boot[key]; return v ? Promise.resolve(v) : load(); };
 
+  let demo = bootEl ? false : null; // данные положил сервер — это не демо
   // Демо (аккаунты и заказы в браузере, оплата понарошку) — только на GitHub Pages, из файла и на localhost без сервера.
   // На настоящем сайте сбой /api/health не включает демо: иначе покупатель «оплатил» бы заказ, которого нет.
   const DEMO_HOST = /\.github\.io$/i.test(location.hostname) || location.protocol === 'file:';
@@ -351,8 +360,8 @@ window.API = (function () {
     isDemo: detect,
     quoteCart: b => call('POST', 'cart/quote', b),
     checkoutCart: b => call('POST', 'cart/checkout', b),
-    config: () => call('GET', 'config'),
-    catalog: async () => (await detect()) ? getCatalog() : real('GET', 'catalog'),
+    config: () => booted('config', () => call('GET', 'config')),
+    catalog: () => booted('catalog', async () => (await detect()) ? getCatalog() : real('GET', 'catalog')),
     checkPromo: (code, amount, gameId) => call('POST', 'promo/check', { code, amount, gameId }),
     // «Пригласи друга»: скидка, которая ждёт покупателя; кабинет пригласившего; перевод на баланс сайта; вывод (блогеры).
     refOffer: () => call('GET', 'ref/offer'),
@@ -360,7 +369,7 @@ window.API = (function () {
     refTransfer: b => call('POST', 'ref/transfer', b),
     refWithdraw: b => call('POST', 'ref/withdraw', b),
     refCancelWithdrawal: id => call('POST', `ref/withdrawals/${encodeURIComponent(id)}/cancel`, {}),
-    me: () => call('GET', 'me'),
+    me: () => booted('me', () => call('GET', 'me')),
     // pay — окно входа открыто из заказа или корзины: метка в адресе видна в логах сервера.
     enter: (b, pay) => call('POST', 'auth/enter' + (pay ? '?pay=1' : ''), b),
     forgot: (email, pay) => call('POST', 'auth/forgot' + (pay ? '?pay=1' : ''), { email }),
@@ -396,7 +405,7 @@ window.API = (function () {
     actStep: (id, b) => call('POST', `orders/${encodeURIComponent(id)}/act`, b),
     reviews: (params = {}) => call('GET', `reviews?${new URLSearchParams(params)}`),
     reviewOrder: (id, rating, text) => call('POST', `orders/${encodeURIComponent(id)}/review`, { rating, text }),
-    providers: () => call('GET', 'auth/providers'),
+    providers: () => booted('providers', () => call('GET', 'auth/providers')),
     // Быстрый вход: на сервере — переход к Google/Discord/Steam/Telegram, в демо — имитация.
     oauth: async provider => {
       if (await detect()) return mock('POST', `auth/${provider}/demo`, {});
