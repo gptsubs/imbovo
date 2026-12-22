@@ -28,7 +28,11 @@ body.adm{min-height:100vh}
 .mut{color:var(--muted)}
 
 .adm-bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin:24px 0 14px}
-.adm-tabs{display:flex;gap:4px;background:var(--chip);padding:4px;border-radius:14px;overflow-x:auto;max-width:100%}
+.adm-tabs{display:flex;flex-wrap:wrap;gap:4px;background:var(--chip);padding:4px;border-radius:14px;max-width:100%}
+@media (max-width:760px){
+  .adm-tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  .adm-tabs::-webkit-scrollbar{display:none}
+}
 .adm-tabs button{padding:8px 14px;border-radius:10px;font-weight:600;font-size:13.5px;color:var(--muted);white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
 .adm-tabs button.on{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
 .tab-cnt{background:var(--lime);color:var(--lime-ink);font-size:11px;font-weight:700;padding:1px 6px;border-radius:99px}
@@ -738,3 +742,152 @@ body:has(.help-viewer[open]){overflow:hidden}
 .adm-stock details{margin-top:24px}
 .adm-stock summary{cursor:pointer;font-size:16px;font-weight:700}
 .adm-stock a{color:var(--panel-accent);text-decoration:underline;text-underline-offset:3px}
+
+/* ───────── CRM ───────── */
+.crm-nav{width:max-content;max-width:100%;margin-bottom:12px}
+.crm-nav button{display:inline-flex;align-items:center;gap:6px;padding:8px 16px;font-size:13.5px}
+.crm-over,.crm-tasks{display:grid;gap:12px}
+.crm .adm-panel{margin:0;min-width:0}
+.crm select,#crmModal select{font-family:inherit}
+.crm-chart{font-size:13px;font-weight:600}
+.crm-fx+.st-more{margin-top:14px}
+.crm .cat-hint .neg,.crm .neg,.crm-log .neg,.crm-ctasks .neg{color:var(--danger)}
+.crm-hide{font-size:12.5px;color:var(--muted);white-space:nowrap}
+.crm-hide:hover{color:var(--ink);text-decoration:underline;text-underline-offset:2px}
+
+/* На что сделать упор */
+.crm-fx{list-style:none;counter-reset:fx}
+.crm-fx li{counter-increment:fx;display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:4px 14px;align-items:center;padding:14px 0;border-top:1px solid var(--line)}
+.crm-fx li:last-child{padding-bottom:2px}
+.crm-fx li::before{content:counter(fx);align-self:start;font:700 14px/22px var(--display);color:var(--muted)}
+.crm-fx h4{font-size:15.5px;font-weight:600;line-height:22px}
+.crm-fx h4 .adm-pill{margin-left:4px;vertical-align:1px}
+.crm-fx p{margin-top:3px;font-size:14px;line-height:1.5;color:var(--ink-2);max-width:78ch}
+.crm-fx p.mut{color:var(--muted)}
+.crm-fx-a{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;justify-content:flex-end}
+.crm-fx-a .adm-btn:disabled{opacity:.5;cursor:default}
+.crm-hidden{margin-top:12px;font-size:13.5px;color:var(--muted)}
+.crm-hidden summary{cursor:pointer;width:max-content}
+.crm-hidden p{margin-top:8px}
+
+/* Путь покупателя и показатели */
+.crm-two{display:grid;grid-template-columns:minmax(0,.76fr) minmax(0,1.24fr);gap:12px}
+.crm-way{display:grid;gap:15px}
+.crm-step{display:grid;grid-template-columns:minmax(0,1.5fr) 50px minmax(0,1fr) minmax(0,1.15fr);gap:4px 12px;align-items:center;font-size:14px}
+.crm-step>span{color:var(--ink-2)}
+.crm-step b{font:700 17px/1.2 var(--display);letter-spacing:-.02em;text-align:right}
+.crm-step small{font-size:12.5px;color:var(--muted)}
+.crm-step-1 small{grid-column:3/-1}
+.crm-meter{height:8px;border-radius:99px;background:var(--chip);overflow:hidden}
+.crm-meter i{display:block;height:100%;min-width:3px;border-radius:99px;background:var(--ch-bar)}
+.crm-meter i[style="width:0.0%"]{min-width:0}
+.crm-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(164px,1fr));gap:8px}
+.crm-tile{min-width:0;padding:11px 13px;border-radius:14px;background:var(--chip)}
+.crm-tile>small{display:inline-block;font-size:12px;color:var(--muted);cursor:help;text-decoration:underline dotted color-mix(in srgb,var(--muted) 55%,transparent);text-underline-offset:3px}
+.crm-tile .kpi-v{margin-top:3px}
+.crm-tile .kpi-v b{font:700 18px/1.35 var(--display);letter-spacing:-.02em}
+.crm-tile .dlt{background:none;padding:0}
+.crm-tile>span{display:block;margin-top:1px;font-size:12px;line-height:1.4;color:var(--muted)}
+
+/* Клиенты */
+.crm-bar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;margin-bottom:12px}
+.crm-bar .sup-chips{margin:0}
+.crm-tasks .crm-bar{margin:0}
+.crm-find{display:flex;gap:8px;flex:1;justify-content:flex-end;min-width:min(420px,100%)}
+.crm-find .adm-input{height:40px}
+.crm-find input{max-width:320px;min-width:0}
+.crm-find select{width:auto;max-width:250px;padding-right:8px}
+.crm-list td{vertical-align:top}
+.crm-list td.crm-last{min-width:220px;max-width:340px;overflow-wrap:anywhere}
+.crm-list td .num small,.crm-list td.num small{font-weight:500}
+
+/* Карточка клиента */
+.crm-id{color:var(--muted);font:600 14px ui-monospace,SFMono-Regular,Menlo,monospace}
+#crmModalBody .u-head{align-items:flex-start;margin-bottom:0}
+#crmModalBody .u-head h2{padding-right:34px;font-size:21px;overflow-wrap:anywhere}
+#crmModalBody .sub-t{font-size:13.5px;overflow-wrap:anywhere}
+.crm-drop{margin:8px 2px 0;font-size:14px;line-height:1.5;color:var(--ink-2)}
+.crm-drop b{color:var(--ink);font-weight:600}
+#crmModalBody .u-box{margin-top:10px}
+.crm-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.crm-fields label span,.crm-new label span{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}
+.crm-fields .adm-input{height:38px;padding:0 10px;font-size:13.5px}
+.crm-modes{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.crm-modes .sup-chip{background:var(--surface)}
+.crm-modes .sup-chip:hover{background:var(--chip-hover)}
+.crm-modes .sup-chip.on{background:var(--ink)}
+.crm-texts:not([hidden]){display:flex;flex-wrap:wrap;gap:4px 14px;margin-bottom:8px;font-size:13px}
+.u-box.crm-write textarea{min-height:78px;font-size:14px;line-height:1.45;field-sizing:content;max-height:260px}
+.crm-send{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:8px}
+.crm-send small{font-size:12.5px;line-height:1.4}
+.crm-send .adm-btn{flex:none;margin-left:auto}
+.crm-send .adm-btn:disabled{opacity:.5;cursor:default}
+.crm-ctasks .chk{margin-bottom:8px}
+.crm-add{display:flex;gap:8px}
+.crm-hist{display:flex;align-items:center;gap:8px;margin-top:20px}
+.crm-hist h3{font:700 17px var(--display);letter-spacing:-.02em}
+.crm-log{list-style:none;margin-top:4px;font-size:14px;line-height:1.5}
+.crm-log li{display:grid;grid-template-columns:92px minmax(0,1fr);gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.crm-log li:last-child{border-bottom:0}
+.crm-log time{font-size:12.5px;line-height:21px;color:var(--muted)}
+.crm-log b{font-weight:600}
+.crm-log p{margin-top:2px;color:var(--ink-2);white-space:pre-line;overflow-wrap:anywhere}
+.crm-log .crm-hide{margin-top:4px}
+
+/* Задачи */
+.crm-new{display:grid;grid-template-columns:minmax(0,1fr) 190px 160px auto;gap:10px;align-items:end}
+.crm-new .adm-input{height:42px}
+.crm-new .adm-btn{height:42px}
+.crm-tl{list-style:none}
+.crm-tl li{display:grid;grid-template-columns:20px minmax(0,1fr) 170px 150px auto;gap:6px 12px;align-items:center;padding:11px 0;border-top:1px solid var(--line);font-size:14px;line-height:1.45}
+.crm-tl li:first-child{border-top:0}
+.crm-tl li>input[type="checkbox"]{width:18px;height:18px;accent-color:var(--lime-2);cursor:pointer}
+.crm-tl b{font-weight:600;overflow-wrap:anywhere}
+.crm-tl p{font-size:13px;color:var(--muted)}
+.crm-tl .kpi-link{display:block;margin-top:1px;font-size:13px}
+.crm-tl .adm-input{height:36px;padding:0 10px;font-size:13px}
+.crm-done summary{cursor:pointer;font-weight:600;font-size:14px;color:var(--muted)}
+.crm-done .crm-tl{margin-top:8px}
+.crm-done .crm-tl b{color:var(--muted);text-decoration:line-through}
+
+@media (max-width:1100px){
+  .crm-two{grid-template-columns:minmax(0,1fr)}
+  .crm-list .crm-src{display:none}
+}
+@media (max-width:760px){
+  .crm-fx li{grid-template-columns:20px minmax(0,1fr)}
+  .crm-fx-a{grid-column:2;justify-content:flex-start;gap:6px;margin-top:8px}
+  .crm-over .st-table td:first-child{min-width:128px}
+  .crm-find{min-width:100%}
+  .crm-find input,.crm-find select{flex:1 1 0;width:0;min-width:0;max-width:none}
+  /* Список клиентов — строками друг под другом, без прокрутки вбок */
+  .crm-list thead,.crm-list .crm-no{display:none}
+  .crm-list table,.crm-list tbody{display:block}
+  .crm-list tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;padding:12px 14px;border-bottom:1px solid var(--line)}
+  .crm-list tr:last-child{border-bottom:0}
+  .crm-list td{padding:0;border:0;min-width:0}
+  .crm-list td:nth-child(2){justify-self:end}
+  .crm-list td.num{grid-column:2;grid-row:2;white-space:normal}
+  .crm-list td.num small{white-space:nowrap}
+  .crm-list td.crm-last{grid-column:1;min-width:0}
+  .crm-list tr:has(td.num.crm-no) td.crm-last,.crm-list td.crm-st{grid-column:1/-1}
+  .crm-list td small{overflow-wrap:anywhere}
+  .crm-new{grid-template-columns:1fr 1fr}
+  .crm-new-t,.crm-new .adm-btn{grid-column:1/-1}
+  .crm-tl li{grid-template-columns:20px minmax(0,1fr) minmax(0,1fr)}
+  .crm-tl li>div{grid-column:2/-1}
+  .crm-tl li>select{grid-column:2}
+  .crm-tl li>.crm-hide{grid-column:2/-1;justify-self:start}
+}
+@media (max-width:540px){
+  .crm-nav{width:100%}
+  .crm-nav button{flex:1;justify-content:center;padding:8px 10px}
+  .crm-tiles{grid-template-columns:1fr 1fr}
+  .crm-step{grid-template-columns:minmax(0,1fr) auto;gap:6px 12px}
+  .crm-step .crm-meter{order:3;grid-column:1/-1}
+  .crm-step small{order:2;grid-column:1/-1;margin-top:-4px}
+  .crm-step-1 small{grid-column:1/-1}
+  .crm-fields{grid-template-columns:1fr 1fr}
+  .crm-log li{grid-template-columns:1fr;gap:0}
+  .crm-send{flex-wrap:wrap}
+}

@@ -20,6 +20,8 @@ import { createBrawlInventory } from './gordstore.mjs';
 import { activeOrigin, isLabOrigin } from './lab/origins.mjs';
 import { fileURLToPath } from 'node:url';
 import { createStockWatch, confirmedLot } from './stock-watch.mjs';
+import { createCrm } from './crm.mjs';
+import { createVisits, createSpend } from './crm-visits.mjs';
 import { renderWaiting, storefrontLinks, seoGames, gameBySlug, aliasOf, slugOf, renderLanding, renderHome, sitemapXml, fingerprint, homeFingerprint, llmsTxt, GIFTS, giftGames, renderGifts, giftsFingerprint } from './seo.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -4574,6 +4576,9 @@ function statsKpi(S, A, B) {
     topups: tu.s, topupsN: tu.n,
   };
 }
+// Сегодняшний день у админа — для задач и дат связи в CRM.
+const localDay = q => new Date(Date.now() + Math.max(-840, Math.min(840, Math.round(Number(q.get('tzo')) || 0))) * 60e3).toISOString().slice(0, 10);
+const CRM_STAGE = { '': 'не в работе', work: 'в работе', wait: 'ждём ответа', closed: 'закрыто', quiet: 'не беспокоить', skip: 'не клиент' };
 // Для вкладки «Статистика»: график по часам, дням или месяцам и разбивки за период.
 function statsDetail(S, P) {
   const all = (sql, ...a) => db.prepare(sql).all(...a);
@@ -4923,6 +4928,8 @@ function healthDigestText() {
   line(of('loss').length, `В минус: ${ruN(of('loss').length, 'товар', 'товара', 'товаров')} (${names(of('loss'))})`);
   line(of('single').length, `Популярные товары, оставшиеся у одного поставщика: ${ruN(of('single').length, 'товар', 'товара', 'товаров')}`);
   for (const r of of('metrika')) line(1, `Яндекс Метрика: ${ymHealthText(r.info)}`);
+  const plan = crm.due(new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10));
+  line(plan.tasks + plan.contacts, `CRM, срок сегодня или раньше: ${[plan.tasks && ruN(plan.tasks, 'задача', 'задачи', 'задач'), plan.contacts && `связаться с ${ruN(plan.contacts, 'клиентом', 'клиентами', 'клиентами')}`].filter(Boolean).join(', ')} — ${PUBLIC_URL}/admin.html#crm`);
   const day = new Date().toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', timeZone: 'Europe/Moscow' });
   if (!lines.length) return `✅ Vaigame, ${day}: всё в порядке — нет открытых проблем с товарами и заказами.`;
   return [`📋 Vaigame, сводка на ${day}`, ...lines, `Подробно — в админке, вкладка «Внимание»: ${PUBLIC_URL}/admin.html#health`].join('\n');
@@ -5139,6 +5146,31 @@ function catalogChanged() {
 }
 let seoCache = { at: 0, cat: null };
 const seoCatalog = () => (Date.now() - seoCache.at > 60e3 ? (seoCache = { at: Date.now(), cat: getEffectiveCatalog({ includeHidden: false }) }) : seoCache).cat;
+
+// ───────── CRM ─────────
+// Показатели, клиенты, задачи и подсказки для админов (crm.mjs). Посещения — из Метрики, расход на рекламу — из файла,
+// который пишет таймер vaigame-ads (scripts/ads-spend.mjs); нет Метрики или файла — эти числа не показываются.
+const crm = createCrm({
+  db, inTx, httpError, sql: statsSql, sourceOf: raw => srcGroup(srcClean(raw)),
+  games: () => new Map(getEffectiveCatalog({ includeHidden: true }).games.map(g => [g.id, { id: g.id, name: g.name, path: g.partner ? null : '/' + slugOf(g) }])),
+  visits: createVisits({ id: METRIKA_ID, token: METRIKA_TOKEN, api: METRIKA_API, byHost: host => srcGroup({ ref: `https://${host}/` }) }),
+  spend: createSpend(process.env.ADS_FILE || '/var/lib/vaigame-ads/spend.json'),
+  compose: support.compose, telegram: !!TG_TOKEN,
+  eventOf: id => { const s = winter.summary({ id }); return s.enabled ? { on: s.active, joined: !!s.joined, paid: s.paid || 0 } : null; },
+  signals() {
+    const event = winter.summary(null), have = new Set(seoCatalog().games.map(g => g.name.toLowerCase()));
+    return {
+      orders: [...new Map(Object.values(healthOrders()).flat().map(o => [o.id, o])).values()],
+      support: support.waiting(), stock: stock.demand(), methods: payOptions().map(m => m.label),
+      issues: db.prepare(`SELECT kind, supplier, since, info FROM health_issues WHERE kind IN ('supdown', 'nostock', 'loss')
+        AND (muted_until IS NULL OR muted_until <= datetime('now'))`).all().map(r => ({ ...r, info: parseJson(r.info, {}) })),
+      event: event.enabled ? { on: event.active, from: event.start, members: db.prepare('SELECT COUNT(*) n FROM ny_members').get().n } : null,
+      requests: db.prepare(`SELECT normalized_query key, MIN(query) name, COUNT(DISTINCT user_id) people FROM game_requests
+        WHERE created_at > datetime('now', '-30 days') AND user_id NOT IN (SELECT id FROM users WHERE is_admin = 1)
+        GROUP BY normalized_query ORDER BY people DESC, key`).all().filter(r => !have.has(r.name.toLowerCase())),
+    };
+  },
+});
 const INDEXNOW = PUBLIC_URL.startsWith('https://') && process.env.INDEXNOW !== 'off';
 // Яндекс и Bing (на поиске Bing отвечают ChatGPT и Copilot). Протокол сам делится адресами с другими поисковиками,
 // но шлём в оба напрямую. INDEXNOW_URL — свои адреса через запятую (тестовые копии).
@@ -5606,7 +5638,77 @@ const routes = {
       refBalances: one('SELECT COALESCE(SUM(ref_balance),0) s FROM users WHERE ref_balance > 0').s,
       health: healthCounts(),
       metrika: ymStats(),
+      crm: crm.due(P.info.now.slice(0, 10)),
     };
+  },
+
+  // ───── CRM ─────
+  // Обзор за период. Подсказки «На что сделать упор» — всегда по последним 30 дням. Без wait=1 отвечаем сразу тем, что известно,
+  // с wait=1 — дожидаемся свежих посещений из Метрики.
+  'GET /api/admin/crm': ({ user, url }) => {
+    requireAdmin(user);
+    const q = url.searchParams, tzo = q.get('tzo') || '0', of = x => statsPeriod(new URLSearchParams({ tzo, ...x }));
+    const period = statsPeriod(q), day = n => new Date(Date.parse(period.info.now.slice(0, 10)) - n * DAY_MS).toISOString().slice(0, 10);
+    return crm.overview({ period, month: of({ period: '30d' }), week: of({ period: 'custom', from: day(7), to: day(1) }), wait: q.get('wait') === '1' });
+  },
+  'GET /api/admin/crm/clients': ({ user, url }) => {
+    requireAdmin(user);
+    const q = url.searchParams;
+    return crm.clients({ segment: q.get('segment') || 'all', search: q.get('q') || '', sort: q.get('sort') || '', offset: q.get('offset'), today: localDay(q) });
+  },
+  'GET /api/admin/crm/clients/:id': ({ user, params }) => {
+    requireAdmin(user);
+    return crm.card(params.id);
+  },
+  // Этап, ответственный и день следующей связи.
+  'POST /api/admin/crm/clients/:id': ({ user, params, body }) => {
+    requireAdmin(user);
+    const r = crm.update(params.id, body, user);
+    if (r.was !== r.stage) logAdmin(user, 'crm.stage', `#${params.id} (${r.name})`, `${CRM_STAGE[r.was]} → ${CRM_STAGE[r.stage]}`);
+    return crm.card(params.id);
+  },
+  'POST /api/admin/crm/clients/:id/notes': ({ user, params, body }) => {
+    requireAdmin(user);
+    crm.addNote(params.id, body, user);
+    return crm.card(params.id);
+  },
+  // Сообщение клиенту в Telegram или в чат на сайте. Уходит через поддержку, ответ придёт туда же.
+  'POST /api/admin/crm/clients/:id/message': ({ req, user, params, body }) => {
+    requireAdmin(user);
+    if (rateLimited(req, 'crm-message', 30)) throw tooMany();
+    const r = crm.message(params.id, body, user);
+    if (!r.repeated) {
+      logAdmin(user, 'crm.message', `#${params.id} (${r.name})`, `${body.channel === 'telegram' ? 'Telegram' : 'чат на сайте'}, обращение №${r.thread}`);
+      runSupportQueue();
+    }
+    return crm.card(params.id);
+  },
+  'POST /api/admin/crm/notes/:id/delete': ({ user, params }) => {
+    requireAdmin(user);
+    return crm.card(crm.dropNote(params.id));
+  },
+  'GET /api/admin/crm/tasks': ({ user, url }) => {
+    requireAdmin(user);
+    return crm.tasks(localDay(url.searchParams));
+  },
+  'POST /api/admin/crm/tasks': ({ user, url, body }) => {
+    requireAdmin(user);
+    const r = crm.addTask(body, user);
+    if (!r.repeated) logAdmin(user, 'crm.task', '№' + r.id, r.title);
+    return crm.tasks(localDay(url.searchParams));
+  },
+  'POST /api/admin/crm/tasks/:id': ({ user, url, params, body }) => {
+    requireAdmin(user);
+    const r = crm.editTask(params.id, body, user);
+    if (r.deleted || 'done' in r) logAdmin(user, r.deleted ? 'crm.task.delete' : r.done ? 'crm.task.done' : 'crm.task.reopen', '№' + params.id, r.title);
+    return crm.tasks(localDay(url.searchParams));
+  },
+  // Скрыть подсказку на days дней (0 — вернуть).
+  'POST /api/admin/crm/focus': ({ user, body }) => {
+    requireAdmin(user);
+    const r = crm.hide(body.key, body.days, user);
+    logAdmin(user, 'crm.focus', String(body.key).slice(0, 80), r.days ? `скрыта на ${r.days} дн.` : 'возвращена');
+    return { ok: true };
   },
 
   'GET /api/admin/support': ({ user, url }) => {

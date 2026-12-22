@@ -44,6 +44,7 @@
 
   <div class="adm-bar">
     <div class="adm-tabs" role="tablist">
+      <button type="button" data-tab="crm">CRM <span class="tab-cnt" id="crmCnt" title="Задачи и клиенты, до которых дошёл срок" hidden>0</span></button>
       <button type="button" class="on" data-tab="orders">Заказы <span class="tab-cnt" id="queueCnt" hidden>0</span></button>
       <button type="button" data-tab="support">Поддержка <span class="tab-cnt" id="helpCnt" title="Ждут ответа или требуют проверки" hidden>0</span></button>
       <button type="button" data-tab="health" title="Проблемы с наличием у поставщиков, ценами, балансами и заказами">Внимание <span class="tab-cnt" id="hlCnt" hidden>0</span></button>
@@ -127,6 +128,11 @@
 <!-- ───────── Карточка пользователя ───────── -->
 <div class="modal" id="userModal" hidden>
   <div class="dialog adm-dialog-lg" id="userModalBody"></div>
+</div>
+
+<!-- ───────── Карточка клиента в CRM ───────── -->
+<div class="modal" id="crmModal" hidden>
+  <div class="dialog adm-dialog-lg" id="crmModalBody" role="dialog" aria-modal="true" aria-label="Карточка клиента"></div>
 </div>
 
 <!-- ───────── Ручное добавление заказа ───────── -->
@@ -225,6 +231,7 @@
 <script src="rank.js?v=1"></script>
 <script src="admin-winter.js?v=1"></script>
 <script src="admin-support.js?v=1"></script>
+<script src="admin-crm.js?v=1"></script>
 <script src="admin.js?v=1797012075"></script>
 </body>
 </html>

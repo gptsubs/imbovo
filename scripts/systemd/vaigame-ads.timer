@@ -1,0 +1,11 @@
+[Unit]
+Description=Vaigame: расход на рекламу каждые три часа
+
+[Timer]
+OnCalendar=*-*-* 00/3:20:00 Europe/Moscow
+Persistent=true
+RandomizedDelaySec=2min
+Unit=vaigame-ads.service
+
+[Install]
+WantedBy=timers.target

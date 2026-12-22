@@ -31,6 +31,8 @@
     'request.clear': 'заявки очищены', 'request.delete': 'удалена заявка', 'broadcast': 'рассылка',
     'suppliers.auto': 'автозакуп вкл/выкл', 'suppliers.pick': 'поставщик товара', 'suppliers.data': 'данные от поставщика', 'suppliers.markup': 'наценка', 'suppliers.settings': 'настройки поставщика', 'health.mute': 'скрыта проблема во «Внимании»',
     'ref.settings': 'рефералы: условия', 'ref.payout': 'рефералы: выплата', 'ref.reject': 'рефералы: отказ в выводе', 'user.ref': 'рефералы: пользователь',
+    'crm.stage': 'CRM: этап клиента', 'crm.message': 'CRM: сообщение клиенту', 'crm.focus': 'CRM: подсказка скрыта/возвращена',
+    'crm.task': 'CRM: новая задача', 'crm.task.done': 'CRM: задача сделана', 'crm.task.reopen': 'CRM: задача снова в работе', 'crm.task.delete': 'CRM: задача удалена',
   };
   // Операции по балансу покупателя
   const TXL = { topup: 'Пополнение', order: 'Оплата заказа', refund: 'Возврат за заказ', admin: 'Изменение админом', referral: 'С реферального баланса',
@@ -100,12 +102,15 @@
       try { if ((await API.admin.tfaResume()).active) return true; } catch {}
     }
     document.querySelector('.help-viewer[open]')?.close();
-    const appWas = !$('#app').hidden;
+    // Открытая карточка закрыла бы собой окно кода: прячем её, после входа возвращаем.
+    const appWas = !$('#app').hidden, cards = $$('.modal:not([hidden])');
+    cards.forEach(m => (m.hidden = true));
     $('#app').hidden = true;
     gate.hidden = false;
     const ok = await new Promise(resolve => (st.enabled ? gateVerify : st.canSetup ? gateSetup : gateReauth)(resolve, st));
     gate.hidden = true;
     $('#app').hidden = !appWas;
+    cards.forEach(m => (m.hidden = false));
     return ok;
   }
   function codeForm(btnText, onCode) {
@@ -311,7 +316,7 @@
   function renderKpi(s) {
     const queue = s.pendingFulfill || 0;
     const badge = (id, n) => { const el = $(id); if (el) { el.textContent = n || 0; el.hidden = !(n > 0); } };
-    badge('#helpCnt', s.supportWaiting); badge('#nyCnt',s.winterWaiting);
+    badge('#helpCnt', s.supportWaiting); badge('#nyCnt',s.winterWaiting); badge('#crmCnt', (s.crm?.tasks || 0) + (s.crm?.contacts || 0));
     badge('#queueCnt', queue); badge('#reqCnt', s.gameRequests); badge('#rvCnt', s.unrepliedReviews); badge('#refCnt', s.refWithdrawals);
     // «Внимание»: есть срочное — красный значок с числом срочных, иначе — число важных.
     const h = s.health || {};
@@ -338,7 +343,7 @@
         `<button type="button" class="kpi-link" id="goQueue">ждут выдачи: ${queue}</button>`,
       ], 'Заказы, оформленные за период и оплаченные (отменённые и возвраты не входят). «Оформили» — все заказы за период, и неоплаченные тоже.'),
       kpi('Покупатели', num(c.buyers), delta(c.buyers, p?.buyers, num, was + num(p?.buyers)), [
-        c.buyers ? seg(`новых ${num(c.newBuyers)}`, `купили снова ${num(c.buyers - c.newBuyers)}`) : 'покупок не было',
+        c.buyers ? seg(`новых ${num(c.newBuyers)}`, `покупали раньше ${num(c.buyers - c.newBuyers)}`) : 'покупок не было',
         seg(`регистраций ${num(c.regs)}`, `всего ${num(s.users)}`, s.bannedUsers && `в ЧС ${s.bannedUsers}`),
       ], 'Сколько разных людей оплатили заказы за период. Новые — первая оплата за всё время пришлась на этот период.'),
     ].join('');
@@ -367,6 +372,7 @@
     try {
       await stats();
       if (period === next) store.set('vaigame-adm-period', JSON.stringify(next));
+      if (tab === 'crm') crmUi.period();
     } catch (e) {
       if (period !== next) return;
       period = was;
@@ -954,6 +960,19 @@
     openOrder(id) { switchTab('orders'); $('#statusFilter').value = ''; $('#search').value = id; renderTab(); },
   });
 
+  const crmUi = window.createCrmUI({
+    esc, when, toast, rub, num, money, plural, delta, rangeText, gIcon, statQuery, me, STATUS,
+    games: () => gamesMap, active: () => tab === 'crm', openProfile: openUserModal,
+    // Подсказка ведёт в другую вкладку сразу с нужным фильтром или поиском.
+    open(go) {
+      switchTab(go.tab);
+      if (go.status != null) $('#statusFilter').value = go.status;
+      if (go.filter != null) $(go.tab === 'support' ? '#supportFilter' : '#supFilter').value = go.filter;
+      $('#search').value = go.search || '';
+      renderTab();
+    },
+  });
+
   function switchTab(next) {
     if (tab === 'support' || next === 'support') { resetSupport(); $('#search').value = ''; $('#supportFilter').value = ''; }
     tab = next;
@@ -979,6 +998,7 @@
       return;
     }
 
+    if (tab === 'crm') return crmUi.render(box);
     if (tab === 'winter') return window.renderWinterAdmin({ box, esc, rub, toast, STATUS, current:()=>tab==='winter', stats });
     if (tab === 'stock') return renderStock(box);
     if (tab === 'health') return renderHealth(box);
@@ -2376,6 +2396,7 @@
     stats(); renderTab(); toast('Обновлено');
   };
 
+  if (location.hash === '#crm') switchTab('crm'); // ссылка из сводки в Telegram
   if (location.hash === '#winter') switchTab('winter');
   if (location.hash === '#support') switchTab('support');
   if (location.hash === '#stock') switchTab('stock');

@@ -1,0 +1,30 @@
+# Расход на рекламу из Яндекс Директа для CRM в админке. Читает отчёт и пишет /var/lib/vaigame-ads/spend.json.
+# Установка: cp в /etc/systemd/system, настройки — /etc/vaigame-ads/config.json (логин кабинета и номера кампаний, без ключей).
+[Unit]
+Description=Vaigame: расход на рекламу для CRM
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+# Ключ видит только этот процесс: сайту он не нужен.
+LoadCredential=direct-token:/root/.yandex_direct_token_vaigame
+ExecStart=/usr/local/bin/node /opt/vaigame/app/scripts/ads-spend.mjs
+StateDirectory=vaigame-ads
+StateDirectoryMode=0755
+UMask=0022
+NoNewPrivileges=true
+CapabilityBoundingSet=
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+RestrictSUIDSGID=true
+LockPersonality=true
+SystemCallArchitectures=native
+TimeoutStartSec=900

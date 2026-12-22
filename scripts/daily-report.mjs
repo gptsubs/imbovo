@@ -345,7 +345,9 @@ const ADMIN_ACT = { 'order.status': 'статус заказа', 'order.code': '
   'suppliers.auto': 'автозакуп вкл/выкл', 'suppliers.pick': 'поставщик товара', 'suppliers.data': 'данные от поставщика', 'suppliers.markup': 'наценка',
   'suppliers.settings': 'настройки поставщика', 'suppliers.found': 'автозакуп нашёл товар', 'health.mute': 'скрыта проблема во «Внимании»',
   'ref.settings': 'рефералы: условия', 'ref.payout': 'рефералы: выплата', 'ref.take': 'рефералы: вывод в работе', 'ref.reject': 'рефералы: отказ в выводе',
-  'user.ref': 'рефералы: пользователь', 'act.retry': 'повтор активации', 'act.reset': 'сброс активации' };
+  'user.ref': 'рефералы: пользователь', 'act.retry': 'повтор активации', 'act.reset': 'сброс активации',
+  'crm.stage': 'этап клиента в CRM', 'crm.message': 'сообщение клиенту из CRM', 'crm.focus': 'подсказка CRM скрыта/возвращена',
+  'crm.task': 'новая задача в CRM', 'crm.task.done': 'задача CRM сделана', 'crm.task.reopen': 'задача CRM снова в работе', 'crm.task.delete': 'задача CRM удалена' };
 const HEALTH = { supdown: 'поставщик не отвечает', nostock: 'нет ни у одного поставщика', nopay: 'не хватает денег на балансах поставщиков', balance: 'заканчивается баланс у поставщика', loss: 'продаём в минус', single: 'товар остался у одного поставщика', metrika: 'оплаты не уходят в Метрику', missing: 'поставщик убрал товар' };
 function compose(date, F) {
   const L = [];

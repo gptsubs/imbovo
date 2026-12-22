@@ -422,6 +422,10 @@ export function createSupport({ db, inTx, tgCall, operator, adminChat, httpError
     SELECT max(id) FROM support_messages WHERE thread_id=t.id AND folded_into IS NULL)`;
   const needsReply = "t.closed=0 AND (m.side='customer' OR m.delivery='failed')";
   const count = () => db.prepare(`SELECT COUNT(*) n ${latest} WHERE ${needsReply}`).get().n;
+  // Кто ждёт ответа и с какого времени: первое сообщение клиента после последнего нашего.
+  const waiting = () => db.prepare(`SELECT t.id, coalesce((SELECT min(created_at) FROM support_messages WHERE thread_id=t.id AND side='customer'
+      AND folded_into IS NULL AND id>coalesce((SELECT max(id) FROM support_messages WHERE thread_id=t.id AND side<>'customer' AND folded_into IS NULL),0)),m.created_at) since
+    ${latest} WHERE ${needsReply}`).all();
   db.function('support_lower', value => (value || '').toLowerCase());
 
   function list(params) {
@@ -462,6 +466,14 @@ export function createSupport({ db, inTx, tgCall, operator, adminChat, httpError
     return {messages,more:rows.length>60};
   }
 
+  // Первым пишет магазин — из карточки клиента в CRM. Вызывать внутри транзакции: сообщение и запись в карточке
+  // сохраняются вместе. chat — привязанный Telegram клиента или чат его аккаунта на сайте (web:u:<id>).
+  function compose(chat, name, text) {
+    const t = db.prepare(`INSERT INTO support_threads(chat_id,order_id,name,username) VALUES(?,'',?,'')
+      ON CONFLICT(chat_id,order_id) DO UPDATE SET closed=0 RETURNING *`).get(chat, name);
+    return { thread:t.id, id:save(t,'admin',{type:'text',text},null) };
+  }
+
   function action(id, body, actor) {
     return inTx(() => {
       const t = findThread(id);
@@ -482,5 +494,5 @@ export function createSupport({ db, inTx, tgCall, operator, adminChat, httpError
   }
 
   const web=createWebSupport({db,inTx,httpError,uploads,save,history,fileOf});
-  return { web, isWeb:id=>webChat(findThread(id)?.chat_id), visit: (...args) => inTx(() => visit(...args)), receive, flush, count, list, history, action, uploads, fileOf, answerButton, replyCommand };
+  return { web, isWeb:id=>webChat(findThread(id)?.chat_id), visit: (...args) => inTx(() => visit(...args)), receive, flush, count, waiting, compose, list, history, action, uploads, fileOf, answerButton, replyCommand };
 }
