@@ -7545,7 +7545,7 @@ function serveStatic(pathname, res) {
       'Content-Type': TYPES[ext] || 'application/octet-stream',
       'Cache-Control': (ext === '.html' || ext === '.json') ? 'no-cache' : 'public, max-age=3600',
     });
-    fs.createReadStream(file).pipe(res);
+    fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
   });
 }
 function send(res, status, text) { res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end(text); }
@@ -7560,7 +7560,14 @@ const buyerAccess = !lab && process.env.BUYER_TEST==='1' && PUBLIC_URL==='https:
       return s && s.expires_at>now && s.adm_until>now && now-s.adm_seen<ADM_IDLE &&
         devices.sameClient(s,clientIp(req),uaOf(req)) && s.user_id;
     }});
-const server = http.createServer(async (req, res) => {
+// Ошибка в одном запросе не должна ронять весь сайт: без catch она завершила бы процесс (так делал запрос «GET //»).
+const server = http.createServer((req, res) => onRequest(req, res).catch(e => {
+  const bad = e.code === 'ERR_INVALID_URL';
+  if (!bad) console.error(e);
+  if (res.headersSent) return res.destroy();
+  send(res, bad ? 400 : 500, bad ? 'Bad Request' : 'Ошибка сервера. Попробуйте ещё раз.');
+}));
+async function onRequest(req, res) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   const url = new URL(req.url, 'http://x');
@@ -7630,7 +7637,7 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify({ error: status === 500 ? 'Ошибка сервера. Попробуйте ещё раз.' : e.message, ...(status !== 500 && e.apiCode ? { code: e.apiCode } : {}) }));
   }
-});
+}
 
 // Сбросить приложение-аутентификатор админа (потерял телефон и резервные коды): node server.js reset-2fa <email | id>
 // Все сеансы этого пользователя завершаются, после входа он подключит приложение заново.
