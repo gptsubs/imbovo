@@ -1573,7 +1573,7 @@
             </div>` : ''}
           </td>
           <td>${esc(gamesMap[r.gameId]?.name || r.gameId)}<small class="mono">${esc(r.orderId)}</small></td>
-          <td><button type="button" class="user-link" data-uid="${r.userId}">${esc(r.userName)}</button><small>${esc(r.userEmail || 'id ' + r.userId)}</small></td>
+          <td><button type="button" class="user-link" data-uid="${r.userId}">${esc(r.userName)}</button><small>${esc(r.userEmail || 'id ' + r.userId)}</small>${r.anonymous ? '<span class="adm-pill" title="На сайте вместо имени и фото — «Анонимный покупатель»">на сайте анонимно</span>' : ''}</td>
           <td style="text-align:right">
             <div class="rv-actions">
               <button type="button" class="adm-btn adm-btn-sm${r.reply ? '' : ' adm-btn-accent'}" data-rv-reply="${r.id}">${r.reply ? 'Изменить ответ' : 'Ответить'}</button>
@@ -2333,6 +2333,7 @@
     replyReview = r;
     const gameName = gamesMap[r.gameId]?.name || r.gameId;
     $('#rrMeta').textContent = `${'★'.repeat(r.rating)} · ${r.userName} · ${gameName} (${r.orderId})`;
+    $('#rrAnon').hidden = !r.anonymous;
     const qEl = $('#rrQuote');
     qEl.textContent = r.text || 'Оценка без комментария';
     qEl.classList.toggle('is-empty', !r.text);

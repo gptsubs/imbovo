@@ -1937,7 +1937,7 @@
             ${o.hasCode && !['canceled', 'refunded'].includes(o.status) ? (o.code
               ? `<div class="code-box"><span>Ваш код</span><code class="ym-hide-content">${esc(o.code)}</code><button class="btn-line" data-copy="${esc(o.id)}" type="button">Копировать</button><small>Открыт ${fmtDate(o.codeRevealedAt)}</small></div>`
               : `<div class="code-box locked"><span>Код готов</span><button class="cta" data-reveal="${esc(o.id)}" type="button">Получить код</button><small>${o.winterPrize ? 'Код приза сохранится в этом заказе.' : 'Пока код не открыт, деньги можно вернуть через поддержку.'}</small></div>`) : ''}
-            ${o.review ? `<div class="my-rv">${starsHtml(o.review.rating)}<span>${o.review.hidden ? 'Ваш отзыв скрыт модератором' : o.review.text ? esc(o.review.text.length > 90 ? o.review.text.slice(0, 90) + '…' : o.review.text) : 'Ваша оценка'}</span><button type="button" data-review="${esc(o.id)}">Изменить</button></div>${o.review.reply && !o.review.hidden ? rvReplyHtml(o.review.reply, 'my-rv-reply') : ''}` : ''}
+            ${o.review ? `<div class="my-rv">${starsHtml(o.review.rating)}${o.review.anonymous && !o.review.hidden ? '<em>анонимно</em>' : ''}<span>${o.review.hidden ? 'Ваш отзыв скрыт модератором' : o.review.text ? esc(o.review.text.length > 90 ? o.review.text.slice(0, 90) + '…' : o.review.text) : 'Ваша оценка'}</span><button type="button" data-review="${esc(o.id)}">Изменить</button></div>${o.review.reply && !o.review.hidden ? rvReplyHtml(o.review.reply, 'my-rv-reply') : ''}` : ''}
             <div class="act">
               ${o.status==='pending' && !o.cartId && o.bonus ? `<button type="button" class="btn-line" data-freebonus="${esc(o.id)}">Отменить и вернуть бонусы</button>` : ''}
               ${o.status === 'pending' && !o.cartId && !payingSince(o) ? `<button class="btn-line" data-pay="${esc(o.id)}" type="button">Оплатить</button>` : ''}
@@ -2270,7 +2270,7 @@
     return `<article class="rv">
       <div class="rv-top">${starsHtml(r.rating)}<small>${fmtDay(r.createdAt)}</small></div>
       ${r.text ? `<p>${esc(r.text)}</p>` : '<p class="rv-empty">Оценка без комментария</p>'}
-      <div class="who"><span class="ava">${avaHtml({ name: r.userName, avatar: r.avatar })}</span><div><b>${esc(r.userName)}</b>
+      <div class="who"><span class="ava${r.anonymous ? ' ava-anon' : ''}">${r.anonymous ? '<svg class="i"><use href="#i-user"/></svg>' : avaHtml({ name: r.userName, avatar: r.avatar })}</span><div><b>${esc(r.userName)}</b>
         <small>${showGame && g ? `<a ${PO.gameLink(g)}>${esc(g.name)}</a>${item ? ' · ' : ''}` : ''}${esc(item)}</small></div></div>
       ${rvReplyHtml(r.reply)}
       ${user?.isAdmin ? `<div class="rv-mod-act"><button type="button" class="rv-mod-btn" data-mod-reply="${esc(r.id)}">${r.reply ? 'Изменить ответ модератора' : 'Ответить от Vaigame'}</button></div>` : ''}
@@ -2407,7 +2407,8 @@
       <p class="sub-t">${esc(order.title)} · заказ <b>${esc(order.id)}</b></p>
       <div class="star-pick" id="starPick" role="radiogroup" aria-label="Оценка">${[1, 2, 3, 4, 5].map(i => `<button type="button" data-r="${i}" role="radio" aria-label="${i} из 5">★</button>`).join('')}<span id="starHint"></span></div>
       <label class="field rv-field"><span>Комментарий — необязательно</span><textarea id="rvText" maxlength="1000" rows="4" placeholder="Как всё прошло? Быстро ли пришло?">${esc(order.review?.text || '')}</textarea></label>
-      <p class="note">Отзыв увидят все: на странице игры и в общем списке. Имя и фото — из вашего профиля.</p>
+      <label class="rv-anon"><input type="checkbox" id="rvAnon"${order.review?.anonymous ? ' checked' : ''}><span>Оставить анонимно</span></label>
+      <p class="note" id="rvNote"></p>
       <p class="err" id="rvErr" hidden></p>
       <button class="cta" id="rvSend" type="button" style="width:100%;margin-top:14px">Опубликовать</button>`;
     const paint = n => {
@@ -2420,12 +2421,20 @@
     });
     $('#starPick').onmouseleave = () => paint(rating);
     paint(rating);
+    // Подпись под формой говорит, как отзыв подпишут: именем из профиля или «Анонимный покупатель».
+    const anonNote = () => {
+      $('#rvNote').textContent = 'Отзыв увидят все: на странице игры и в общем списке. ' + ($('#rvAnon').checked
+        ? 'Вместо имени и фото будет «Анонимный покупатель». Поддержка видит, к какому заказу отзыв.'
+        : 'Имя и фото — из вашего профиля.');
+    };
+    $('#rvAnon').onchange = anonNote;
+    anonNote();
     $('#payModal').hidden = false;
     $('#rvSend').onclick = async () => {
       if (!rating) { $('#rvErr').textContent = 'Поставьте оценку от 1 до 5 звёзд.'; $('#rvErr').hidden = false; return; }
       const btn = $('#rvSend'); btn.disabled = true;
       try {
-        await API.reviewOrder(order.id, rating, $('#rvText').value);
+        await API.reviewOrder(order.id, rating, $('#rvText').value, $('#rvAnon').checked);
         $('#payModal').hidden = true;
         toast('Спасибо за отзыв!');
         renderAccount(); loadHomeReviews();
@@ -2708,7 +2717,7 @@
     $('#payBody').innerHTML = `
       <button type="button" class="icon-btn x" data-close aria-label="Закрыть"><svg class="i"><use href="#i-x"/></svg></button>
       <h2>Как вас называть?</h2>
-      <p class="sub-t">Имя или ник видно в профиле и в ваших отзывах.</p>
+      <p class="sub-t">Имя или ник видно в профиле и в ваших отзывах. Отзыв можно оставить и анонимно.</p>
       <form id="nameForm" novalidate>
         <label class="field"><span>Имя или ник</span><input id="nameInput" maxlength="40" autocomplete="nickname" spellcheck="false" value="${esc(user.name || '')}"></label>
         <p class="err" id="nameErr" hidden></p>

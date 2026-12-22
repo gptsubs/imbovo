@@ -215,7 +215,7 @@ window.API = (function () {
         const revs = new Map((s.reviews || []).map(r => [r.orderId, r]));
         return { orders: s.orders.filter(o => o.userId === me.id).map(o => {
           const t = tick(o, s), r = revs.get(t.id);
-          return { ...t, review: r ? { rating: r.rating, text: r.text, hidden: !!r.hidden, reply: r.reply || null } : null };
+          return { ...t, review: r ? { rating: r.rating, text: r.text, hidden: !!r.hidden, anonymous: !!r.anonymous, reply: r.reply || null } : null };
         }).reverse() };
       }
       case 'POST orders': {
@@ -303,7 +303,9 @@ window.API = (function () {
         const dist = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
         all.forEach(r => (dist[r.rating] = (dist[r.rating] || 0) + 1));
         const avg = all.length ? Math.round(all.reduce((a, r) => a + r.rating, 0) / all.length * 10) / 10 : null;
-        return { total: all.length, avg, dist, reviews: all.slice(offset, offset + limit) };
+        // Анонимный отзыв наружу уходит без имени, почты и фото автора — как на сервере.
+        const pubRv = r => (r.anonymous ? { ...r, userName: 'Анонимный покупатель', userEmail: null, userId: null, avatar: null } : r);
+        return { total: all.length, avg, dist, reviews: all.slice(offset, offset + limit).map(pubRv) };
       }
       case 'POST orders/:id/review': {
         if (!me) fail('Войдите в аккаунт.');
@@ -314,9 +316,10 @@ window.API = (function () {
         const text = String(body.text || '').trim().slice(0, 1000);
         s.reviews = s.reviews || [];
         const ex = s.reviews.find(r => r.orderId === o.id);
-        if (ex) { ex.rating = rating; ex.text = text; ex.edited = true; }
-        else s.reviews.push({ id: Date.now(), orderId: o.id, userId: me.id, userName: me.name, userEmail: me.email || null, gameId: o.gameId, title: o.title, rating, text, hidden: false, createdAt: new Date().toISOString(), edited: false, reply: null, replyBy: null });
-        save(s); return { review: { rating, text } };
+        const anon = typeof body.anonymous === 'boolean' ? body.anonymous : null;
+        if (ex) { ex.rating = rating; ex.text = text; ex.edited = true; if (anon !== null) ex.anonymous = anon; }
+        else s.reviews.push({ id: Date.now(), orderId: o.id, userId: me.id, userName: me.name, userEmail: me.email || null, gameId: o.gameId, title: o.title, rating, text, anonymous: !!anon, hidden: false, createdAt: new Date().toISOString(), edited: false, reply: null, replyBy: null });
+        save(s); return { review: { rating, text, anonymous: !!(ex ? ex.anonymous : anon) } };
       }
       case 'GET admin/reviews': {
         const q = (qs.get('q') || '').toLowerCase(), filter = qs.get('filter') || '';
@@ -404,7 +407,7 @@ window.API = (function () {
     orderAct: id => call('GET', `orders/${encodeURIComponent(id)}/act`),
     actStep: (id, b) => call('POST', `orders/${encodeURIComponent(id)}/act`, b),
     reviews: (params = {}) => call('GET', `reviews?${new URLSearchParams(params)}`),
-    reviewOrder: (id, rating, text) => call('POST', `orders/${encodeURIComponent(id)}/review`, { rating, text }),
+    reviewOrder: (id, rating, text, anonymous) => call('POST', `orders/${encodeURIComponent(id)}/review`, { rating, text, anonymous: !!anonymous }),
     providers: () => booted('providers', () => call('GET', 'auth/providers')),
     // Быстрый вход: на сервере — переход к Google/Discord/Steam/Telegram, в демо — имитация.
     oauth: async provider => {

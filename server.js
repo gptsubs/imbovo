@@ -4482,9 +4482,13 @@ function verifyTelegram(data) {
 const tgSeen = new Map();
 
 // ───────── Отзывы ─────────
+// Анонимный отзыв: на сайте вместо имени и фото автора — «Анонимный покупатель». Кто написал, видит только админка:
+// отзыв привязан к заказу, по нему разбирают жалобы.
+const ANON_NAME = 'Анонимный покупатель';
 const publicReview = r => ({
   id: r.id, rating: r.rating, text: r.text, gameId: r.game_id, title: r.title || null,
-  userName: r.user_name || 'Покупатель', avatar: r.avatar ? `avatars/${r.avatar}` : null,
+  userName: r.anonymous ? ANON_NAME : r.user_name || 'Покупатель', avatar: !r.anonymous && r.avatar ? `avatars/${r.avatar}` : null,
+  anonymous: !!r.anonymous,
   createdAt: r.created_at, edited: r.updated_at !== r.created_at,
   reply: r.reply_text ? { text: r.reply_text, at: r.reply_at || null } : null,
 });
@@ -6817,10 +6821,14 @@ const routes = {
     const rating = Math.round(Number(body.rating));
     if (!(rating >= 1 && rating <= 5)) throw httpError(400, 'Поставьте оценку от 1 до 5 звёзд.');
     const text = String(body.text || '').replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim().slice(0, 1000);
-    db.prepare(`INSERT INTO reviews (order_id, user_id, game_id, rating, text) VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT(order_id) DO UPDATE SET rating = excluded.rating, text = excluded.text, updated_at = datetime('now')`)
-      .run(o.id, user.id, o.game_id, rating, text);
-    return { review: { rating, text } };
+    // Галочки в запросе нет (страница открыта со старым скриптом) — при правке отзыва анонимность не трогаем.
+    const anon = typeof body.anonymous === 'boolean' ? (body.anonymous ? 1 : 0) : null;
+    db.prepare(`INSERT INTO reviews (order_id, user_id, game_id, rating, text, anonymous) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(order_id) DO UPDATE SET rating = excluded.rating, text = excluded.text,
+        anonymous = COALESCE(?, reviews.anonymous), updated_at = datetime('now')`)
+      .run(o.id, user.id, o.game_id, rating, text, anon ?? 0, anon);
+    const saved = db.prepare('SELECT anonymous FROM reviews WHERE order_id = ?').get(o.id);
+    return { review: { rating, text, anonymous: !!saved.anonymous } };
   },
 
   'GET /api/admin/reviews': ({ user, url }) => {
@@ -6838,6 +6846,7 @@ const routes = {
     return {
       reviews: rows.map(r => ({
         ...publicReview(r),
+        userName: r.user_name || 'Покупатель', avatar: r.avatar ? `avatars/${r.avatar}` : null, // и у анонимного отзыва
         orderId: r.order_id,
         userId: r.user_id,
         userEmail: r.user_email,
@@ -7075,7 +7084,7 @@ const routes = {
 
   'GET /api/orders': ({ user }) => {
     requireUser(user);
-    const revs = new Map(db.prepare('SELECT order_id, rating, text, hidden, reply_text, reply_at FROM reviews WHERE user_id = ?').all(user.id).map(r => [r.order_id, r]));
+    const revs = new Map(db.prepare('SELECT order_id, rating, text, hidden, anonymous, reply_text, reply_at FROM reviews WHERE user_id = ?').all(user.id).map(r => [r.order_id, r]));
     // Граница истории не должна обрезать последнюю корзину посередине.
     const history = db.prepare(`SELECT * FROM orders WHERE user_id=? AND coalesce(cart_id,id) IN (
       SELECT coalesce(cart_id,id) FROM orders WHERE user_id=? ORDER BY created_at DESC,rowid DESC LIMIT 100
@@ -7088,6 +7097,7 @@ const routes = {
           rating: r.rating,
           text: r.text,
           hidden: !!r.hidden,
+          anonymous: !!r.anonymous,
           reply: r.reply_text ? { text: r.reply_text, at: r.reply_at || null } : null,
         } : null,
       };
@@ -8338,6 +8348,16 @@ function migrate() {
       CREATE INDEX IF NOT EXISTS metrika_conv_status ON metrika_conv(status);
       CREATE INDEX IF NOT EXISTS metrika_conv_upload ON metrika_conv(upload_id);
       PRAGMA user_version = 19;
+      COMMIT;
+    `);
+  }
+  if (version < 20) {
+    // v20: анонимные отзывы. anonymous = 1 — на сайте вместо имени и фото автора «Анонимный покупатель».
+    const cols = new Set(db.prepare('PRAGMA table_info(reviews)').all().map(c => c.name));
+    db.exec(`
+      BEGIN;
+      ${cols.has('anonymous') ? '' : 'ALTER TABLE reviews ADD COLUMN anonymous INTEGER NOT NULL DEFAULT 0;'}
+      PRAGMA user_version = 20;
       COMMIT;
     `);
   }

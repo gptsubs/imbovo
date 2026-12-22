@@ -343,6 +343,8 @@ svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-widt
 .rv p{line-height:1.55;font-size:15.5px}
 .rv .who{display:flex;align-items:center;gap:10px;margin-top:auto;font-size:14px}
 .rv .who .ava{width:36px;height:36px}
+.rv .who .ava-anon{background:var(--chip);color:var(--muted)}
+.rv .who .ava-anon svg.i{width:19px;height:19px}
 .rv .who small{display:block;color:var(--muted);font-size:12.5px}
 
 .faq{display:grid;grid-template-columns:1fr 1.6fr;gap:40px}
@@ -680,6 +682,10 @@ footer{container-type:inline-size;margin-top:72px;background:var(--panel);color:
 .order .my-rv{grid-column:2/-1;display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;font-size:14px}
 .order .my-rv span:not(.stars){color:var(--muted);flex:1;min-width:0;overflow-wrap:anywhere}
 .order .my-rv button{font-weight:600;color:var(--lime-2);font-size:13.5px}
+.order .my-rv em{font-style:normal;font-size:12px;font-weight:600;color:var(--muted);border:1px solid var(--line);border-radius:99px;padding:1px 8px;white-space:nowrap}
+.rv-anon{display:flex;align-items:center;gap:10px;margin-top:12px;font-size:15px;color:var(--ink);cursor:pointer}
+.rv-anon input{width:20px;height:20px;accent-color:var(--lime-2);flex:none}
+.rv-anon+.note{margin-top:8px}
 .order .act .rv-btn{border-color:#ffb020;color:inherit}
 .rv-reply,.order .my-rv-reply{padding:12px 14px;border-radius:16px;background:color-mix(in srgb,var(--lime) 7%,var(--surface));border:1px solid color-mix(in srgb,var(--lime) 24%,var(--line));border-left:3px solid var(--lime);display:flex;flex-direction:column;gap:6px}
 .order .my-rv-reply{grid-column:2/-1}
@@ -762,6 +768,8 @@ footer{container-type:inline-size;margin-top:72px;background:var(--panel);color:
   .claim-hint{grid-column:1/-1;margin-top:4px}
   .order .sumo,.order .st{justify-self:start;grid-column:2}
   .order .code-box,.order .act,.order .my-rv,.order .my-rv-reply,.order .track{grid-column:1/-1}
+  .order .my-rv em~span:not(.stars){flex-basis:100%;order:1}
+  .order .my-rv em~button{margin-left:auto}
 }
 @media (max-width:560px){
   /* Окно входа прижато кверху: кнопка остаётся над клавиатурой */
