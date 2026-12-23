@@ -186,7 +186,7 @@ export function attention({ t, people, rows, waits, all, F, talk, issues = [], t
   }
   // Платёжка и магазин расходятся. Деньги пришли, а заказ или баланс этого не знает: вторая оплата по старой ссылке, отменённый заказ, другая сумма.
   // Или деньги вернули в кабинете платёжки, а заказ остался оплаченным.
-  const byPay = new Map(), NOW = { pending: 'ждёт оплату', canceled: 'отменён', refunded: 'закрыт как возврат', paid: 'оплачен', processing: 'в работе', done: 'выполнен' };
+  const byPay = new Map(), NOW = { pending: 'ждёт оплату', canceled: 'уже закрыт', refunded: 'закрыт как возврат', paid: 'оплачен', processing: 'в работе', done: 'выполнен' };
   for (const r of all) if (r.payment) byPay.set(r.payment, [...(byPay.get(r.payment) || []), r]);
   for (const [ref, bills] of F.invoices) for (const i of bills) {
     const top = F.topups?.get(ref), o = top || F.orders?.get(ref), list = byPay.get(i.id) || [], undone = list.find(r => r.undone), own = !!top && top.status === 'paid' && top.payment === i.id;

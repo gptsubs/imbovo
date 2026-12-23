@@ -400,7 +400,7 @@ export function createCrm({ db, inTx, httpError, sourceOf, games, visits, spend 
       id: p.id, name: p.name, email: p.email || null, telegram: telegram && !!p.tg, kind: p.kind, out: p.out, idle: p.idle, problem: problem(p, d),
       buys: p.buys.length, spent: sum(p.buys, b => b.sum) * 100, result: sum(p.all, b => b.result), known: sum(p.buys, b => b.known), orders: sum(p.buys, b => b.lines.filter(l => l.row && !l.row.full).length),
       drop: p.drop && { key: p.drop.key, sum: p.drop.sum * 100, at: iso(p.drop.at), title: p.drop.title, tries: p.drop.tries.length, cat: CATS[p.drop.cat] },
-      last: last && { id: last.id, title: last.title, sum: last.sum * 100, at: iso(last.at), paid: last.kept, status: last.lines[0].status },
+      last: last && { id: last.id, title: last.title, sum: last.sum * 100, at: iso(last.at), paid: last.kept, status: last.gone ? 'unpaid' : last.lines[0].status },
       source: src.group, sourceBy: src.by, at: iso(p.at), seen: iso(p.seen), stage: p.stage, owner: p.owner, nextOn: p.nextOn || null,
     };
   }
@@ -426,7 +426,7 @@ export function createCrm({ db, inTx, httpError, sourceOf, games, visits, spend 
     const log = [
       { at: iso(p.at), kind: 'reg' },
       ...p.all.map(b => ({ at: iso(b.at), kind: 'order', id: b.id, sum: b.sum * 100, paid: b.kept, back: b.paid && !b.kept, paidAt: iso(b.paidAt), result: b.known === b.lines.filter(l => l.row && !l.row.full).length && b.kept ? b.result : null, cat: catOf.has(b.id) ? CATS[catOf.get(b.id)] : null, lost: LOST.has(catOf.get(b.id)), stepText: b.paid ? null : b.try.stepText,
-        lines: b.lines.map(l => ({ id: l.id, title: l.title, sum: l.sum * 100, status: l.status })) })),
+        lines: b.lines.map(l => ({ id: l.id, title: l.title, sum: l.sum * 100, status: b.gone ? 'unpaid' : l.status })) })),
       ...q('SELECT created_at, rating, text FROM reviews WHERE user_id=?').all(p.id).map(r => ({ at: iso(ms(r.created_at)), kind: 'review', rating: r.rating, text: r.text })),
       ...q(`SELECT m.id, m.side, m.type, m.text, m.delivery, m.created_at, m.thread_id FROM support_messages m JOIN support_threads t ON t.id=m.thread_id
         WHERE m.folded_into IS NULL AND t.chat_id IN (?, ?) ORDER BY m.id DESC LIMIT 60`).all(p.tg || '-', 'web:u:' + p.id)

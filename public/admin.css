@@ -63,7 +63,7 @@ body.adm{min-height:100vh}
 
 .stsel{height:32px;border-radius:10px;border:1px solid var(--line);padding:0 8px;font-weight:600;font-size:13px;background:var(--surface)}
 .stsel.s-pending{color:var(--warn)}.stsel.s-paid,.stsel.s-processing{color:var(--lime-2)}
-.stsel.s-done{color:var(--ok)}.stsel.s-canceled,.stsel.s-refunded{color:var(--danger)}
+.stsel.s-done{color:var(--ok)}.stsel.s-canceled,.stsel.s-refunded{color:var(--danger)}.stsel.s-unpaid{color:var(--muted)}
 
 /* ───────── Каталог / Товары и цены ───────── */
 .cat-list{display:flex;flex-direction:column;gap:10px}

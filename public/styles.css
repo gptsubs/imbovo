@@ -886,7 +886,7 @@ footer{container-type:inline-size;margin-top:72px;background:var(--panel);color:
 .st.wd-processing{background:color-mix(in srgb,var(--lime) 14%,transparent);color:var(--lime-2)}
 .st.wd-paid{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
 .st.wd-rejected{background:color-mix(in srgb,var(--danger) 16%,transparent);color:var(--danger)}
-.st.wd-canceled{color:var(--muted)}
+.st.wd-canceled,.st.unpaid{color:var(--muted)}
 .inv-friends{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;margin-top:14px}
 .inv-friends>div{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:14px 16px;min-width:0}
 .inv-friends b{display:block}

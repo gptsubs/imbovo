@@ -9,7 +9,7 @@
     const d = new Date(/Z|T/.test(s) ? s : s.replace(' ', 'T') + 'Z');
     return d.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   };
-  const STATUS = { pending: 'Ждёт оплаты', paid: 'Оплачен', processing: 'Выдаётся', done: 'Выполнен', canceled: 'Отменён', refunded: 'Возврат' };
+  const STATUS = { pending: 'Ждёт оплаты', unpaid: 'Не оплачен', paid: 'Оплачен', processing: 'Выдаётся', done: 'Выполнен', canceled: 'Отменён', refunded: 'Возврат' };
   const PROV = { google: 'Google', discord: 'Discord', steam: 'Steam', telegram: 'Telegram' };
   const SUP_ST = { creating: 'создаём заказ', pending: 'в очереди', processing: 'выполняет', completed: 'выдал', failed: 'ошибка', cancelled: 'отменил', refunded: 'вернул деньги', error: 'не закуплен' };
   const SUP_CLS = { completed: 'ok', failed: 'bad', cancelled: 'bad', refunded: 'bad', error: 'bad' };
@@ -69,7 +69,9 @@
   // Ключ операции с балансом: повтор после обрыва связи с той же суммой и причиной не начислит второй раз.
   let balPending = null;
   // «Ждёт оплаты» — только у неоплаченного заказа: вернуть в него нельзя (сервер такой переход тоже не примет).
-  const stOptions = cur => Object.entries(STATUS).filter(([k]) => k !== 'pending' || cur === 'pending')
+  // «Не оплачен» магазин ставит сам, это уже закрытый заказ: отменять его незачем.
+  const seenStatus = o => o.unpaid ? 'unpaid' : o.status;
+  const stOptions = cur => Object.entries(STATUS).filter(([k]) => k === cur || k !== 'pending' && k !== 'unpaid' && !(k === 'canceled' && cur === 'unpaid'))
     .map(([k, v]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${v}</option>`).join('');
   const statusToast = (id, st, r) => toast(`${id}: ${STATUS[st]}${r && r.refunded ? ` · ${rub(r.refunded)} вернули на баланс` : ''}`);
   const gIcon = g => g?.iconUrl || (g?.icon ? 'assets/games/' + g.icon : 'assets/icon.svg');
@@ -500,7 +502,7 @@
     const cut = (key, rows) => statMore[key] ? rows : rows.slice(0, LIM);
     const empty = t => `<p class="empty st-empty">${t}</p>`;
     const fulfilName = x => x.kind === 'auto' ? `Автозакуп · ${esc(x.supplierName || 'поставщик')}` : x.kind === 'wait' ? 'Закупается у поставщика' : x.kind === 'fail' ? 'Автозакуп не прошёл' : 'Без поставщика (вручную)';
-    const stOrder = ['pending', 'paid', 'processing', 'done', 'canceled', 'refunded'];
+    const stOrder = ['pending', 'unpaid', 'paid', 'processing', 'done', 'canceled', 'refunded'];
     const stRows = d.statuses.slice().sort((a, b) => stOrder.indexOf(a.status) - stOrder.indexOf(b.status));
     const created = stRows.reduce((a, x) => a + x.n, 0);
     const disc = d.discounts;
@@ -1027,7 +1029,7 @@
             : isCodeGame(o.gameId) ? `<button type="button" class="adm-btn adm-btn-sm${o.status === 'done' ? '' : ' adm-btn-accent'}" data-code="${esc(o.id)}">Выдать код</button>`
             : `<button type="button" class="adm-btn adm-btn-sm adm-btn-ghost" data-code="${esc(o.id)}" title="Выдать код вручную">+ код</button>`}</td>
           <td>${supCell(o)}</td>
-          <td><select class="stsel s-${esc(o.status)}" data-id="${esc(o.id)}">${stOptions(o.status)}</select></td></tr>`).join('')}</tbody></table>`
+          <td><select class="stsel s-${esc(seenStatus(o))}" data-id="${esc(o.id)}">${stOptions(seenStatus(o))}</select></td></tr>`).join('')}</tbody></table>`
         : '<p class="empty">Заказов не найдено.</p>'}</div>`;
       box.querySelectorAll('[data-support-order]').forEach(b => b.onclick = () => {
         switchTab('support'); $('#search').value = b.dataset.supportOrder; renderTab();
@@ -1724,7 +1726,7 @@
             <td class="mono">${esc(o.account)}</td>
             <td class="mono"><b>${rub(o.amount)}</b></td>
             <td>${when(o.createdAt)}</td>
-            <td><select class="stsel s-${esc(o.status)}" data-ust="${esc(o.id)}">${stOptions(o.status)}</select></td>
+            <td><select class="stsel s-${esc(seenStatus(o))}" data-ust="${esc(o.id)}">${stOptions(seenStatus(o))}</select></td>
           </tr>`).join('')}</tbody></table>` : '<p class="empty">Заказов пока нет.</p>'}</div>`;
 
       $('#uSaveNote').onclick = async () => {

@@ -719,13 +719,20 @@ setInterval(() => {
 }, 10 * 60_000).unref();
 
 // ───────── Заказы и платежи ─────────
-const ORDER_STATUS_RU = { pending: 'Ждёт оплаты', paid: 'Оплачен', processing: 'Выдаётся', done: 'Выполнен', canceled: 'Отменён', refunded: 'Возврат' };
+const ORDER_STATUS_RU = { pending: 'Ждёт оплаты', unpaid: 'Не оплачен', paid: 'Оплачен', processing: 'Выдаётся', done: 'Выполнен', canceled: 'Отменён', refunded: 'Возврат' };
+// «Не оплачен» — заказ, который закрыл сам магазин, не дождавшись оплаты. В базе он «canceled», как и отменённый админом:
+// для денег, бонусов и выдачи разницы нет, она только в том, что видят покупатель и админ. o — строка orders.
+const SEEN_STATUS = `CASE WHEN o.status = 'canceled'
+  AND EXISTS (SELECT 1 FROM crm_order_log l WHERE l.order_id = o.id AND l.was = 'pending' AND l.status = 'canceled')
+  AND NOT EXISTS (SELECT 1 FROM supplier_events e WHERE e.order_id = o.id AND e.kind = 'manual_status') THEN 'unpaid' ELSE o.status END`;
+const seenStatus = o => o.status === 'canceled' ? db.prepare(`SELECT ${SEEN_STATUS} s FROM orders o WHERE o.id = ?`).get(o.id).s : o.status;
 const publicOrder = o => o && ({
   id: o.id, gameId: o.game_id, packageId: o.package_id || null, title: o.title, account: o.account, amount: o.amount,
   fee: o.pay_fee || 0, payMethod: o.pay_method || null, refDisc: o.ref_disc || 0,
   ...(o.cart_id ? carts.details(o.cart_id) : {}),
   bonus: o.ny_bonus || 0, winterPrize: o.ny_award || null,
   status: o.status, createdAt: o.created_at, statusAt: o.updated_at || o.created_at,
+  ...(seenStatus(o) === 'unpaid' ? { unpaid: true } : {}),
   adjustment: adjustments.display(o),
   // Код отдаётся клиенту только после того, как он сам его открыл (POST /api/orders/:id/reveal).
   hasCode: !!o.code, codeRevealedAt: o.code_revealed_at || null,
@@ -1254,7 +1261,7 @@ async function syncOrderWithGateway(o) {
     else if (p.status === 'canceled') setStatus(o.id, 'canceled');
   }
   const row = db.prepare('SELECT * FROM orders WHERE id = ?').get(o.id);
-  if (row) Object.defineProperty(row, 'gw', { value: gw });
+  if (row) Object.defineProperty(row, 'gw', { value: row.payment_id === o.payment_id ? gw : null }); // пока спрашивали, заказу могли выставить новый счёт
   return row;
 }
 
@@ -3931,20 +3938,44 @@ const carts = createCartPayments({ db,inTx,httpError,balanceMove,balanceOf,bonus
     notify:o=>notifyCustomerOrderStatus(o,'refunded').catch(()=>{}) } });
 
 
-// Резерв бонусов снимаем лишь когда нет проходящей оплаты.
-// Возраст или недоступность выставленного счёта не означают отмену.
-function releaseWinterReservation(o, expiredInvoice=false) {
-  if (o?.cart_id || !o?.ny_bonus || o.status!=='pending' || ['BALANCE','BONUS','GIFT'].includes(o.pay_method) ||
+// Закрываем неоплаченный заказ, лишь когда заплатить по нему уже нельзя: счёта не было, или платёжка ответила,
+// что он истёк либо отклонён (gw, его ставит syncOrderWithGateway). Возраст или недоступность счёта не означают отмену.
+// Бонусы возвращает триггер ny_unreserve. Ключ повтора отпускаем: то же нажатие оформит новый заказ, а не покажет закрытый.
+function closeUnpaid(o) {
+  if (o.cart_id || o.status!=='pending' || ['BALANCE','BONUS','GIFT'].includes(o.pay_method) ||
       paymentRequests.has(o.user_id+'|'+o.id)) return false;
-  if (o.payment_id && !(expiredInvoice && ['EXPIRED','FAILED'].includes(o.gw))) return false;
-  return !!db.prepare(`UPDATE orders SET status='canceled',updated_at=datetime('now')
-    WHERE id=? AND user_id=? AND status='pending' AND ny_bonus>0 AND payment_id IS ?`)
-    .run(o.id,o.user_id,o.payment_id).changes;
+  if (o.payment_id && !['EXPIRED','FAILED'].includes(o.gw)) return false;
+  return !!db.prepare(`UPDATE orders SET status='canceled',req_key=NULL,updated_at=datetime('now')
+    WHERE id=? AND status='pending' AND payment_id IS ?`).run(o.id,o.payment_id).changes;
+}
+// Неоплаченный заказ живёт сутки, это написано в условиях: дальше цена в нём устарела, а кнопка «Оплатить» рядом
+// с давно купленным товаром — повод заплатить дважды. Сначала спрашиваем платёжку: деньги пришли — заказ уйдёт в выдачу,
+// не ответила или платёж ещё идёт — спросим в следующий раз. Не нашла свой же счёт — это сбой или чужие настройки,
+// поэтому ждём трое суток. Заказ, заведённый админом, оплачивают мимо сайта, его не трогаем.
+const olderThan = (o,days) => Date.now()-Date.parse(o.created_at+'Z') >= days*864e5;
+const unpaidClosed = () => httpError(409,'Заказ не оплачен и закрыт. Оформите его заново по сегодняшней цене.','PRICE_CHANGED');
+let closingUnpaid = false;
+async function closeOldUnpaid() {
+  if (closingUnpaid) return;
+  closingUnpaid = true;
+  try {
+    for (const o of db.prepare(`SELECT * FROM orders WHERE status='pending' AND cart_id IS NULL
+        AND created_at<=datetime('now','-24 hours') AND coalesce(payment_id,'') NOT LIKE 'manual-%'`).all()) {
+      try {
+        const fresh = await syncOrderWithGateway(o).catch(e => {
+          if (e.gatewayStatus===404 && olderThan(o,3)) return { ...o, gw:'EXPIRED' };
+          throw e;
+        });
+        if (fresh) closeUnpaid(fresh);
+      } catch (e) { console.error('close unpaid',o.id,e.message); } // один сбойный заказ не держит остальные
+    }
+  } catch (e) { console.error('close unpaid:',e.message); }
+  finally { closingUnpaid = false; }
 }
 function winterTick() {
   try {
     for (const o of db.prepare(`SELECT * FROM orders WHERE status='pending' AND ny_bonus>0
-        AND cart_id IS NULL AND payment_id IS NULL AND created_at<=datetime('now','-30 minutes') LIMIT 100`).all()) releaseWinterReservation(o);
+        AND cart_id IS NULL AND payment_id IS NULL AND created_at<=datetime('now','-30 minutes') LIMIT 100`).all()) closeUnpaid(o);
     winter.expire();
     winter.notifyBudget().catch(e=>console.error('winter budget:',e.tgStatus || e.code || 'error'));
     for (const id of winter.dispatch()) {
@@ -4257,7 +4288,7 @@ async function handleTelegramUpdate(u) {
     } else if (data === 'faq:orders') {
       const list = getCustomerOrdersByTg(cq.from.id);
       const text = list.length
-        ? `${tgEmoji('orders')} <b>Ваши последние заказы</b>\n<blockquote>` + list.map(o => `• <code>${escHtml(o.id)}</code> — ${escHtml(o.title)} (${Number(o.amount).toLocaleString('ru-RU')} ₽) · <b>${escHtml(ORDER_STATUS_RU[o.status] || o.status)}</b>`).join('\n') + '</blockquote>'
+        ? `${tgEmoji('orders')} <b>Ваши последние заказы</b>\n<blockquote>` + list.map(o => `• <code>${escHtml(o.id)}</code> — ${escHtml(o.title)} (${Number(o.amount).toLocaleString('ru-RU')} ₽) · <b>${escHtml(ORDER_STATUS_RU[seenStatus(o)] || o.status)}</b>`).join('\n') + '</blockquote>'
         : `${tgEmoji('orders')} <b>Мои заказы</b>\n<blockquote>Не нашли заказов, привязанных к этому Telegram. Если вы оформляли заказ через email/Google/Steam, пришлите номер <code>VG-...</code> — оператор проверит статус.</blockquote>`;
       await tgCall('sendMessage', { chat_id: chatId, text, parse_mode: 'HTML', disable_web_page_preview: true, reply_markup: tgMainKeyboard() });
     } else if (data.startsWith('faq:') && FAQ_ANSWERS[data.slice(4)]) {
@@ -4634,8 +4665,8 @@ function statsDetail(S, P) {
       GROUP BY kind, supplier ORDER BY revenue DESC, n DESC`, P.A, P.B)
       .map(x => ({ ...r(x), cost: Math.round(x.cost), supplierName: x.supplier ? supplierName(x.supplier) : null })),
     // Все оформленные за период заказы — и неоплаченные, и отменённые.
-    statuses: all(`SELECT o.status, COUNT(*) n, COALESCE(SUM(o.amount + COALESCE(adj.amount,0)), 0) s FROM orders o
-      LEFT JOIN order_adjustments adj ON adj.order_id=o.id AND adj.state='paid' WHERE o.created_at >= ? AND o.created_at < ? GROUP BY o.status`, P.A, P.B),
+    statuses: all(`SELECT ${SEEN_STATUS} status, COUNT(*) n, COALESCE(SUM(o.amount + COALESCE(adj.amount,0)), 0) s FROM orders o
+      LEFT JOIN order_adjustments adj ON adj.order_id=o.id AND adj.state='paid' WHERE o.created_at >= ? AND o.created_at < ? GROUP BY 1`, P.A, P.B),
     discounts: disc,
     sources: statsSources(P),
   };
@@ -5795,7 +5826,8 @@ const routes = {
 
   'GET /api/admin/support': ({ user, url }) => {
     requireAdmin(user);
-    return support.list(url.searchParams);
+    const r = support.list(url.searchParams);
+    return { ...r, threads: r.threads.map(t => t.order_status ? { ...t, order_status: seenStatus({ id: t.order_id, status: t.order_status }) } : t) };
   },
   'GET /api/admin/support/:id': ({ user, params, url }) => {
     requireAdmin(user);
@@ -5833,7 +5865,7 @@ const routes = {
       ? `SELECT o.*, u.email, u.name FROM orders o JOIN users u ON u.id = o.user_id WHERE o.status IN ('paid','processing') ORDER BY o.created_at DESC LIMIT 500`
       : status === 'supfail'
       ? `SELECT o.*, u.email, u.name FROM orders o JOIN users u ON u.id = o.user_id WHERE o.status IN ('paid','processing') AND o.sup_status IN ('error','failed','cancelled','refunded') ORDER BY o.created_at DESC LIMIT 500`
-      : `SELECT o.*, u.email, u.name FROM orders o JOIN users u ON u.id = o.user_id WHERE (? = '' OR o.status = ?) ORDER BY o.created_at DESC LIMIT 500`;
+      : `SELECT o.*, u.email, u.name FROM orders o JOIN users u ON u.id = o.user_id WHERE (? = '' OR ${SEEN_STATUS} = ?) ORDER BY o.created_at DESC LIMIT 500`;
     const exactCart = /^vc-[0-9a-f]{16}$/.test(q) && !status;
     const rows = (exactCart ? db.prepare(`SELECT o.*,u.email,u.name FROM orders o JOIN users u ON u.id=o.user_id
       WHERE o.cart_id=? ORDER BY o.rowid`).all(q.toUpperCase())
@@ -5879,6 +5911,7 @@ const routes = {
 
   'POST /api/admin/orders/:id/status': ({ user, params, body }) => {
     requireAdmin(user);
+    if (body.status === 'unpaid') throw httpError(400, '«Не оплачен» магазин ставит сам. Чтобы закрыть заказ, выберите «Отменён».');
     if (!ORDER_STATUSES.includes(body.status)) throw httpError(400, 'Неизвестный статус.');
     const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(params.id);
     if (!o) throw httpError(404, 'Заказ не найден.');
@@ -7254,7 +7287,7 @@ const routes = {
     if (!o) throw httpError(409, 'Статус изменился. Проверьте заказ.');
     if (o.cart_id) throw httpError(409,'Бонусы зарезервированы на всю корзину до завершения оплаты или истечения счёта.');
     const fresh = o.payment_id ? await syncOrderWithGateway(o) : o;
-    if (fresh && !['refunded','canceled'].includes(fresh.status) && !releaseWinterReservation(fresh,true)) {
+    if (fresh && !['refunded','canceled'].includes(fresh.status) && !closeUnpaid(fresh)) {
       throw httpError(409, 'Счёт оплачен или ещё действует. Проверьте статус позже.');
     }
     return { wallet:winter.bonus.balance(user.id) };
@@ -7263,6 +7296,7 @@ const routes = {
     if (rateLimited(req, 'order-pay', 20)) throw tooMany();
     let o = db.prepare('SELECT * FROM orders WHERE id = ? AND user_id = ?').get(params.id, user.id);
     if (!o) throw httpError(404, 'Заказ не найден.');
+    if (seenStatus(o) === 'unpaid') throw unpaidClosed();
     if (o.status !== 'pending') throw httpError(400, ['canceled', 'refunded'].includes(o.status) ? 'Заказ отменён — оплатить его нельзя.' : 'Заказ уже оплачен.');
     if (o.cart_id) {
       const paid = await carts.resume(o.cart_id);
@@ -7317,6 +7351,7 @@ const routes = {
           throw httpError(409, 'Платёж уже обрабатывается. Проверьте статус в «Моих покупках» через пару минут.');
         }
       }
+      if (olderThan(o,1)) throw unpaidClosed(); // сутки вышли: новый счёт по старой цене не выставляем, заказ закроет ближайшая проверка
       await verify();
       // Уникальный order_id на каждую попытку оплаты (cisPay отклоняет дубликат order_id ошибкой 400).
       const attemptId = `${o.id}-${Date.now().toString(36)}`;
@@ -7790,6 +7825,9 @@ if (lab) {
   for (const { id } of db.prepare("SELECT id FROM orders WHERE status='pending' AND cart_id IS NULL AND pay_method='BONUS' AND amount=0 AND ny_bonus>0").all()) onOrderPaid(id,'bonus-' + id);
   winterTick();
   setInterval(winterTick, 60e3).unref();
+  // Неоплаченные заказы старше суток — при запуске и раз в 10 минут. Отдельно от сверки свежих оплат: её это не задерживает.
+  closeOldUnpaid();
+  setInterval(closeOldUnpaid, 10 * 60e3).unref();
   // Заказ с баланса, по которому деньги уже списаны, а статус не успел стать «Оплачен» (сервер упал между двумя шагами), — доводим.
   for (const { id } of db.prepare(`SELECT id FROM orders o WHERE status = 'pending' AND cart_id IS NULL AND pay_method = 'BALANCE' AND EXISTS (SELECT 1 FROM balance_tx t WHERE t.kind = 'order' AND t.ref = o.id)`).all()) onOrderPaid(id, 'balance');
   // «Пригласи друга»: сверка начислений и зачисление после ожидания — при запуске и раз в 10 минут.
@@ -7846,7 +7884,7 @@ if (lab) {
         await carts.reconcile();
         const rows = db.prepare(`SELECT * FROM orders WHERE status = 'pending' AND cart_id IS NULL AND payment_id IS NOT NULL AND updated_at >= datetime('now', '-3 hours')`).all();
         for (const o of rows) await syncOrderWithGateway(o).then(fresh => {
-          if (fresh?.ny_bonus && fresh.payment_id===o.payment_id) releaseWinterReservation(fresh,true);
+          if (fresh?.ny_bonus && fresh.payment_id===o.payment_id) closeUnpaid(fresh);
         }).catch(e => console.error('reconcile', o.id, e.message));
         const tops = db.prepare(`SELECT * FROM topups WHERE status = 'pending' AND payment_id IS NOT NULL AND updated_at >= datetime('now', '-3 hours')`).all();
         for (const t of tops) await syncTopupWithGateway(t).catch(e => console.error('reconcile', t.id, e.message));

@@ -1889,8 +1889,8 @@
     if (['refund','refunding'].includes(o.adjustment?.state)) return '<span class="st act">Запрошен возврат</span>';
     const paying = !!payingSince(o) || (actOpen(o) && o.act.state === 'prep');
     if (actTurn(o)) return `<span class="st act">Ждёт активации</span>`;
-    const label = paying ? (o.winterPrize ? 'Готовим приз' : 'Обработка платежа') : actOpen(o) ? (o.act.state === 'failed' ? 'Разбираемся' : 'Активация') : ST[o.status] || o.status;
-    return `<span class="st ${paying ? 'paying' : o.status}">${inWork(o) ? '<span class="spinner"></span>' : ''}${label}</span>`;
+    const label = paying ? (o.winterPrize ? 'Готовим приз' : 'Обработка платежа') : actOpen(o) ? (o.act.state === 'failed' ? 'Разбираемся' : 'Активация') : o.unpaid ? 'Не оплачен' : ST[o.status] || o.status;
+    return `<span class="st ${paying ? 'paying' : o.unpaid ? 'unpaid' : o.status}">${inWork(o) ? '<span class="spinner"></span>' : ''}${label}</span>`;
   }
   // Ход заказа с активацией на сайте: обработка платежа (на деле покупаем код) → активация (вход и подключение) → готово.
   function actTrackHtml(o) {
@@ -1995,6 +1995,7 @@
             <div class="act">
               ${o.status==='pending' && !o.cartId && o.bonus ? `<button type="button" class="btn-line" data-freebonus="${esc(o.id)}">Отменить и вернуть бонусы</button>` : ''}
               ${o.status === 'pending' && !o.cartId && !payingSince(o) ? `<button class="btn-line" data-pay="${esc(o.id)}" type="button">Оплатить</button>` : ''}
+              ${o.unpaid && g ? `<a class="btn-line" href="${esc(PO.gameUrl(g, o.packageId))}">Заказать снова</a>` : ''}
               <a class="btn-line" href="#support" data-chat-link data-chat-order="${esc(o.id)}">Поддержка</a>
             </div>
           </div>`;
@@ -2085,6 +2086,7 @@
           if (actOpen(r.order)) { openAct = r.order; autoAct = null; }
           const st = r.order?.status;
           if (!openAct) toast(st === 'pending' ? `Платёж по заказу ${paidId} обрабатывается — статус обновится сам`
+            : r.order?.unpaid ? `Заказ ${paidId} не оплачен и закрыт. Если деньги списались, напишите в поддержку — вернём.`
             : st === 'canceled' ? `Заказ ${paidId} отменён. Если деньги списались, напишите в поддержку — вернём.`
             : st === 'refunded' ? `По заказу ${paidId} оформлен возврат.`
             : `Оплата по заказу ${paidId} получена!`);
