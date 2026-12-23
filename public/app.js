@@ -933,6 +933,7 @@
     try {
       const r = await API.revealCode(order.id);
       $('#payModal').hidden = true;
+      codeOut = order.id;
       toast('Код открыт');
       renderAccount();
       return r;
@@ -1007,6 +1008,53 @@
   };
   $('#dueX').onclick = () => { store.set(DUE_HIDE, due.id); setDue(null); };
 
+  // ───────── Просьба об отзыве ─────────
+  // Пять звёзд в заказе и в окне «Готово!»: нажатие открывает форму с уже выбранной оценкой.
+  // Оценить можно любой выполненный заказ. Код уже открыт — спрашиваем про него.
+  const asked = new Map();
+  const codeWaits = o => o.hasCode && !o.code; // код выдан, но покупатель его ещё не забрал
+  function askHtml(o) {
+    if (o.status !== 'done' || o.review) return '';
+    asked.set(o.id, o);
+    return `<div class="rv-ask" data-ask="${esc(o.id)}">
+      <p>${o.code ? '<b>Код подошёл?</b> Поставьте оценку' : `<b>${o.winterPrize ? 'Как вам приз?' : 'Как прошла покупка?'}</b>`}</p>
+      <div class="ask-stars" role="group" aria-label="Оценка">${[1, 2, 3, 4, 5].map(n =>
+        `<button type="button" data-rate="${n}" aria-label="${n} из 5"><svg class="i" aria-hidden="true"><use href="#i-star"/></svg></button>`).join('')}</div>
+    </div>`;
+  }
+  let star = null, starAt = -Infinity;
+  // Двойное нажатие по звезде: второе пришлось бы уже на форму или на фон за ней, поэтому его пропускаем.
+  document.addEventListener('click', e => { if (performance.now() - starAt < 400) { e.preventDefault(); e.stopPropagation(); } }, true);
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-rate]');
+    if (!b) return;
+    showReviewForm(asked.get(b.closest('[data-ask]').dataset.ask), Number(b.dataset.rate));
+    star = b; starAt = performance.now();
+  });
+  // Форму закрыли — курсор возвращается на ту же звезду: это важно тем, кто ходит по странице с клавиатуры.
+  new MutationObserver(() => {
+    if (!$('#payModal').hidden) return;
+    if (star?.isConnected) star.focus({ preventScroll: true });
+    star = null;
+  }).observe($('#payModal'), { attributes: true, attributeFilter: ['hidden'] });
+  // Привлечь внимание к просьбе в «Моих покупках»: звёзды один раз пробегают волной.
+  // Код ещё не забрали — не отвлекаем: сначала «Получить код», волна пойдёт, когда вернутся с кодом.
+  // Просьба за краем экрана, под шапкой или под плашкой про cookie: reveal true — показать её, false — не трогать.
+  function nudgeAsk(id, reveal) {
+    const el = $(`#accOrders [data-ask="${CSS.escape(id)}"]`);
+    if (!el || $('#view-account').hidden || codeWaits(asked.get(id))) return false;
+    const { top, bottom } = el.getBoundingClientRect(), away = top < 130 || bottom > innerHeight - 150;
+    if (away && reveal === false) return false;
+    if (away && reveal) el.scrollIntoView({ block: 'center' });
+    el.classList.remove('wave'); void el.offsetWidth; el.classList.add('wave');
+    return true;
+  }
+  // Открыл или скопировал код и ушёл его активировать: вернулся на нашу вкладку — самое время спросить, подошёл ли код.
+  let codeOut = null;
+  const backWithCode = reveal => { if (codeOut && !document.hidden && $('#payModal').hidden && nudgeAsk(codeOut, reveal)) codeOut = null; };
+  document.addEventListener('visibilitychange', () => backWithCode(true));
+  window.addEventListener('focus', () => backWithCode(false)); // окно было на виду: под курсором страницу не двигаем
+
   const pendingClaim = a => a.state === 'review' || a.state === 'hold';
   function refreshOrdersDot(orders, claims = []) {
     const dot = $('#ordersDot');
@@ -1033,15 +1081,19 @@
       ${order.bonus ? `<p class="pay-fee">Списано бонусами ${rub(order.bonus)}</p>` : ''}
       ${order.payMethod === 'BALANCE' ? `<p class="pay-fee">Списано с баланса ${rub(order.amount)}, осталось ${rub(user?.balance || 0)}</p>` : ''}
       <div class="pay-box" id="payStatus"><span class="spinner"></span>Заказ <b>${esc(order.id)}</b> принят в выдачу, обычно это занимает пару минут.</div>
+      <div id="payAsk"></div>
       <div id="payRewards" hidden></div>
-      <a class="cta" href="#/account" data-close>Мои покупки</a>
+      <a class="cta" href="#/account?order=${encodeURIComponent(order.id)}" data-close>Мои покупки</a>
       <a class="btn-line" href="#support" data-chat-link data-chat-order="${esc(order.id)}" style="display:block;text-align:center;margin-top:10px">Поддержка по заказу</a>`;
     const status = $('#payStatus'), rewards = $('#payRewards');
-    const done = () => {
-      status.textContent = '✅ Готово! Заказ выполнен.';
+    const done = o => {
+      status.textContent = codeWaits(o) ? '✅ Готово! Код ждёт в «Моих покупках».' : '✅ Готово! Заказ выполнен.';
+      // Сначала кнопка к коду, звёзды под ней: на маленьком экране они вытеснили бы её за край окна.
+      if (codeWaits(o)) $('#payBody .cta').after($('#payAsk'));
+      $('#payAsk').innerHTML = askHtml(o);
       winterUI?.receipt(rewards,[order.id]);
     };
-    if (order.status === 'done') return done();
+    if (order.status === 'done') return done(order);
     const poll = setInterval(async () => {
       if ($('#payModal').hidden || !status.isConnected) return clearInterval(poll);
       try {
@@ -1049,7 +1101,7 @@
         if ($('#payModal').hidden || !status.isConnected) return clearInterval(poll);
         refreshOrdersDot(orders, winterClaims);
         const o = orders.find(x => x.id === order.id);
-        if (o?.status === 'done') { clearInterval(poll); done(); }
+        if (o?.status === 'done') { clearInterval(poll); done(o); }
       } catch (e) {}
     }, 1500);
   }
@@ -1103,8 +1155,9 @@
         <div class="big-ok"><svg class="i"><use href="#i-check"/></svg></div>
         <h2>Готово!</h2>
         <p class="sub-t">${crewPrize(o) ? 'Подписка Fortnite Crew на месяц подключена' : esc(item)+' — '+(a.kind === 'fortnite' ? 'зачислено' : 'подключено')}${who ? ` на аккаунт <b>${esc(who)}</b>` : ''}.${a.credited ? ` Начислено ${esc(Number(a.credited).toLocaleString('ru-RU'))} V-Bucks.` : ''}</p>
+        ${askHtml(o)}
         <div id="actRewards" hidden></div>
-        <a class="cta" href="#/account" data-close>Мои покупки</a>`;
+        <a class="cta" href="#/account?order=${encodeURIComponent(o.id)}" data-close>Мои покупки</a>`;
       const head = `<h2>Активация</h2><p class="sub-t">${esc(item)} · заказ <b>${esc(o.id)}</b></p>`;
       if (!actOpen(o)) return head + `<div class="pay-box">Заказ не в работе (${esc(ST[o.status] || o.status)}) — активировать его нельзя. Вопрос можно задать в поддержке.</div>${help}`;
       if (a.state === 'prep') return head + wait(o.winterPrize ? `Готовим приз. Здесь появится вход в ${acc}.` : `Обрабатываем платёж — обычно это до минуты. Сразу после этого здесь появится вход в ${acc}.`)
@@ -1926,7 +1979,7 @@
   }
   function orderHtml(o) {
     const g = byId[o.gameId];
-    return `<div class="order"${o.winterPrize ? ` data-prize-order="${esc(o.id)}"` : ''}>
+    return `<div class="order" data-oid="${esc(o.id)}"${o.winterPrize ? ` data-prize-order="${esc(o.id)}"` : ''}>
             <img src="${g ? icon(g) : 'assets/icon.svg'}" alt="" width="52" height="52">
             <div><b>${esc(o.title)}</b><small>${esc(o.id)} · <span class="ym-hide-content">${esc(o.account)}</span> · ${fmtDate(o.createdAt)}</small>
               ${o.bonus ? `<small>${['refunded','canceled'].includes(o.status)?'Возвращено':o.status==='pending'?'В резерве':'Списано'} бонусами ${rub(o.bonus)}</small>` : ''}
@@ -1938,10 +1991,10 @@
               ? `<div class="code-box"><span>Ваш код</span><code class="ym-hide-content">${esc(o.code)}</code><button class="btn-line" data-copy="${esc(o.id)}" type="button">Копировать</button><small>Открыт ${fmtDate(o.codeRevealedAt)}</small></div>`
               : `<div class="code-box locked"><span>Код готов</span><button class="cta" data-reveal="${esc(o.id)}" type="button">Получить код</button><small>${o.winterPrize ? 'Код приза сохранится в этом заказе.' : 'Пока код не открыт, деньги можно вернуть через поддержку.'}</small></div>`) : ''}
             ${o.review ? `<div class="my-rv">${starsHtml(o.review.rating)}${o.review.anonymous && !o.review.hidden ? '<em>анонимно</em>' : ''}<span>${o.review.hidden ? 'Ваш отзыв скрыт модератором' : o.review.text ? esc(o.review.text.length > 90 ? o.review.text.slice(0, 90) + '…' : o.review.text) : 'Ваша оценка'}</span><button type="button" data-review="${esc(o.id)}">Изменить</button></div>${o.review.reply && !o.review.hidden ? rvReplyHtml(o.review.reply, 'my-rv-reply') : ''}` : ''}
+            ${askHtml(o)}
             <div class="act">
               ${o.status==='pending' && !o.cartId && o.bonus ? `<button type="button" class="btn-line" data-freebonus="${esc(o.id)}">Отменить и вернуть бонусы</button>` : ''}
               ${o.status === 'pending' && !o.cartId && !payingSince(o) ? `<button class="btn-line" data-pay="${esc(o.id)}" type="button">Оплатить</button>` : ''}
-              ${o.status === 'done' && !o.review ? `<button class="btn-line rv-btn" data-review="${esc(o.id)}" type="button">★ Оставить отзыв</button>` : ''}
               <a class="btn-line" href="#support" data-chat-link data-chat-order="${esc(o.id)}">Поддержка</a>
             </div>
           </div>`;
@@ -2177,6 +2230,12 @@
       }
     }
     const receipt = $('#accRewards');
+    // После оплаты страница открыта на заказе, а не сверху: уведомление о наградах стоит сразу под ним.
+    const seatReceipt = () => {
+      const card = paidId && list.querySelector(`[data-oid="${CSS.escape(paidId)}"]`);
+      if (card) (card.closest('.cart-orders') || card).after(receipt);
+    };
+    seatReceipt();
     const receiptIds = paidCart ? orders.filter(o=>o.cartId===paidCart).map(o=>o.id) : paidId ? [paidId] : [];
     winterUI?.receipt(receipt,receiptIds);
     // Вернулись с оплаты заказа с активацией: сразу окно активации.
@@ -2200,7 +2259,10 @@
       else if (b.dataset.pay) showPay(find(b.dataset.pay),orders);
       else if (b.dataset.reveal) showReveal(find(b.dataset.reveal));
       else if (b.dataset.review) showReviewForm(find(b.dataset.review));
-      else if (b.dataset.copy) navigator.clipboard?.writeText(find(b.dataset.copy).code).then(() => toast('Код скопирован'), () => toast('Не удалось скопировать — выделите код вручную'));
+      else if (b.dataset.copy) {
+        codeOut = b.dataset.copy;
+        navigator.clipboard?.writeText(find(b.dataset.copy).code).then(() => toast('Код скопирован'), () => toast('Не удалось скопировать — выделите код вручную'));
+      }
     });
     // Обновляем только список заказов: пока платёж обрабатывается — опрашиваем платёжку часто, пока идёт выдача — каждые 5 с.
     const next = () => {
@@ -2240,13 +2302,22 @@
           claims = updatedClaims;
           if (claimsChanged || fresh.some(o => o.status !== was.get(o.id) && (o.status === 'done' || was.get(o.id) === 'done'))) winterUI?.refresh();
           const html = ordersHtml(orders, claims);
-          if (html !== shown) { list.innerHTML = html; shown = html; }
+          if (html !== shown) { list.innerHTML = html; shown = html; seatReceipt(); }
+          const got = orders.find(o => o.status === 'done' && was.has(o.id) && was.get(o.id) !== 'done');
+          if (got) nudgeAsk(got.id);
           refreshOrdersDot(orders, claims);
         } catch (e) {}
       }
       next();
     };
     next();
+    // С оплаты и из окна «Готово!» открываем сам заказ, а не верх профиля: там ход выдачи, код и просьба об отзыве.
+    const orderId = paidId || qs.get('order');
+    if (orderId && !v.hidden && location.hash.startsWith('#/account')) {
+      if (!paidId) history.replaceState(null, '', location.pathname + location.search + '#/account');
+      list.querySelector(`[data-oid="${CSS.escape(orderId)}"]`)?.scrollIntoView({ block: 'center', behavior: 'instant' });
+      nudgeAsk(orderId);
+    }
   }
 
   // ───────── Отзывы ─────────
@@ -2301,15 +2372,6 @@
     const ta = $('#modReplyText'), err = $('#modReplyErr');
     ta.oninput = () => { $('#modReplyCnt').textContent = `${ta.value.length} / 1000`; err.hidden = true; };
     setTimeout(() => ta.focus(), 30);
-    const refreshAfterReply = () => {
-      loadHomeReviews();
-      if (!$('#view-reviews').hidden) renderReviews();
-      if (!$('#view-game').hidden) {
-        const gm = curHash().match(/^#\/game\/([\w-]+)/);
-        if (gm && byId[gm[1]]) loadGameReviews(byId[gm[1]]);
-      }
-      if (!$('#view-account').hidden) renderAccount();
-    };
     $('#modReplySave').onclick = async () => {
       const text = ta.value.trim();
       if (!text) { err.textContent = 'Напишите текст ответа.'; err.hidden = false; return; }
@@ -2318,7 +2380,7 @@
         await API.admin.updateReview(r.id, { reply: text });
         $('#payModal').hidden = true;
         toast(r.reply ? 'Ответ модератора обновлён' : 'Ответ модератора опубликован');
-        refreshAfterReply();
+        refreshReviews();
       } catch (ex) { err.textContent = ex.message; err.hidden = false; btn.disabled = false; }
     };
     if ($('#modReplyDel')) $('#modReplyDel').onclick = async () => {
@@ -2328,9 +2390,19 @@
         await API.admin.updateReview(r.id, { reply: '' });
         $('#payModal').hidden = true;
         toast('Ответ модератора удалён');
-        refreshAfterReply();
+        refreshReviews();
       } catch (ex) { err.textContent = ex.message; err.hidden = false; btn.disabled = false; }
     };
+  }
+  // Отзыв или ответ изменился — обновляем то, что сейчас на экране.
+  function refreshReviews() {
+    loadHomeReviews();
+    if (!$('#view-reviews').hidden) renderReviews();
+    if (!$('#view-game').hidden) {
+      const gm = curHash().match(/^#\/game\/([\w-]+)/);
+      if (gm && byId[gm[1]]) loadGameReviews(byId[gm[1]]);
+    }
+    if (!$('#view-account').hidden) renderAccount();
   }
   const rvTagText = r => `${r.avg.toFixed(1).replace('.', ',')} ★ · ${r.total} ${plural(r.total, 'отзыв', 'отзыва', 'отзывов')}`;
   const rvEmpty = (what = '') => `<div class="rv rv-cta"><b>Пока нет отзывов${what}</b><p>Оставить отзыв можно в «Моих покупках», когда заказ выполнен. Ваш может стать первым!</p><a class="btn-line" href="#/account">Мои покупки</a></div>`;
@@ -2398,8 +2470,8 @@
   }
 
   // Отзыв к выполненному заказу: звёзды + необязательный комментарий.
-  function showReviewForm(order) {
-    let rating = order.review?.rating || 0;
+  function showReviewForm(order, picked) {
+    let rating = picked || order.review?.rating || 0;
     const HINT = ['', 'Плохо', 'Так себе', 'Нормально', 'Хорошо', 'Отлично'];
     $('#payBody').innerHTML = `
       <button type="button" class="icon-btn x" data-close aria-label="Закрыть"><svg class="i"><use href="#i-x"/></svg></button>
@@ -2410,7 +2482,8 @@
       <label class="rv-anon"><input type="checkbox" id="rvAnon"${order.review?.anonymous ? ' checked' : ''}><span>Оставить анонимно</span></label>
       <p class="note" id="rvNote"></p>
       <p class="err" id="rvErr" hidden></p>
-      <button class="cta" id="rvSend" type="button" style="width:100%;margin-top:14px">Опубликовать</button>`;
+      <button class="cta" id="rvSend" type="button" style="width:100%;margin-top:14px">Опубликовать</button>
+      ${codeWaits(order) && $('#view-account').hidden ? `<a class="btn-line" href="#/account?order=${encodeURIComponent(order.id)}" data-close style="display:block;text-align:center;margin-top:10px">Сначала получить код</a>` : ''}`;
     const paint = n => {
       $$('#starPick [data-r]').forEach(b => { b.classList.toggle('on', +b.dataset.r <= n); b.setAttribute('aria-checked', +b.dataset.r === rating); });
       $('#starHint').textContent = HINT[n] || 'Поставьте оценку';
@@ -2430,14 +2503,18 @@
     $('#rvAnon').onchange = anonNote;
     anonNote();
     $('#payModal').hidden = false;
+    if (picked) $(`#starPick [data-r="${picked}"]`).focus({ preventScroll: true });
     $('#rvSend').onclick = async () => {
       if (!rating) { $('#rvErr').textContent = 'Поставьте оценку от 1 до 5 звёзд.'; $('#rvErr').hidden = false; return; }
       const btn = $('#rvSend'); btn.disabled = true;
       try {
         await API.reviewOrder(order.id, rating, $('#rvText').value, $('#rvAnon').checked);
-        $('#payModal').hidden = true;
         toast('Спасибо за отзыв!');
-        renderAccount(); loadHomeReviews();
+        refreshReviews();
+        if ($('#payModal').hidden || !btn.isConnected) return; // пока отправляли, форму закрыли: остаёмся там, где покупатель
+        $('#payModal').hidden = true;
+        // Оценили в окне «Готово!», а код ещё не забрали: сразу открываем заказ с кодом.
+        if (codeWaits(order) && $('#view-account').hidden) location.hash = '#/account?order=' + encodeURIComponent(order.id);
       } catch (ex) { $('#rvErr').textContent = ex.message; $('#rvErr').hidden = false; btn.disabled = false; }
     };
   }

@@ -111,3 +111,18 @@ test('Обновление базы: прежние отзывы остаютс�
     if (!i) await stop();
   }
 });
+
+// Когда просить отзыв, решает страница. Достаём это правило из app.js, чтобы правки витрины его не сломали.
+test('Отзыв просим у любого выполненного заказа, с кодом тоже, и один раз', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'public/app.js'), 'utf8').match(/\n  function askHtml\(o\) \{\n[\s\S]*?\n  \}\n/)?.[0];
+  assert.ok(src, 'в app.js нет askHtml');
+  const ask = new Function('esc', 'asked', `${src}; return askHtml;`)(String, new Map());
+  const order = more => ({ id: 'VG-1', status: 'done', hasCode: false, winterPrize: null, review: null, ...more });
+  assert.match(ask(order()), /Как прошла покупка\?/);
+  assert.equal(ask(order()).match(/data-rate="[1-5]"/g).length, 5);
+  for (const status of ['pending', 'paid', 'processing', 'canceled', 'refunded']) assert.equal(ask(order({ status })), '', status);
+  assert.match(ask(order({ hasCode: true })), /Как прошла покупка\?/, 'код ещё не открыт');
+  assert.match(ask(order({ hasCode: true, code: 'TEST-1' })), /Код подошёл\?/);
+  assert.match(ask(order({ winterPrize: 7 })), /Как вам приз\?/);
+  assert.equal(ask(order({ review: { rating: 1, hidden: true } })), '', 'отзыв уже есть, хотя и скрыт модератором');
+});
