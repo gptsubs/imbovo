@@ -568,15 +568,51 @@ test('Уведомление и страница до привязки Telegram 
   assert.equal(w.dashboard().people.length,0);
   assert.throws(()=>join(),/привяжите/);
   db.exec("INSERT INTO identities VALUES(1,'telegram','111')");
-  assert.deepEqual(state().preview,page.preview);
-  join();
-  assert.equal(state().preview,undefined);assert.equal(w.summary(buyer).preview,undefined);
-  assert.deepEqual([state().keys,state().pts],[page.preview.keys,page.preview.points]);
+  for (const enter of [()=>{},join]) {
+    enter();
+    assert.equal(state().preview,undefined);assert.equal(w.summary(buyer).preview,undefined);
+    assert.deepEqual([state().keys,state().pts,w.summary(buyer).keys],[7,350,7]);
+  }
   assert.equal(w.dashboard().people.length,1);
+});
+
+test('Привязанный Telegram сразу открывает ивент, правила принимают вместе с первой наградой',()=>{
+  const {w,db,buy,state,act,join,set}=fixture();
+  const flags=u=>{ const a=w.state(u),b=w.summary(u);return [a.ready,a.tg,b.ready,b.joined].map(Boolean); };
+  const open=[true,false,true,false], shut=[false,false,false,false], day=state().day;
+  buy(300);
+  assert.deepEqual(flags(buyer),open);
+  // До первой награды страница показывает накопленное, но ничего не записывает.
+  const seen=state();
+  assert.deepEqual([seen.keys,seen.pts,seen.freeDays.length],[3,150,0]);
+  assert(!seen.fair && !seen.won && !db.prepare('SELECT 1 FROM ny_members').get() && !db.prepare('SELECT 1 FROM ny_pairs').get());
+  assert.throws(()=>act({action:'day',day}),/примите правила/);
+  assert.throws(()=>act({action:'task',task:'tg'}),/примите правила/);
+  db.exec('DELETE FROM identities');
+  assert.deepEqual(flags(buyer),shut);
+  assert.throws(()=>act({action:'day',day}),/привяжите Telegram/);
+  // Администратору и заблокированному ивент не открываем.
+  db.exec("INSERT INTO users(id,name) VALUES(2,'Второй');INSERT INTO identities VALUES(1,'telegram','111'),(7,'telegram','777'),(2,'telegram','222')");
+  assert.deepEqual([flags(admin),flags({id:1,isBanned:true}),flags(null)],[shut,shut,shut]);
+  w.manage(admin,{action:'pause',revision:state().revision});
+  assert.deepEqual(flags(buyer),shut);
+  w.manage(admin,{action:'resume',revision:state().revision});
+  join();
+  assert.deepEqual(flags(buyer),[false,true,false,true]);
+  assert(state().fair);
+  act({action:'day',day});act({action:'task',task:'tg'});
+  // Второй аккаунт того же человека закрывается, даже если правила он ещё не принимал.
+  assert.deepEqual(flags({id:2}),open);
+  db.exec("INSERT INTO ny_matches(user_id,earlier,reason,at) VALUES(2,1,'both',1)");
+  assert.deepEqual(flags({id:2}),shut);
+  db.exec('DELETE FROM ny_matches');
+  set(END);
+  assert.deepEqual(flags({id:2}),shut);
 });
 
 test('Предварительные награды пересчитываются при возврате и скрыты вне акции и для посторонних',()=>{
   const {w,db,buy,state,set}=fixture();
+  db.exec('DELETE FROM identities');
   const id=buy(149,{fee:8});
   db.prepare("INSERT INTO order_adjustments VALUES(?,60,'paid')").run(id);
   assert.deepEqual(state().preview,{keys:2,points:100});

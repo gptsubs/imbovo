@@ -1,12 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { homeLinks } from './seo.mjs';
-import { DAY, KEYS, MSK, REWARD_MIN, midnight } from './winter-rules.mjs';
+import { DAY, KEYS, MSK, REWARD_MIN, RULES_DATE, midnight } from './winter-rules.mjs';
 
 const read = file => readFileSync(new URL(`./winter/${file}.html`, import.meta.url), 'utf8');
 const symbols = read('symbols'), banner = read('banner');
 const page = read('page').replace('{{rules}}', () => read('rules')).replace('{{faq}}', () => read('faq'));
 const ru = options => new Intl.DateTimeFormat('ru-RU', { timeZone:'Europe/Moscow', ...options });
-const day = ru({ day:'numeric', month:'long' }), date = ru({ day:'2-digit', month:'2-digit', year:'numeric' });
+const day = ru({ day:'numeric', month:'long' });
 const time = ru({ hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23' });
 const short = ru({ day:'2-digit', month:'2-digit' });
 const nav = `<a href="/new-year" data-nav="winter"><svg class="i"><use href="#i-flake"/></svg><span class="lbl">Новый год</span></a>`;
@@ -44,7 +44,7 @@ export function winterPage(html, s, direct = false) {
   for (let d=midnight(s.start);d<s.end;d+=7*DAY) weeks.push(short.format(d)+'–'+short.format(Math.min(s.end-1,d+6*DAY)));
   const fields = {
     giftKeys:KEYS, rewardMin:REWARD_MIN,
-    start:day.format(s.start), short:date.format(s.start),
+    start:day.format(s.start), edition:RULES_DATE,
     full:`${day.format(s.start)} ${new Date(s.start+MSK).getUTCFullYear()} года, ${time.format(s.start)}`,
     weeks:weeks.join(', '),
   };

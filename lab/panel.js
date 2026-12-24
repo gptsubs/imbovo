@@ -37,7 +37,7 @@
     <footer><button data-go="reset" class="danger">Полный сброс</button><button data-go="exit">Выйти из теста ↗</button></footer>
   </dialog><div class="message" role="status" hidden></div>`;
   const dialog=$('dialog');
-  let s,tab='shop',pending=false,sequence=0,timeout;
+  let s,tab='shop',pending=false,sequence=0,redraw=false,timeout;
   const store=(k,v)=>{ try { if (v===undefined) return sessionStorage.getItem('lab-'+k); sessionStorage.setItem('lab-'+k,v); } catch {} };
   const msg=text=>{
     const el=dialog.open?$('.err'):$('.message');
@@ -55,7 +55,7 @@
     if (!r.ok) throw Error(data.error||'Не удалось выполнить действие.');
     return data;
   }
-  const tabs={shop:'Покупатель',order:'Заказы',event:'Ивент',help:'Поддержка'};
+  const tabs={shop:'Покупатель',order:'Заказы',event:'Ивент',bot:'Бот',help:'Поддержка'};
   function toolbar() {
     $('.profile').textContent=s.name;
     $('.budget').textContent=s.profile==='guest'?'':money(s.balance);
@@ -63,10 +63,12 @@
   }
   async function load(render=false){
     const id=++sequence;
+    redraw||=render; // этот запрос мог обогнать тот, после которого ждут новый вид панели
     try {
       const data=await send();
       if(id!==sequence)return;
-      s=data;toolbar();if(render && dialog.open) draw();
+      s=data;toolbar();if(redraw && dialog.open) draw();
+      redraw=false;
     } catch(e){msg(e.message);}
   }
   const button=(act,text,kind='')=>`<button data-go="${act}" class="${kind}">${text}</button>`;
@@ -106,16 +108,41 @@
   function event(){
     return card('Дата ивента по Москве',`<div class="row"><input aria-label="Дата ивента" id="date" type="date" min="${s.from}" max="${s.to}" value="${s.date}" required>${button('date','Перейти','primary')}</div>
       <div class="line"><a href="/new-year">Открыть ивент ↗</a>${button('today','Сегодня')}</div>
-      <p>Дата меняется только в ивенте. Календарь доступен со дня вступления.</p>`)
+      <p>Дата меняется только в ивенте. Календарь доступен со дня, когда приняты правила.</p>`)
       +(s.profile==='guest'?'<p>Выберите профиль покупателя, чтобы управлять наградами.</p>':
       card('Прогресс',`<p>Учтено покупок на ${money(s.paid)}. Для обмена и открытия подарков нужно 300 ₽ в сумме.</p>
       ${s.joined?`<div class="row">${field('keys','Снежинки',Math.max(0,s.keys))}${field('points','Баллы',Math.max(0,s.points))}</div>
       <label>Следующий подарок<select id="level">${[['','Случайный уровень'],...s.tiers].map(([k,v])=>opt(k,v,s.level)).join('')}</select></label>
       <p>Выбранный уровень действует один раз. Проверка случайности к заданному вручную уровню неприменима.</p>
       <div class="row">${button('event','Сохранить','primary')}${button('forgetEvent','Сбросить ивент','danger')}</div>`:
-      `<p>До вступления накоплено ${s.keys} ❄ и ${s.points} ★. Привязку и подтверждение правил можно пройти на странице акции.</p>
-      ${button('join','Привязать и вступить','primary')}`}`)
+      `<p>${s.linked?'Telegram привязан, ивент открыт. Правила примут вместе с первой наградой.':'Telegram не привязан, ивент закрыт. Привяжите его на странице ивента.'} Накоплено ${s.keys} ❄ и ${s.points} ★.</p>
+      ${button('join',s.linked?'Принять правила сразу':'Привязать и принять правила','primary')}`}`)
       +(s.review.length?card('На проверке',s.review.map(a=>`<div class="line"><span>№${a.id} · ${escape(a.title)} · ${money(a.price)}</span><button data-approve="${a.id}">Одобрить</button></div>`).join('')):''));
+  }
+  // Учебный Telegram. link — личная ссылка с сайта, она ждёт кнопки «Старт».
+  let link='';
+  function bubble(m){
+    const {offset:from=0,length=0}=m.mark||{},to=from+length;
+    const text=escape(m.text.slice(0,from))+(length?`<code>${escape(m.text.slice(from,to))}</code>`:'')+escape(m.text.slice(to));
+    return `<div class="bubble${m.me?' me':''}">${text}</div>`+(m.rows?.length?`<div class="keys">${m.rows.flat().map(x=>`<button data-press="${escape(x.callback_data)}" data-id="${m.id}">${escape(x.text)}</button>`).join('')}</div>`:'');
+  }
+  function bot(){
+    const b=s.bot,last=s.profile==='guest' && b.people.some(x=>x.id===b.last) ? b.last : '';
+    const chat=link ? `<p>Кнопка с сайта открывает бота. Человеку осталось нажать «Старт».</p>
+      <label>Чей это Telegram<select id="who">${opt('','Новый, на сайте его ещё не было',last)}${b.people.map(x=>opt(x.id,x.name,last)).join('')}</select></label>
+      ${button('start','Старт','primary')}`
+      : b.log.length ? b.log.map(bubble).join('')
+      : '<p>Откройте бота с сайта: кнопкой «Telegram» в окне входа, на странице ивента или в профиле.</p>';
+    return `<section class="chat"><h3>Vaigame, учебный бот</h3>${chat}</section>`
+      +(b.log.length && !link?button('close','Вернуться на сайт','primary'):'');
+  }
+  async function talk(body){
+    const before=s.profile;
+    await send({action:'bot',...body});
+    link='';
+    await load(true);
+    if(before!=='guest' && s.profile==='guest') window.dispatchEvent(new Event('vaigame:signedout'));
+    document.dispatchEvent(new Event('visibilitychange')); // сайт сразу спросит, что ответил бот
   }
   function help(){
     return card('Проверка обращения',`<p>Сообщения останутся в этом тестовом профиле. Администратор и Telegram их не получат.</p>
@@ -124,8 +151,9 @@
   }
   function draw(){
     $('nav').innerHTML=Object.entries(tabs).map(([k,v])=>`<button data-tab="${k}" aria-pressed="${k===tab}">${v}</button>`).join('');
-    $('.content').innerHTML=({shop,order:orders,event,help})[tab]();
-    $('.content').scrollTop=0;
+    $('.content').innerHTML=({shop,order:orders,event,bot,help})[tab]();
+    const last=tab==='bot' && $('.content>[data-go=close]');
+    if(last) last.scrollIntoView({block:'end'});else $('.content').scrollTop=0;
     $('.err').hidden=true;
   }
   async function open(key){
@@ -165,7 +193,9 @@
       if(d.tab)return await open(d.tab);
       if(d.order) return await change({action:'order',id:d.order,step:d.step});
       if(d.approve) return await change({action:'approve',id:Number(d.approve)});
+      if(d.press) return await talk({press:d.press,id:Number(d.id)});
       switch(d.go){
+        case 'start':await talk({start:link,as:value('who')});break;
         case 'fold':case 'unfold':fold(d.go==='fold');break;
         case 'close':dialog.close();break;
         case 'shop':await open('shop');break;
@@ -191,7 +221,11 @@
   document.addEventListener('click',e=>{
     const a=e.target.closest('a[href]');
     if (!a || a.origin===location.origin) return;
-    e.preventDefault();e.stopImmediatePropagation();
+    e.preventDefault();
+    const start=new URLSearchParams(a.search).get('start');
+    // Бота открыли по личной ссылке. Обработчик самой страницы тоже должен сработать.
+    if (start?.startsWith('in_')) { link=start;open('bot');return; }
+    e.stopImmediatePropagation();
     if (a.hostname==='t.me' && a.pathname!=='/share/url') open('help');
     else msg('Внешняя ссылка отключена в тестовом магазине');
   },true);
@@ -201,6 +235,8 @@
     const original=window.API[name];
     if (original) window.API[name]=async(...args)=>{const r=await original(...args);load();return r;};
   }
+  const check=window.API.telegramCheck;
+  window.API.telegramCheck=async(...args)=>{const r=await check(...args);if(r.state==='ok')load();return r;};
   window.addEventListener('pageshow',e=>{if(e.persisted)load();});
   window.addEventListener('vaigame:signedout',()=>load());
 })();

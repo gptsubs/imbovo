@@ -46,6 +46,13 @@ section{padding:15px;display:grid;grid-template-columns:minmax(0,1fr);gap:12px;b
 .list i{display:block;height:13px;width:13px;flex:none;border-radius:100%;border:1px solid #737081}
 .list [aria-pressed=true]{border-color:#a37afe;background:#352953}
 [aria-pressed=true] i{border:3px solid #bb99ff}
+.chat{gap:8px;background:#17212b;border-color:#2c3c4c}
+.bubble{justify-self:start;max-width:94%;padding:9px 12px;border-radius:13px 13px 13px 4px;background:#24333f;font-size:13.5px;white-space:pre-line;overflow-wrap:anywhere}
+.bubble.me{justify-self:end;background:#2b5278;border-radius:13px 13px 4px 13px}
+.bubble code{color:#9bd0ff}
+.keys{display:grid;gap:6px;width:94%}
+.chat .keys button{border-color:#3d566c;background:#2c4356}
+.chat .keys button:hover{background:#375369}
 label{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;font-size:13px;color:#ceceda;font-weight:600}
 input,select,textarea{display:block;width:100%;min-width:0;background:#131318;border:1px solid #414150;padding:9px 10px;min-height:42px;border-radius:10px;resize:vertical;color:white;font-size:16px}
 .row{align-items:flex-end;gap:8px}

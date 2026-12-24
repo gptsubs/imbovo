@@ -61,12 +61,41 @@ export function createShop({db,inTx,httpError,snapshot,publicUser,onOrderPaid,cr
     set('level-'+uid,'');
     return hit.from;
   };
-  let winter,tick;
+  let winter,tick,login;
   const getOrder=id=>db.prepare('SELECT * FROM orders WHERE id=?').get(id);
   const plan=()=>({decline:get('decline')==='1',delivery:get('delivery','auto'),delay:Number(get('delay','4'))});
+  // Учебный бот. Переписка живёт в памяти и видна во вкладке «Бот», в настоящий Telegram ничего не уходит.
+  let chat={tg:'',log:[]},messages=0;
+  const telegrams=()=>db.prepare(`SELECT i.subject AS id,u.name FROM identities i JOIN users u ON u.id=i.user_id
+    WHERE i.provider='telegram' ORDER BY i.rowid DESC LIMIT 10`).all();
+  async function botSends(method,p) {
+    const m={id:p.message_id || ++messages,text:p.text,mark:p.entities?.[0],rows:p.reply_markup?.inline_keyboard || []};
+    if (method==='editMessageText') chat.log=chat.log.map(x=>x.id===m.id ? m : x);
+    if (method==='sendMessage') chat.log.push(m);
+  }
+  async function talk(b) {
+    const start=typeof b.start==='string';
+    if (start) {
+      if (!/^in_[\w-]{24}$/.test(b.start) || (b.as && !telegrams().some(x=>x.id===b.as))) fail('Откройте бота с сайта.');
+      chat={tg:b.as || 'sim-new-'+randomUUID(),log:[]};
+      set('tg',chat.tg);
+    } else if (!chat.log.find(m=>m.id===b.id)?.rows?.flat().some(x=>x.callback_data===b.press)) fail('Этой кнопки в чате уже нет.');
+    const from={id:chat.tg,first_name:'Покупатель из Telegram',username:'test_buyer'},place={id:chat.tg,type:'private'};
+    if (start) {
+      const id=++messages;
+      chat.log.push({id,me:true,text:'/start'});
+      await login.handle({message:{message_id:id,from,chat:place,text:'/start '+b.start}});
+    } else {
+      await login.handle({callback_query:{id:'lab',from,data:b.press,message:{message_id:b.id,chat:place}}});
+      // «Это был не я» завершает все сеансы. Стенд не должен тут же открыть этот профиль снова.
+      if (!db.prepare('SELECT 1 FROM sessions WHERE user_id=?').get(Number(get('last','0')))) set('last',0);
+    }
+    return {ok:true};
+  }
   const telegram=(uid,link)=>{
     if (link) {
-      db.prepare("INSERT OR IGNORE INTO identities(provider,subject,user_id) VALUES('telegram',?,?)").run('sim-tg-'+uid,uid);
+      db.prepare(`INSERT OR IGNORE INTO identities(provider,subject,user_id) SELECT 'telegram',?,?
+        WHERE NOT EXISTS (SELECT 1 FROM identities WHERE provider='telegram' AND user_id=?)`).run('sim-tg-'+uid,uid,uid);
     }
     else {
       if (winter.locked(uid)) fail('Сначала сбросьте участие этого покупателя в акции.');
@@ -169,7 +198,7 @@ export function createShop({db,inTx,httpError,snapshot,publicUser,onOrderPaid,cr
       name:user?.name || 'Гость',balance:user?.balance || 0,linked:state.linked,joined:state.tg,active:state.active,
       paid:state.paid || 0,keys:state.keys ?? state.preview?.keys ?? 0,points:state.pts ?? state.preview?.points ?? 0,
       date:dayOf(clock()),dateFixed:!!get('date'),from:dayOf(start),to:dayOf(END-DAY),tiers:TIERS.map(t=>[t.id,t.name]),level:get('level-'+uid),
-      ...plan(),snapshot:snapshot.at,
+      ...plan(),snapshot:snapshot.at,bot:{people:telegrams(),last:get('tg'),log:chat.log},
       orders:uid ? db.prepare(`SELECT o.id,o.title,o.amount,o.status,j.state,o.ny_award as gift FROM orders o
         LEFT JOIN lab_jobs j ON j.id=o.id WHERE user_id=? ORDER BY o.rowid DESC LIMIT 25`).all(uid) : [],
       review:uid ? db.prepare("SELECT id,item,price,updated FROM ny_awards WHERE user_id=? AND state IN ('review','hold')").all(uid)
@@ -180,6 +209,7 @@ export function createShop({db,inTx,httpError,snapshot,publicUser,onOrderPaid,cr
   function command({req,res,user,body:b}) {
     const uid=user?.id;
     if (b.action==='profile') select(req,res,b.key);
+    else if (b.action==='bot') return talk(b);
     else if (b.action==='settings') {
       if (!['auto','manual','error'].includes(b.delivery) || typeof b.decline!=='boolean') fail('Проверьте настройки.');
       integer(b.delay,86400);
@@ -196,7 +226,6 @@ export function createShop({db,inTx,httpError,snapshot,publicUser,onOrderPaid,cr
     } else if (b.action==='telegram' || b.action==='join') {
       if (b.action==='join') join(uid);
       else telegram(uid,!winter.state(user).linked);
-      set('login-telegram',uid);
     } else if (b.action==='event') {
       const st=winter.state(user);
       if (!st.tg) fail('Сначала вступите в акцию.');
@@ -233,8 +262,8 @@ export function createShop({db,inTx,httpError,snapshot,publicUser,onOrderPaid,cr
     } else fail('Неизвестное тестовое действие.');
     return {ok:true};
   }
-  function install(routes,engine,runWinter) {
-    winter=engine; tick=runWinter;
+  function install(routes,engine,runWinter,tgLogin) {
+    winter=engine; tick=runWinter; login=tgLogin;
     const wrapper=(key,fn)=>{const original=routes[key]; if (!original) throw Error(key); routes[key]=ctx=>fn(ctx,original);};
     routes['GET /api/lab']=({user})=>status(user);
     routes['POST /api/lab']=command;
@@ -242,13 +271,12 @@ export function createShop({db,inTx,httpError,snapshot,publicUser,onOrderPaid,cr
     routes['GET /api/auth/providers']=()=>({telegram:true,google:true,discord:true,steam:true});
     routes['GET /api/auth/:provider/start']=({req,res,user,params,url})=>{
       const provider=params.provider;
-      if (!['telegram','google','discord','steam'].includes(provider)) fail('Провайдер недоступен.');
+      if (!['google','discord','steam'].includes(provider)) fail('Провайдер недоступен.');
       const linking=url.searchParams.get('link')==='1';
       if (linking && !user) fail('Войдите в тестовый аккаунт.');
       const saved=db.prepare('SELECT user_id FROM identities WHERE provider=? AND user_id=?').get(provider,Number(get('login-'+provider)));
-      const uid=linking ? user.id : saved?.user_id || profile(provider==='telegram'?'telegram':'fresh');
-      if (provider==='telegram') telegram(uid,true);
-      else db.prepare('INSERT OR IGNORE INTO identities(provider,subject,user_id) VALUES(?,?,?)').run(provider,'sim-'+provider+'-'+uid,uid);
+      const uid=linking ? user.id : saved?.user_id || profile('fresh');
+      db.prepare('INSERT OR IGNORE INTO identities(provider,subject,user_id) VALUES(?,?,?)').run(provider,'sim-'+provider+'-'+uid,uid);
       set('login-'+provider,uid);
       if (!linking) {
         createSession(req,res,uid,provider);set('last',uid);
@@ -269,6 +297,9 @@ export function createShop({db,inTx,httpError,snapshot,publicUser,onOrderPaid,cr
     });
     for (const key of ['POST /api/auth/enter','POST /api/auth/login','POST /api/auth/register','POST /api/auth/logout']) wrapper(key,async(ctx,original)=>{
       const result=await original(ctx);set('last',result.user?.id||0);return result;
+    });
+    wrapper('POST /api/auth/telegram/bot/check',async(ctx,original)=>{
+      const result=await original(ctx);if (result.user) set('last',result.user.id);return result;
     });
     for (const key of ['POST /api/cart/checkout','POST /api/orders/:id/pay','POST /api/balance/topup','POST /api/orders']) wrapper(key,async(ctx,original)=>{
       if (plan().decline && (key!=='POST /api/orders' || ctx.body.payMethod==='BALANCE')) fail('Тестовый банк отклонил оплату. Списание не выполнено.');
@@ -296,7 +327,8 @@ export function createShop({db,inTx,httpError,snapshot,publicUser,onOrderPaid,cr
     if (!source.includes('src="app.js')) return source;
     return source.replace('<title>','<title>Тест · ')
       .replace('</head>',`<meta name="robots" content="noindex,nofollow"><meta name="lab-scope" content="${get('scope')}">
-        <style>body{padding-top:var(--lab-height,46px)}.side,.top{top:var(--lab-height,46px)}.toast{top:calc(var(--lab-height,46px) + 12px)}</style></head>`)
+        <style>body{padding-top:var(--lab-height,46px)}.side,.top,#tgModal{top:var(--lab-height,46px)}.toast{top:calc(var(--lab-height,46px) + 12px)}#tgModal .dialog{max-height:calc(100dvh - var(--lab-height,46px) - 32px)}
+        #tgQr{position:relative}#tgQr svg{opacity:.12}#tgQr::after{content:"В тесте код не работает. Нажмите «Открыть бота»";position:absolute;inset:0;display:grid;place-items:center;padding:10px;text-align:center;color:#111;font-size:13px;font-weight:600;line-height:1.35}</style></head>`)
       .replace('<script src="app.js','<script src="/lab.js"></script><script src="app.js');
   }
   function intercept(req,res,url,realPath) {
@@ -316,5 +348,5 @@ export function createShop({db,inTx,httpError,snapshot,publicUser,onOrderPaid,cr
     }
     return false;
   }
-  return {clock,adjustment,testRoll,nextAwardId,install,activation,dispatch,intercept,html,catalogSync};
+  return {clock,adjustment,testRoll,nextAwardId,install,activation,dispatch,intercept,html,catalogSync,telegram:botSends};
 }

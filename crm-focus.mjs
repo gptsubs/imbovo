@@ -62,7 +62,7 @@ export function focusList({ people, month, visits, pages, games, spend, week, be
   if (event?.on && !event.members) {
     const got = clients.filter(p => p.buys.some(b => b.paidAt >= event.from));
     if (got.length >= 2) add('event', 46, 'Ивент', 'Рассказать покупателям про ивент',
-      `С начала ивента купили ${persons(got.length)}, участвовать не начал никто.`, 'Подарки за эти покупки ждут: нужно привязать Telegram и вступить.', { people: got.length, sure: ['Точно', 'ok'], go: [{ tab: 'winter', label: 'Открыть ивент' }, show('once')] });
+      `С начала ивента купили ${persons(got.length)}, участвовать не начал никто.`, 'Подарки за эти покупки ждут. Ивент открывается, как только привязан Telegram: достаточно отправить боту команду /start с сайта и подтвердить свой профиль.', { people: got.length, sure: ['Точно', 'ok'], go: [{ tab: 'winter', label: 'Открыть ивент' }, show('once')] });
   }
   if (answers.n >= 5 && answers.median > 2 * HOUR) add('answers', 45, 'Поддержка', 'Отвечать в поддержке быстрее',
     `Обычно ответ приходит через ${lasted(answers.median)}.`, 'Проверьте, видит ли дежурный админ новые обращения.', { sure: ['Точно', 'ok'], go: { tab: 'support', label: 'Открыть поддержку' } });

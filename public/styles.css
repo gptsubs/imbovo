@@ -497,6 +497,30 @@ svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-widt
 #authErr.ask{padding:11px 14px;border-radius:12px;background:var(--chip);color:var(--ink);overflow-wrap:anywhere}
 #authModal .cta{margin-top:16px}
 #authModal .social{margin-top:12px}
+/* Вход и привязка через бота: код для телефона, шаги и ожидание ответа */
+#authTg{cursor:pointer}
+.tg-how{display:flex;align-items:center;gap:18px;margin-top:18px}
+#tgQr{flex:none;width:148px;padding:4px;border-radius:14px;background:#fff}
+#tgQr svg{display:block;width:100%;height:auto}
+.tg-steps{list-style:none;counter-reset:tg;display:grid;gap:12px;font-size:14px;line-height:1.4;color:var(--ink-2)}
+.tg-steps li{counter-increment:tg;display:flex;gap:10px}
+.tg-steps li::before{content:counter(tg);flex:none;width:22px;height:22px;border-radius:50%;background:var(--chip);color:var(--ink);font-size:12.5px;font-weight:700;line-height:22px;text-align:center}
+.tg-go svg{width:20px;height:20px;flex:none}
+.tg-state{margin-top:14px;font-size:14px;line-height:1.45;color:var(--ink-2);text-align:center}
+.tg-state:not(.bad)::before{content:"";display:inline-block;width:8px;height:8px;margin-right:8px;border-radius:50%;background:var(--lime-2);animation:tg-wait 1.4s ease-in-out infinite}
+.tg-state.bad{padding:12px 14px;border-radius:12px;background:var(--chip);color:var(--ink);text-align:left}
+.tg-more{display:grid;gap:4px;margin-top:14px;font-size:13px;line-height:1.45;color:var(--muted);text-align:center}
+.tg-more a{color:var(--ink-2);text-decoration:underline;text-underline-offset:3px}
+.tg-who{margin-top:16px;outline:none}
+.tg-who p{font-size:14px;line-height:1.45;color:var(--ink-2)}
+.tg-who .tg-name{display:grid;gap:2px;margin-bottom:12px;padding:14px 16px;border-radius:14px;background:var(--chip);overflow-wrap:anywhere}
+.tg-name b{font-size:17px;color:var(--ink)}
+.tg-who .cta{margin-top:16px}
+.tg-who .btn-line{width:100%;margin-top:10px}
+#tgOther{width:100%;margin-top:16px}
+#tgRetry{margin-top:14px}
+@keyframes tg-wait{50%{opacity:.25}}
+@media (max-width:420px){.tg-how{flex-direction:column}}
 .pay-sum{font:800 40px var(--display);letter-spacing:-.04em;margin-top:16px;font-variant-numeric:tabular-nums}
 .pay-box{border:1px dashed var(--line);border-radius:18px;padding:16px;margin-top:16px;font-size:14px;color:var(--ink-2);line-height:1.5}
 .pay-via{margin-top:12px;font-size:13px;line-height:1.45;color:var(--muted)}

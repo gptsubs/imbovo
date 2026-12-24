@@ -1,7 +1,7 @@
 'use strict';
 // Календарь, состав подарков и начисления приходят с сервера.
 // Браузер отвечает за показ условий, выбор и независимую проверку открытия.
-window.createWinterUI = function({ byId, toast, login, connect, wallet, onAward }) {
+window.createWinterUI = function({ byId, toast, login, telegram, wallet, onAward }) {
   const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
   const NB = ' ';
   const num = n => Math.round(n).toLocaleString('ru-RU');
@@ -40,6 +40,7 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet, onAward 
   const capt = id => (IT[id].g === 'bal' ? [rub(IT[id].v), 'бонусами'] : CAPT[id] || [IT[id].t, '']);
   const itSub = it => it.gn + (it.sub ? ' · ' + it.sub : '') + (it.slow ? ' · на проверке перед выдачей' : '');
   const prizeName = it => it.g === 'bal' ? `${rub(it.v)} бонусами` : it.delivery==='activation' ? `${it.t} ${it.sub}` : `${it.t} (${itSub(it)})`;
+  const BOT = 'Достаточно отправить боту команду /start и подтвердить, что это вы.';
   const TABS = ['cal', 'tasks', 'shop', 'chest'];
   const MON = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
   const MON3 = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
@@ -98,7 +99,7 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet, onAward 
       if (previousGift) tab = 'chest';
     }
     st = { rewardMin:FIRST_MIN, wonV:0,pts:0,keys:0,paid:0,orders:[],games:[],won:[],opened:{},cl:{},wk:{},levels:{},freeDays:[],
-      revCl:0,frCl:0,friends:0,reviews:0,rest:0, ...data, pop:result.day,
+      revCl:0,frCl:0,friends:0,reviews:0,rest:0, ...data, joined:data.tg, tg:data.tg || data.ready, pop:result.day,
       mode:data.pending ? 'prize':'ready',tier:data.pending?.tier, roll:data.pending,openChance:data.pending?.chance,
       pick:selected };
   }
@@ -116,7 +117,7 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet, onAward 
     const o = st.orders, wk = weekOf(st.day), dec_ = o.some(x => x.day <= DEC_LAST), jan = o.some(x => x.day > DEC_LAST);
     const one = (id, ok, late) => (st.cl[id] ? 'done' : ok ? 'can' : late ? 'late' : 'todo');
     return [
-      { id: 'tg', ic: 'tg', t: 'Привязать Telegram', sub: 'один аккаунт Telegram на участника', r: { p: 100 },
+      { id: 'tg', ic: 'tg', t: st.tg ? 'Telegram привязан' : 'Привязать Telegram', sub: st.tg ? 'один аккаунт Telegram на участника' : BOT, r: { p: 100 },
         s: st.cl.tg ? 'done' : st.tg ? 'can' : 'todo', go: 'Привязать' },
       { id: 'first', ic: 'bag', t: `Первая покупка от ${rub(FIRST_MIN)}`, sub: 'можно собрать корзину на 300 ₽ и забрать ещё 2 снежинки здесь', r: { k: 2 },
         s: one('first', st.levels.first), go: 'В каталог' },
@@ -147,9 +148,9 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet, onAward 
   function chestBlock() {
     if (lockText()) return lockText();
     if (!hasStock()) return 'Подарки закончились. Снежинки остались на счёте.';
-    if (!st.tg) return 'Подтвердите участие с привязанным Telegram.';
+    if (!st.tg) return 'Привяжите Telegram, чтобы открывать подарки. ' + BOT;
     if (toUnlock()) return unlockText();
-    if (!st.fair?.hash) return 'Готовим ключ для следующего открытия…';
+    if (st.joined && !st.fair?.hash) return 'Готовим ключ для следующего открытия…';
     if (st.wonV >= CAP) return `Лимит призов на человека — ${rub(CAP)} за ивент — исчерпан.`;
     return '';
   }
@@ -257,7 +258,7 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet, onAward 
     </div>`;
   }
   function renderShop() {
-    const lock = lockText() || (!hasStock() ? 'Свободных призов не осталось. Обмен баллов закрыт.' : !st.tg ? 'Подтвердите участие для обмена баллов.' + (toUnlock() ? ' '+unlockText() : '')
+    const lock = lockText() || (!hasStock() ? 'Свободных призов не осталось. Обмен баллов закрыт.' : !st.tg ? 'Привяжите Telegram, чтобы менять баллы на товары. ' + BOT + (toUnlock() ? ' '+unlockText() : '')
       : toUnlock() ? unlockText()
       : st.mode !== 'ready' ? 'Сначала выберите приз в открытом подарке.' : '');
     $('#shopLock').hidden = !lock;
@@ -297,7 +298,7 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet, onAward 
         : 'Откройте подарок и выберите товар или бонусы на баланс.');
       btn.disabled = lack > 0 || !!block;
       btn.textContent = block
-        ? lockText() || !hasStock() ? 'Открытие недоступно' : !st.tg ? 'Нужно участие'
+        ? lockText() || !hasStock() ? 'Открытие недоступно' : !st.tg ? 'Нужен Telegram'
           : toUnlock() ? `После покупок на ${rub(st.rewardMin)}` : capLeft() <= 0 ? 'Лимит исчерпан' : 'Готовим ключ…'
         : lack > 0 ? `Не хватает ${lack}${NB}${keyG(lack)}` : 'Открыть подарок';
       $('#fairLine').innerHTML = `${ico('shield')}<button type="button" class="lnk" data-fair>Как проверить результат открытия</button>`;
@@ -327,7 +328,7 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet, onAward 
     const keys = st.preview?.keys ?? st.keys;
     setNum($('#keysNum'), keys);
     $('#keysW').textContent = keyW(Math.abs(keys));
-    $('#keysNext').textContent = (st.preview?.keys ? 'После вступления. ' : '') + `Ещё ${rub(KEY_RUB - rem)} до следующей снежинки`;
+    $('#keysNext').textContent = (st.preview?.keys ? 'После привязки Telegram. ' : '') + `Ещё ${rub(KEY_RUB - rem)} до следующей снежинки`;
     $('#keysBar').style.width = rem / KEY_RUB * 100 + '%';
     const odds = `<h3>Что внутри подарка</h3><p class="pool-left">Общий запас с наградами за баллы · осталось ${num(remaining())} из ${num(st.pool.total.reduce((n,x)=>n+x,0))}</p><ul>${chances().map(t => {
       const capTxt = `<em><span class="ot-w">осталось </span>${num(t.left)} из ${num(t.cap)}</em>`;
@@ -368,11 +369,12 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet, onAward 
     };
     if (!eligible || closed) return hide();
     const { keys, points } = data.preview || data;
-    const title = data.joined ? 'Ваш баланс в новогодней акции' : 'Новогодние награды за покупки';
+    const open = data.joined || data.ready;
+    const title = open ? 'Ваш баланс в новогодней акции' : 'Новогодние награды за покупки';
     const rewards = keys || points
       ? `<span>${use('ic-flk')}${num(keys)} ${keyW(keys)}</span><span>${use('ic-pt')}${num(points)} ${ptsW(points)}</span>`
-      : `Ещё ${rub(KEY_RUB-data.paid%KEY_RUB)} до ${data.joined ? 'следующей' : 'первой'} снежинки`;
-    const text = data.joined ? 'К акции' : 'Участвовать';
+      : `Ещё ${rub(KEY_RUB-data.paid%KEY_RUB)} до ${open ? 'следующей' : 'первой'} снежинки`;
+    const text = open ? 'К акции' : 'Участвовать';
     const html = `<a href="/new-year"><span class="ny-earned"><small>${title}</small><b>${rewards}</b></span><span class="ny-go">${text} ${ico('arrow')}</span></a>
       <button type="button" aria-label="Скрыть уведомление о наградах">${ico('x')}</button>`;
     function show(el) {
@@ -424,7 +426,7 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet, onAward 
     const menu = $('[data-nav="winter"]');
     if (menu) menu.hidden = data.now<data.start;
     wallet(data.wallet || empty());
-    const joined = !data.blocked && (data.joined || data.tg);
+    const joined = !data.blocked && (data.joined || data.tg || data.ready);
     chip.hidden = !joined || (!data.canClaim && !data.wallet?.amount && !data.paused && !data.review);
     const value = data.wallet?.amount || 0;
     chip.querySelector('b').textContent = num(data.points ?? data.pts ?? 0);
@@ -457,14 +459,14 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet, onAward 
     const box = $('#tgGate');
     box.hidden = st.blocked || st.tg || !st.active && st.signedIn;
     if (box.hidden) { box.innerHTML = ''; return; }
-    const label = !st.signedIn ? 'Войти' : !st.linked ? 'Привязать Telegram' : 'Участвовать';
-    const title = st.admin ? 'Просмотр для администратора' : !st.active ? 'Уже участвовали в акции?' :
-      !st.signedIn ? 'Войдите, чтобы участвовать' : !st.linked ? 'Привяжите Telegram для участия' : 'Telegram привязан. Подтвердите участие';
-    const hint = st.admin ? 'Администраторы не участвуют в акции и не копят баллы. Баллы игроков видны в админке в разделе «Участники».' : st.active
-      ? 'После вступления заберите ещё 100 баллов в «Заданиях».'
-      : 'Войдите, чтобы посмотреть свои подарки и бонусы.';
-    box.innerHTML = `<div class="gate-ic">${st.admin ? use('ic-pt') : gimg('tg')}</div><div class="gate-tx"><b>${title}</b><small>${hint} <a href="#rules">Правила акции</a></small></div>
-      ${st.admin ? '<a href="/admin.html#winter" class="ny-cta">В админку</a>' : `<button type="button" class="ny-cta" data-join>${label}</button>`}`;
+    const title = st.admin ? 'Просмотр для администратора' : !st.active ? 'Уже участвовали в акции?'
+      : st.signedIn ? 'Привяжите Telegram, и ивент откроется' : 'Войдите через Telegram и участвуйте';
+    const hint = st.admin ? 'Администраторы не участвуют в акции и не копят баллы. Баллы игроков видны в админке в разделе «Участники».'
+      : st.active ? BOT + ' В «Заданиях» вас ждут 100 баллов.' : 'Войдите, чтобы посмотреть свои подарки и бонусы.';
+    const other = !st.signedIn && st.active ? '<button type="button" class="lnk" data-login>Войти другим способом</button> · ' : '';
+    box.innerHTML = `<div class="gate-ic">${st.admin ? use('ic-pt') : gimg('tg')}</div><div class="gate-tx"><b>${title}</b><small>${hint}</small><small>${other}<a href="#rules">Правила акции</a></small></div>
+      ${st.admin ? '<a href="/admin.html#winter" class="ny-cta">В админку</a>'
+        : `<button type="button" class="ny-cta" data-join>${st.signedIn ? 'Привязать Telegram' : st.active ? 'Войти через Telegram' : 'Войти'}</button>`}`;
   }
   function history() {
     const box = $('#nyHistory'), expanded = box.querySelector('details')?.open || pendingAnchor === '#nyHistory';
@@ -559,7 +561,7 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet, onAward 
     }
     $('.evh-stats').hidden = !st.tg && !st.preview;
     $('#stPreview').hidden = !st.preview;
-    if (st.preview) $('#stPreview').textContent = keys ? 'После вступления'
+    if (st.preview) $('#stPreview').textContent = keys ? 'После привязки Telegram'
       : `До первой снежинки и ${PTS_PER_KEY} баллов ещё ${rub(KEY_RUB-st.paid)}`;
     $('#stStreak').hidden = !st.tg;
     $('#stKeys').hidden = $('#stPts').hidden = !st.tg && !keys;
@@ -632,7 +634,8 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet, onAward 
       console.error(e);
     }
   }
-  async function act(action, args = {}) {
+  // Вернёт true, если сервер принял действие.
+  async function act(action, args = {}, quiet = false) {
     if (busy || !active || st?.blocked) return;
     const key = ++version, opening = action==='open';
     busy = true;
@@ -672,12 +675,13 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet, onAward 
           $('#nyHistory details').open = true;
           $('#nyHistory').scrollIntoView({block:'start',behavior:RM?'instant':'smooth'});
         }
-      } else if (action==='join') feedback('Вы участвуете! Заберите 100 баллов в заданиях.');
+      } else if (action==='join') { if (!quiet) feedback('Вы участвуете! Заберите 100 баллов в заданиях.'); }
       else if (action==='reveal') feedback('Создана новая пара ключей. Данные прежних открытий сохранены.');
       else {
         const p = st.pts-before.pts, k = st.keys-before.keys;
         feedback([p ? '+'+num(p)+' '+ptsW(p):'', k ? (k>0?'+':'')+num(k)+' '+keyW(Math.abs(k)):''].filter(Boolean).join(' · ') || 'Готово');
       }
+      return true;
     } catch (ex) {
       if (key!==version) return;
       const msg = ex.status ? ex.message : 'Не удалось подтвердить результат. Проверьте текущее состояние и историю наград.';
@@ -721,17 +725,20 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet, onAward 
     };
     dialog.showModal();
   }
-  function join() {
-    if (!st.signedIn) return login();
-    if (st.admin) { toast('Администраторы в акции не участвуют.'); return; }
-    if (!st.active) { toast('Сейчас вступить в акцию нельзя.'); return; }
-    if (!st.linked) return connect();
+  // Правила принимают один раз, вместе с первой наградой. Дальше ивент открыт без вопросов.
+  function enter(then) {
+    if (st.admin) return toast('Администраторы в акции не участвуют.');
+    if (st.signedIn && !st.active && !st.joined) return toast('Сейчас вступить в акцию нельзя.');
+    if (!st.signedIn && !st.active) return login();
+    if (!st.tg) return telegram();
+    if (st.joined) return then?.();
     const accept = st.rules;
-    confirmBox('Участие в акции',`<p>Один Telegram закрепляется за одним участником до конца акции. Заказы за время акции уже учитываются, календарь доступен со дня вступления.</p>
-      <p>Для обмена баллов и открытия подарков нужны выполненные покупки на <b>${rub(st.rewardMin)} в сумме</b>. Можно оплатить по отдельности. Участвовать можно с одного аккаунта.</p>
-      <p>Подарки распределяются случайно. Фонд ограничен, его размер может меняться. Организатор вправе приостановить акцию.</p>
-      <label class="ny-check"><input required type="checkbox" name="confirm"><span>Принимаю <a href="/new-year#rules" target="_blank" rel="noopener">правила</a>, соответствую требованиям участия и возраста. При необходимости у меня есть письменное согласие законного представителя.</span></label>`,
-      'Подтверждаю',()=>act('join',{accept}));
+    confirmBox('Правила ивента',`<p>Спросим только один раз, перед первой наградой.</p>
+      <ul class="ny-terms"><li>Участвовать можно с одного аккаунта и одного Telegram.</li>
+      <li>Чтобы менять баллы и открывать подарки, нужны выполненные покупки на <b>${rub(st.rewardMin)} в сумме</b>.</li>
+      <li>Подарки распределяются случайно. Их число ограничено и может меняться, акцию могут приостановить.</li></ul>
+      <p>Нажимая «Принять и продолжить», вы принимаете <a href="/new-year#rules" target="_blank" rel="noopener">правила</a> и подтверждаете, что вам есть 18 лет. Если вам от 14 до 17 лет, нужно письменное согласие родителя или другого законного представителя.</p>`,
+      'Принять и продолжить',async () => { if (await act('join',{accept},!!then)) then?.(); });
   }
   function openGift() {
     if (chestBlock() || st.keys<CHEST_KEYS) return;
@@ -776,9 +783,9 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet, onAward 
   }
   root?.addEventListener('click', async e => {
     if (e.target.closest('#chestWrap') && st?.mode==='ready' && !busy) {
-      if (!st.tg) join();
+      if (!st.tg) enter();
       else if ($('#mainBtn').disabled) toast(chestBlock() || $('#mainBtn').textContent);
-      else openGift();
+      else enter(openGift);
       return;
     }
     const b = e.target.closest('button');
@@ -792,27 +799,28 @@ window.createWinterUI = function({ byId, toast, login, connect, wallet, onAward 
       return;
     }
     if ('close' in d) { dialog.close(); return; }
-    if ('join' in d || d.taskgo==='tg') { join(); return; }
+    if ('login' in d) return login();
+    if ('join' in d || d.taskgo==='tg') return enter();
     if (d.taskgo) {
-      if (!st.tg) return join();
+      if (!st.tg) return enter();
       location.hash = d.taskgo==='friend' ? '#/invite' : d.taskgo==='review' ? '#/account' : '#/';
       return;
     }
-    if ('door' in d) return st.tg ? act('day',{day:st.day}) : join();
+    if ('door' in d) return enter(() => act('day',{day:st.day}));
     if (d.restore) {
       const day = +d.restore;
       if (free(day)) return act('day',{day});
       if (st.keys<1) return feedback('Для восстановления нужна одна снежинка.');
       return confirmBox('Вернуть '+dm(day)+'?',`<p>Спишем 1 снежинку и начислим ${GIFTS[day-1].p} баллов. Доступно восстановлений — ${restoreLeft()} из ${RESTORE_MAX}.</p>`,'Вернуть день',()=>act('day',{day}));
     }
-    if (d.claim) return act('task',{task:d.claim});
-    if (d.buy) return choose('shop', d.buy);
+    if (d.claim) return enter(() => act('task',{task:d.claim}));
+    if (d.buy) return enter(() => choose('shop', d.buy));
     if (d.pick) {
       st.pick = selected = d.pick;
       renderStage();
       return;
     }
-    if (b.id==='mainBtn') return st.pending ? choose('choose',st.pick) : openGift();
+    if (b.id==='mainBtn') return st.pending ? choose('choose',st.pick) : enter(openGift);
     if ('fair' in d) {
       $('#fair').hidden = false; $('#fair').scrollIntoView({block:'start',behavior:RM?'instant':'smooth'});
     }

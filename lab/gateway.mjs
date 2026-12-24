@@ -88,7 +88,10 @@ const server=http.createServer(async(req,res)=>{
     const socketPath=await worker(id,origin).ready;
     const headers={host:req.headers.host,'x-forwarded-for':'192.0.2.1','x-forwarded-proto':'https'};
     for (const k of ['user-agent','x-vaigame','origin','content-type','content-length','accept','referer']) if (req.headers[k]) headers[k]=req.headers[k];
-    headers.cookie=(req.headers.cookie||'').split(';').map(s=>s.trim()).filter(x=>/^(?:__Host-sid|sid|__Host-vg-help|vg_help|vg_dev|vg_ref|vg_src)=/.test(x)).join('; ');
+    headers.cookie=(req.headers.cookie||'').split(';').map(s=>s.trim()).filter(x=>/^(?:__Host-sid|sid|__Host-vg-help|vg_help|vg_dev|vg_ref|vg_src|vg_tg)=/.test(x)).join('; ');
+    // Запрос отправляем одним куском. Магазин отвечает быстро, и если слать тело по частям, соединение закрывалось раньше последней.
+    const body=[];
+    for await (const chunk of req) body.push(chunk);
     const up=http.request({socketPath,path:req.url,method:req.method,headers,agent:false},result=>{
       const h={...result.headers,'cache-control':'private, no-store','x-robots-tag':'noindex, nofollow, noarchive','referrer-policy':'same-origin'};
       if (h['set-cookie']) h['set-cookie']=h['set-cookie'].filter(x=>!/(?:^__Host-buyer-test=|;\s*domain=)/i.test(x));
@@ -97,7 +100,8 @@ const server=http.createServer(async(req,res)=>{
       result.on('error',()=>res.destroy()).pipe(res);
     });
     up.on('error',()=>fail(res,502));
-    req.on('aborted',()=>up.destroy()).pipe(up);
+    res.on('close',()=>up.destroy());
+    up.end(Buffer.concat(body));
   } catch { fail(res,503); }
 });
 fs.rmSync(gateway,{force:true});

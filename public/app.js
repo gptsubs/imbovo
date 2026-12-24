@@ -63,7 +63,7 @@
   const winterUI = window.createWinterUI?.({
     byId, toast, login:() => openAuth('Войдите для участия в новогодней акции.'),
     onAward:() => refreshOrdersDot(),
-    connect:() => { store.set('vaigame-after-auth', '#/winter'); API.linkStart('telegram'); },
+    telegram:() => user ? tgLogin?.open(true) : openAuth('Войдите для участия в новогодней акции.', null, false, true),
     wallet(value) {
       if (JSON.stringify(value) === JSON.stringify(winterWallet)) return;
       winterWallet = value;
@@ -77,6 +77,17 @@
 
   const demo = await API.isDemo();
   if (demo) $('#demoBar').hidden = false;
+  const tgLogin = demo ? null : window.createTelegramLogin({
+    API,
+    leave:link => { if (!link && gameCtx && !$('#view-game').hidden) gameCtx.save(authPay); },
+    signedIn:u => signedIn(u, 'Telegram'),
+    linked(event) {
+      winterUI?.refresh();
+      if (!$('#view-account').hidden) renderAccount();
+      linkedToast(event);
+    },
+  });
+  const linkedToast = event => toast(event ? 'Telegram привязан. Новогодний ивент открыт.' : 'Telegram привязан. Теперь можно входить и через него.', 5000);
   const cart = demo ? null : window.createStoreCart({
     byId,gameUrl:PO.gameUrl,icon,rub,esc,toast,newReqKey,getUser:()=>user,
     login:()=>openAuth('Аккаунт нужен, чтобы оплатить корзину. Товары сохранятся.',null,true),toBank,
@@ -105,7 +116,11 @@
   let onPayFees = null;
   let onBalance = null; // страница игры перерисовывает способ оплаты, когда меняется баланс
   let mBuyObs = null, sumObs = null; // видна ли панель «Ваш заказ» (нижняя панель покупки) и какой она высоты
-  let gameCtx = null; // открытая страница игры: back() — адрес с выбранным товаром, save() — запомнить введённые данные
+  let gameCtx = null; // открытая страница игры: back() — адрес с выбранным товаром, save() — запомнить введённое, holds() — то же ли введено в черновике
+  const DRAFT = 'vaigame-draft';
+  const draft = () => { try { return JSON.parse(sessionStorage.getItem(DRAFT)); } catch (e) { return null; } };
+  const setDraft = d => { try { sessionStorage.setItem(DRAFT, JSON.stringify(d)); } catch (e) {} };
+  const dropDraft = () => { try { sessionStorage.removeItem(DRAFT); } catch (e) {} };
   const FEE_NAME = { SBP: 'СБП', CARD: 'оплаты картой', CRYPTO: 'оплаты в USDT' };
   // Пределы пополнения баланса (null — пополнение недоступно).
   let topupLimits = { min: 100, max: 50000 };
@@ -500,7 +515,8 @@
   let authPay = false;    // окно открыто из заказа или корзины: новый аккаунт создаём сразу, без вопроса
   let authNew = false;    // почта новая, об этом уже сказали: кнопка создаёт аккаунт
   let authFilled = '';    // почта, которую подставили из заказа
-  function openAuth(reason, then, pay = false) {
+  // viaBot — сразу показать вход через Telegram.
+  function openAuth(reason, then, pay = false, viaBot = false) {
     afterAuth = then || null;
     authPay = pay;
     if (pay) ymStep('login');
@@ -513,6 +529,8 @@
     authMode(sent?.email, sent && 60 - (Date.now() - sent.at) / 1000);
     showPass(false);
     $('#authModal').hidden = false;
+    tgLogin?.prepare(pay);
+    if (viaBot && tgLogin) return tgLogin.open(false);
     setTimeout(() => (codeTo ? authCode : authEmail.value ? authPass : authEmail).focus(), 30);
   }
   // Текст под паролем вместо подсказки. code — какое поле исправить; NO_ACCOUNT и INFO — не ошибка, а вопрос или сообщение.
@@ -628,6 +646,7 @@
     user = u;
     if (u.isNew) ymGoal('signup');
     $('#authModal').hidden = true;
+    tgLogin?.close();
     authPass.value = '';
     forgetCode(); authMode();
     showPass(false);
@@ -636,10 +655,17 @@
     if (logins.length) toast(`Новый пароль сохранён. Войти сюда можно и через ${logins.join(' и ')}. Если это не вы, отвяжите этот вход в профиле.`, 10000);
     else toast(how ? `Вы вошли через ${how}. Привет, ${user.name}!` : reset ? 'Новый пароль сохранён. Вы вошли.' : u.isNew ? 'Аккаунт создан. Запомните почту и пароль.' : `С возвращением, ${user.name}!`);
     loadHomeReviews();
+    // Введённое осталось на странице. Старый черновик создал бы второй такой же заказ или заказ с прежним ID игрока.
+    // Если игру ещё не рисовали, страница загрузилась заново и введённое есть только в черновике.
+    if (gameCtx) dropDraft();
     if (afterAuth) { const f = afterAuth; afterAuth = null; f(); }
-    else { route(); flushPendingGameRequest(); }
+    else {
+      if (gameCtx && !$('#view-game').hidden) gameCtx.save();
+      route(); flushPendingGameRequest();
+    }
   }
-  $$('.soc').forEach(b => (b.onclick = async () => {
+  // Кнопкой «Telegram» управляет окно входа через бота (telegram-login.js).
+  $$(tgLogin ? 'button.soc' : '.soc').forEach(b => (b.onclick = async () => {
     authSay(); authAsk(false);
     $$('.soc').forEach(x => (x.disabled = true));
     // Уходим на сайт провайдера: вернёмся на эту же страницу, введённое восстановится, а начатый заказ продолжится сам.
@@ -705,10 +731,26 @@
     }
     return false;
   }
+  // Телефон выгрузил страницу, пока человек был в Telegram: ждём ответ бота дальше.
+  // form — черновик, который страница игры уже забрала. Покупку продолжаем, только если открыта та же игра с теми же данными.
+  function telegramReturn(form) {
+    if (!tgLogin?.resume(!!user)) return;
+    if (!form || $('#view-game').hidden || !gameCtx?.holds(form)) return dropDraft();
+    const keep = () => setDraft({ ...form, buyAt: form.buyAt && Date.now() });
+    keep(); // страницу могут выгрузить ещё раз
+    authPay = !!form.buyAt;
+    afterAuth = () => { gameCtx.holds(form) ? keep() : gameCtx.save(); route(); };
+  }
+  // Закрыли окно входа — начатую покупку сами не продолжаем, даже если вход потом подтвердят в боте.
+  function closeModal(m) {
+    if (m.hidden) return;
+    m.hidden = true;
+    if (m.id === 'authModal' || m.id === 'tgModal') { afterAuth = null; dropDraft(); tgLogin?.dismissed(); }
+  }
   $$('.modal').forEach(m => m.addEventListener('click', e => {
-    if (e.target === m || e.target.closest('[data-close]')) m.hidden = true;
+    if (e.target === m || e.target.closest('[data-close]')) closeModal(m);
   }));
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') $$('.modal').forEach(m => (m.hidden = true)); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') $$('.modal').forEach(closeModal); });
 
   authForm.addEventListener('submit', async e => {
     e.preventDefault();
@@ -1404,6 +1446,8 @@
       view.replaceChildren(page.content);
       typed.forEach((v, i) => { const el = fields()[i]; if (v && el) el.value = v; });
     }
+    // Поля, которые покупатель успел заполнить, пока загружались скрипты.
+    const early = new Map(first ? [...view.querySelectorAll('#gAccount,#gAmount,[data-extra]')].filter(el => el.value !== (el.defaultValue ?? '')).map(el => [el, el.value.trim()]) : []);
     if (isEmailField && user?.email && !$('#gAccount').value) $('#gAccount').value = user.email;
     loadGameReviews(g);
     const accNoteText = $('#gAccNote')?.textContent || '';
@@ -1416,7 +1460,6 @@
     let payPick = null, payChosen = false, pickHtml = '', lastShort = 0, busy = false;
     // Ключ повтора: двойной клик или повтор после обрыва связи не создадут второй заказ.
     let reqKey = newReqKey();
-    const DRAFT = 'vaigame-draft';
     const balNow = () => (user && user.balance) || 0;
     const payOpts = () => {
       const online = payFees.length ? payFees : [{ method: '', label: 'Онлайн', fee: 0 }];
@@ -1750,9 +1793,11 @@
       target.scrollIntoView({ behavior: 'smooth', block: 'center' });
       if (target === accInput) setTimeout(() => accInput.focus({ preventScroll: true }), 450);
     };
+    const form = () => ({ g: g.id, p: pkg ? pkg.id : null, a: accInput.value, x: Object.fromEntries(extraEls.map(el => [el.dataset.extra, el.value])), v: custom ? $('#gAmount').value : null });
     gameCtx = {
       back: () => '#/game/' + g.id + (!custom && pkg ? '?p=' + pkg.id : ''),
-      save: buying => { try { sessionStorage.setItem(DRAFT, JSON.stringify({ ...(buying ? { buyAt: Date.now(), pay: payPick } : {}), g: g.id, a: accInput.value, x: Object.fromEntries(extraEls.map(el => [el.dataset.extra, el.value])), v: custom ? $('#gAmount').value : null, promo: appliedPromo?.code || null })); } catch (e) {} },
+      save: buying => setDraft({ ...form(), promo: appliedPromo?.code || null, ...(buying ? { buyAt: Date.now(), pay: payPick } : {}) }),
+      holds: d => Object.entries(form()).every(([k, v]) => JSON.stringify(v) === JSON.stringify(d[k])),
     };
     onPayFees = () => { if (document.body.contains(accInput)) update(); };
     winterPrice = onPayFees;
@@ -1795,20 +1840,27 @@
     }
     // Вернулись после пополнения баланса или входа через соцсеть — подставляем то, что покупатель уже ввёл.
     try {
-      const d = JSON.parse(sessionStorage.getItem(DRAFT) || 'null');
+      const d = draft();
       if (d && d.g === g.id) {
         sessionStorage.removeItem(DRAFT);
-        if (d.a) accInput.value = d.a;
-        for (const el of extraEls) if (d.x && d.x[el.dataset.extra] != null) el.value = d.x[el.dataset.extra];
-        if (custom && d.v) $('#gAmount').value = d.v;
+        // Введённое за время загрузки не затираем. Если оно отличается от прежнего, заказ сами не создаём.
+        let same = true;
+        const put = (el, was) => {
+          if (early.has(el)) same &&= early.get(el) === String(was ?? '').trim();
+          else if (was) el.value = was;
+        };
+        put(accInput, d.a);
+        for (const el of extraEls) put(el, d.x?.[el.dataset.extra]);
+        if (custom) put($('#gAmount'), d.v);
         if (d.promo) { openPromo(); $('#gPromo').value = d.promo; }
         const promo = d.promo && applyPromo(d.promo);
-        // Нажал «Перейти к оплате» и вошёл через соцсеть: заказ создаём сразу, тем же способом оплаты.
+        // Нажал «Перейти к оплате» и вошёл через соцсеть или Telegram: заказ создаём сразу, тем же способом оплаты.
         // Сначала ждём комиссию и скидки, чтобы сумма в заказе совпала с той, что на экране.
-        if (user && Date.now() - d.buyAt < 15 * 60e3) Promise.all([promo, configReady, refReady]).then(() => {
+        if (same && Date.now() - d.buyAt < 15 * 60e3) Promise.all([promo, configReady, refReady]).then(() => {
           if (!accInput.isConnected) return;
           payChosen = true; payPick = d.pay;
-          update(); buy();
+          update();
+          if (user) buy();
         });
       }
     } catch (e) {}
@@ -2201,7 +2253,10 @@
       try { user = (await API.setAvatar(null)).user; renderUser(); renderAccount(); toast('Фото удалено'); } catch (ex) { toast(ex.message); }
     };
     $('#nameEdit').onclick = showNameEdit;
-    v.querySelectorAll('[data-link]').forEach(b => (b.onclick = () => { b.disabled = true; API.linkStart(b.dataset.link); }));
+    v.querySelectorAll('[data-link]').forEach(b => (b.onclick = () => {
+      if (b.dataset.link === 'telegram' && tgLogin) return tgLogin.open(true);
+      b.disabled = true; API.linkStart(b.dataset.link);
+    }));
     v.querySelectorAll('[data-unlink]').forEach(b => (b.onclick = async () => {
       const p = b.dataset.unlink;
       if (!confirm(`Отвязать ${PROVIDER_NAMES[p]}? Входить через него в этот профиль больше не получится.`)) return;
@@ -2209,7 +2264,7 @@
     }));
     if ($('#accTopup')) $('#accTopup').onclick = () => showBalance({ returnTo: '#/account' });
     if ($('#accBalAll')) $('#accBalAll').onclick = () => showBalance({ returnTo: '#/account' });
-    $('#logout').onclick = async () => { await API.logout().catch(() => {}); user = null; renderUser(); refreshOrdersDot(); loadHomeReviews(); toast('Вы вышли из аккаунта'); location.hash = '#/'; };
+    $('#logout').onclick = async () => { await API.logout().catch(() => {}); user = null; tgLogin?.close(); renderUser(); refreshOrdersDot(); loadHomeReviews(); toast('Вы вышли из аккаунта'); location.hash = '#/'; };
     renderDevices();
     const list = $('#accOrders');
     // Переход из «Моих наград» не подтверждает платёж и не раскрывает код.
@@ -2826,6 +2881,7 @@
     if (!user) return;
     user = null; clearTimeout(accPoll);
     $('#payModal').hidden = true;
+    tgLogin?.close();
     renderUser(); refreshOrdersDot();
     toast('Сеанс завершён. Войдите снова.');
     if (location.hash.startsWith('#/account') || location.hash.startsWith('#/invite')) route();
@@ -2837,7 +2893,8 @@
   renderUser();
   setDue(me.due);
   refreshOrdersDot();
-  if (!(await handleAuthReturn())) { route(); flushPendingGameRequest(); }
+  const form = draft();
+  if (!(await handleAuthReturn())) { route(); flushPendingGameRequest(); telegramReturn(form); }
   backFromBank(performance.getEntriesByType('navigation')[0]?.type === 'back_forward');
   loadHomeReviews();
   window.VGEarlyTap?.(!user);

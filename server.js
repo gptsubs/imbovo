@@ -12,6 +12,7 @@ import { serveSupportFile, SUPPORT_CHUNK } from './support-media.mjs';
 import { winterPage, holidayPage } from './winter-page.mjs';
 import { createCartPayments, priceCart, digestCart, CART_LIMIT } from './cart.mjs';
 import { createWinter } from './winter.mjs';
+import { createTelegramLogin } from './telegram-login.mjs';
 import { createSupplierHistory, planPurchase, supplierReason } from './supplier-history.mjs';
 import { createCodeStock } from './supplier-code-stock.mjs';
 import { buyerFee as payFeeRub, cheapestCost, covers, createPriceBook, foxPayment, minimumPrice, proceeds } from './price-protection.mjs';
@@ -160,15 +161,16 @@ const ADM_TTL = 12 * 3600e3, ADM_IDLE = 2 * 3600e3;
 const FRESH_MS = 3600e3;
 
 function createSession(req, res, userId, via) {
-  const token = crypto.randomBytes(32).toString('base64url');
+  const token = crypto.randomBytes(32).toString('base64url'), id = crypto.randomBytes(8).toString('hex');
   const now = Date.now();
   db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at, id, created_at, seen_at, ip, ua, via) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(sha(token), userId, now + SESSION_DAYS * 864e5, crypto.randomBytes(8).toString('hex'), now, now, clientIp(req), uaOf(req), via || null);
+    .run(sha(token), userId, now + SESSION_DAYS * 864e5, id, now, now, clientIp(req), uaOf(req), via || null);
   seenMark(userId, devOf(req, res), clientIp(req));
   setCookie(res, SID, token, SESSION_DAYS * 86400);
   if (SID !== 'sid' && parseCookies(req).sid) setCookie(res, 'sid', '', 0);
   const u = db.prepare('SELECT is_admin FROM users WHERE id = ?').get(userId);
   secLog(userId, u?.is_admin ? 'admin.login' : 'login', req, via);
+  return id;
 }
 function currentUser(req, res) {
   const c = parseCookies(req);
@@ -3927,7 +3929,7 @@ function calculateCart({ req,res,user,body },recipient=false,commitCosts=null) {
   const w = winter.summary(user);
   return { ...q, items, method, methods:opts, quote:token, ref, promo:promo?.code || typed?.ref_code || null,
     bonusAvailable:available, balance:user ? balanceOf(user.id) : 0,
-    event:w.active && !w.blocked ? { joined:!!w.joined, levels:w.thresholds || {}, paid:w.paid||0, rewardMin:w.rewardMin, preview:!!user?.isAdmin || (PAYMENT_MODE==='test' && !lab) } : null };
+    event:w.active && !w.blocked ? { joined:!!(w.joined || w.ready), levels:w.thresholds || {}, paid:w.paid||0, rewardMin:w.rewardMin, preview:!!user?.isAdmin || (PAYMENT_MODE==='test' && !lab) } : null };
 }
 
 const carts = createCartPayments({ db,inTx,httpError,balanceMove,balanceOf,bonus:winter.bonus,markPaid,
@@ -4235,6 +4237,7 @@ function getCustomerOrdersByTg(tgId) {
 async function handleTelegramUpdate(u) {
   if (!TG_TOKEN || !u) return;
   if (await stock.handle(u)) return;
+  if (await tgLogin.handle(u)) return;
 
   // 1) Нажатия на inline-кнопки
   if (u.callback_query) {
@@ -4326,11 +4329,13 @@ async function handleTelegramUpdate(u) {
     const arg = text.split(/\s+/)[1] || '';
     const orderId = arg.match(/^order_(VG-[A-F0-9]{6,10})$/i)?.[1]?.toUpperCase();
     if (orderId || arg === 'support') support.visit(chatId, orderId || '', msg.from);
+    // Без личной ссылки бот не знает, какой браузер впустить.
+    const guest = !arg && !db.prepare(`SELECT 1 FROM identities WHERE provider = 'telegram' AND subject = ?`).get(chatId);
     await tgCall('sendMessage', {
       chat_id: chatId, parse_mode: 'HTML',
       text: orderId
         ? `${tgEmoji('vaigame')} <b>Обращение по заказу</b> <code>${escHtml(orderId)}</code>\n<blockquote>Напишите вопрос или отправьте скриншот. Не присылайте пароли и коды входа. Оператор ответит здесь.</blockquote>`
-        : `${tgEmoji('vaigame')} <b>Vaigame · Поддержка 24/7</b>\n<blockquote>Выберите тему или напишите вопрос. Если он касается заказа, укажите номер <code>VG-...</code>. Не присылайте пароли и коды входа.</blockquote>`,
+        : `${tgEmoji('vaigame')} <b>Vaigame · Поддержка 24/7</b>\n<blockquote>Выберите тему или напишите вопрос. Если он касается заказа, укажите номер <code>VG-...</code>. Не присылайте пароли и коды входа.</blockquote>${guest ? '\nХотите войти на сайт через Telegram? Нажмите там кнопку «Telegram», и она приведёт сюда.' : ''}`,
       reply_markup: tgMainKeyboard(),
     });
     return;
@@ -4373,6 +4378,16 @@ function linkIdentity(user, provider, { subject, email }) {
   email = email ? String(email).trim().toLowerCase() : null;
   if (email && !user.email && !db.prepare('SELECT 1 FROM users WHERE email = ?').get(email))
     db.prepare('UPDATE users SET email = ?, email_verified = 1 WHERE id = ?').run(email, user.id);
+}
+function unlinkIdentity(userId, provider) {
+  if (provider === 'telegram' && winter.locked(userId)) throw httpError(409, 'Telegram закреплён за вашим участием в новогодней акции. Если вы потеряли доступ, обратитесь в поддержку.');
+  if (!PROVIDER_RU[provider]) throw httpError(404, 'Неизвестный способ входа.');
+  const u = db.prepare('SELECT pass_hash FROM users WHERE id = ?').get(userId);
+  const ids = db.prepare('SELECT provider FROM identities WHERE user_id = ?').all(userId);
+  if (!ids.some(i => i.provider === provider)) throw httpError(400, `${PROVIDER_RU[provider]} не привязан.`);
+  if (ids.length <= 1 && !u.pass_hash) throw httpError(400, 'Это единственный способ входа — сначала привяжите другой, иначе вы потеряете доступ к профилю.');
+  if (provider === 'telegram') tgLogin.cancel(userId);
+  db.prepare('DELETE FROM identities WHERE user_id = ? AND provider = ?').run(userId, provider);
 }
 function finishProvider(req, res, provider, info) {
   const linkUser = takeLinkIntent(req, res);
@@ -4449,12 +4464,50 @@ function signInWith(req, res, provider, { subject, email, name }) {
   }
   const existingUser = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
   if (existingUser?.is_banned) throw httpError(403, `Аккаунт заблокирован${existingUser.ban_reason ? ': ' + existingUser.ban_reason : '.'}`);
-  createSession(req, res, userId, provider);
+  const session = createSession(req, res, userId, provider);
   // Новый аккаунт после перехода по ссылке приглашения — сразу привязываем к пригласившему.
   if (created) { refBindFromCookie(userId, req, res); srcBind(userId, req); }
   // isNew — для цели Метрики «Регистрация» (вход через соцсеть, создавший аккаунт).
-  return { ...publicUser(existingUser), ...(created ? { isNew: true } : {}) };
+  // Номер сеанса — неперечисляемое свойство: в ответы API (JSON) не попадает.
+  return Object.defineProperty({ ...publicUser(existingUser), ...(created ? { isNew: true } : {}) }, 'session', { value: session });
 }
+
+// Владелец Telegram нажал в боте «Это был не я»: закрываем профиль на всех устройствах и убираем
+// способы входа, которые посторонний мог добавить. mail — была ли у профиля почта до него.
+function revokeLogin({ uid, tg, since, mail }) {
+  inTx(() => {
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(uid);
+    db.prepare(`DELETE FROM identities WHERE user_id = ? AND NOT (provider = 'telegram' AND subject = ?) AND unixepoch(created_at) >= ?`)
+      .run(uid, tg, Math.floor(since / 1000));
+    if (!mail) db.prepare('UPDATE users SET email = NULL, email_verified = 0, pass_hash = NULL WHERE id = ?').run(uid);
+  });
+  secLog(uid, 'sessions_end_all', null, 'Telegram: «Это был не я»');
+  notifyAdmins(`Покупатель #${uid} отменил чужой вход кнопкой в боте. Проверьте его профиль: баланс, покупки и почту.`);
+}
+// Пустой профиль: человек с почтой случайно завёл второй, войдя через Telegram. Терять в нём нечего (нет покупок, денег,
+// переписки, приглашений), поэтому Telegram из него можно привязать к настоящему.
+const emptyProfile = uid => !!db.prepare(`SELECT 1 FROM users u WHERE u.id = ? AND email IS NULL AND pass_hash IS NULL
+  AND is_admin = 0 AND is_banned = 0 AND balance = 0 AND ref_balance = 0 AND ref_blogger = 0
+  AND (SELECT count(*) FROM identities WHERE user_id = u.id) = 1 AND NOT EXISTS (SELECT 1 FROM users f WHERE f.ref_by = u.id)
+  AND NOT EXISTS (SELECT 1 FROM support_threads WHERE chat_id = 'web:u:' || u.id)
+  ${['orders', 'topups', 'balance_tx', 'ref_tx', 'ref_clicks', 'cart_payments', 'reviews', 'ny_members'].map(t => `AND NOT EXISTS (SELECT 1 FROM ${t} WHERE user_id = u.id)`).join(' ')}`).get(uid);
+function linkTelegram(uid, subject) {
+  inTx(() => {
+    const old = db.prepare(`SELECT user_id FROM identities WHERE provider = 'telegram' AND subject = ?`).get(subject)?.user_id;
+    if (old && old !== uid && emptyProfile(old)) for (const t of ['identities', 'sessions']) db.prepare(`DELETE FROM ${t} WHERE user_id = ?`).run(old);
+    linkIdentity({ id: uid }, 'telegram', { subject });
+  });
+}
+const tgLogin = createTelegramLogin({ db, httpError, bot: TG_TOKEN || lab ? TG_BOT_USERNAME : '', send: lab ? lab.telegram : tgCall,
+  revoke: revokeLogin,
+  // До регистрации (uid нет) ивент открыт любому, дальше смотрим на самого покупателя.
+  event: uid => {
+    const s = winter.summary(uid ? publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(uid)) : null);
+    return !!(s.active && (!uid || s.ready || s.joined && !s.blocked));
+  },
+  link: linkTelegram, unlink: uid => unlinkIdentity(uid, 'telegram'), empty: emptyProfile,
+  endSession: id => db.prepare('DELETE FROM sessions WHERE id = ?').run(id).changes > 0 });
+const TG_COOKIE = 'vg_tg', TG_PATH = '/api/auth/telegram';
 
 async function oauthCallback(provider, req, res, url) {
   const cfg = OAUTH[provider];
@@ -5587,6 +5640,22 @@ const routes = {
     return authDone(false, 'Этот способ входа пока не подключён');
   },
 
+  // ───── Telegram через бота: вход, регистрация и привязка ─────
+  // По cookie узнаём браузер, который просил ссылку: войти сможет только он.
+  // ?pay=1 и ?go=… серверу не нужны, по ним в логах nginx видно, где люди останавливаются.
+  'POST /api/auth/telegram/bot': ({ req, res, user, body }) => {
+    if (rateLimited(req, 'tg-login', 30)) throw tooMany();
+    const saved = parseCookies(req)[TG_COOKIE];
+    const browser = /^[\w-]{32}$/.test(saved || '') ? saved : crypto.randomBytes(24).toString('base64url');
+    const link = tgLogin.begin({ user, link: !!body.link, phone: body.phone === true, browser, device: deviceOf(uaOf(req)) });
+    setCookie(res, TG_COOKIE, browser, 3600, TG_PATH, 'Strict');
+    return link;
+  },
+  'POST /api/auth/telegram/bot/check': ({ req, res, user, body }) => {
+    return tgLogin.check({ user, browser: parseCookies(req)[TG_COOKIE], start: body.start,
+      agree: typeof body.agree === 'boolean' ? body.agree : undefined, signIn: info => signInWith(req, res, 'telegram', info) });
+  },
+  // Прежний вход на странице Telegram по номеру телефона. Кнопки к нему на сайте нет: запасной путь, если откажет бот.
   'POST /api/auth/telegram': ({ req, res, body }) => {
     if (rateLimited(req)) throw tooMany();
     const d = verifyTelegram(body);
@@ -6067,6 +6136,7 @@ const routes = {
     const u = db.prepare('SELECT id, name FROM users WHERE id = ?').get(uid);
     if (!u) throw httpError(404, 'Пользователь не найден.');
     const r = db.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?').run(uid, user.sess.hash);
+    tgLogin.cancel(uid);
     logAdmin(user, 'user.sessions_end', `#${uid} (${u.name})`, `завершено сеансов: ${r.changes}`);
     secLog(uid, 'sessions_end_by_admin', req, user.name);
     return { ok: true, ended: r.changes };
@@ -6975,14 +7045,7 @@ const routes = {
 
   'POST /api/me/identities/:provider/unlink': ({ user, params }) => {
     requireUser(user);
-    const pr = params.provider;
-    if (pr === 'telegram' && winter.locked(user.id)) throw httpError(409, 'Telegram закреплён за вашим участием в новогодней акции. Если вы потеряли доступ, обратитесь в поддержку.');
-    if (!PROVIDER_RU[pr]) throw httpError(404, 'Неизвестный способ входа.');
-    const u = db.prepare('SELECT pass_hash FROM users WHERE id = ?').get(user.id);
-    const ids = db.prepare('SELECT provider FROM identities WHERE user_id = ?').all(user.id);
-    if (!ids.some(i => i.provider === pr)) throw httpError(400, `${PROVIDER_RU[pr]} не привязан.`);
-    if (ids.length <= 1 && !u.pass_hash) throw httpError(400, 'Это единственный способ входа — сначала привяжите другой, иначе вы потеряете доступ к профилю.');
-    db.prepare('DELETE FROM identities WHERE user_id = ? AND provider = ?').run(user.id, pr);
+    unlinkIdentity(user.id, params.provider);
     return { ok: true };
   },
 
@@ -7037,6 +7100,7 @@ const routes = {
     inTx(() => {
       db.prepare('UPDATE users SET pass_hash = ?, email_verified = 1 WHERE id = ?').run(hashPassword(password), u.id);
       db.prepare('DELETE FROM sessions WHERE user_id = ?').run(u.id);
+      tgLogin.cancel(u.id);
       resets.done(u.id);
     });
     fails.delete('pw:' + email);
@@ -7093,6 +7157,7 @@ const routes = {
   'POST /api/me/sessions/end-others': ({ req, user }) => {
     requireUser(user);
     const r = db.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?').run(user.id, user.sess.hash);
+    tgLogin.cancel(user.id);
     secLog(user.id, user.isAdmin ? 'admin.sessions_end_all' : 'sessions_end_all', req, r.changes);
     return { ok: true, ended: r.changes };
   },
@@ -7800,7 +7865,7 @@ if (lab) {
       setSetting('ref_hold_days','0');
     }
   });
-  lab.install(routes,winter,winterTick);
+  lab.install(routes,winter,winterTick,tgLogin);
   void carts.drain();
   server.listen(LAB_SOCKET,()=>process.send('ready'));
   process.on('disconnect',()=>process.exit(0));

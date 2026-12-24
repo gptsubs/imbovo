@@ -9,7 +9,7 @@
     <p id="nyUnlock">Обмен и открытие доступны после покупок на {{rewardMin}}&nbsp;₽ в сумме.</p>
     <small class="evh-excludes">Пополнения Steam и баланса сайта не учитываются.</small>
     <div class="evh-stats" hidden>
-      <span id="stPreview" hidden>После вступления</span>
+      <span id="stPreview" hidden></span>
       <span class="evh-stat" id="stPts"><svg viewBox="0 0 64 64" aria-hidden="true"><use href="#ic-pt"/></svg><span></span></span>
       <span class="evh-stat" id="stKeys"><svg viewBox="0 0 64 64" aria-hidden="true"><use href="#ic-flk"/></svg><span></span></span>
       <span class="evh-stat fire" id="stStreak"><svg class="i" aria-hidden="true"><use href="#i-fire"/></svg><span></span></span>
@@ -130,9 +130,9 @@ print(int(h[:8], 16) % 10000)  # число открытия</code></pre>
 
 </div>
 <section class="rules" aria-label="Правила акции">
-  <div class="rules-h"><h2>Правила акции</h2><span>Редакция от {{short}}</span></div>
+  <div class="rules-h"><h2>Правила акции</h2><span>Редакция от {{edition}}</span></div>
   <ul>
-    <li>С {{full}} по 10 января 2027 года включительно по Москве. Один человек участвует один раз, с привязанным Telegram.</li>
+    <li>С {{full}} по 10 января 2027 года включительно по Москве. Один человек участвует один раз, с привязанным Telegram. Чтобы его привязать, достаточно отправить боту команду /start и подтвердить, что это вы.</li>
     <li>За каждые 100&nbsp;₽ после скидок без комиссии начисляются снежинка и 50 баллов. Пополнение Steam, денежного баланса, бесплатные призы и оплата бонусами не учитываются.</li>
     <li>Начисляем после выполнения заказа. При возврате пересчитываем. За первый заказ от 300&nbsp;₽ одним платежом заберите ещё две снежинки в заданиях.</li>
     <li>Для обмена баллов и открытия подарков нужно купить на {{rewardMin}}&nbsp;₽ в сумме за акцию. Можно в несколько заказов. Уровень подарка случайный, приз выбираете сами. Общий лимит призов на человека составляет 2&nbsp;500&nbsp;₽.</li>

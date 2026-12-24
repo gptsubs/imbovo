@@ -287,8 +287,34 @@
     <div class="auth-more in-code"><button type="button" id="authAgain">Отправить новый код</button><button type="button" id="authBack">Назад ко входу</button></div>
     <p class="soc-note in-enter">Продолжая<span id="socNote" hidden> или входя через соцсеть</span>, вы принимаете <a href="legal.html#offer" target="_blank">оферту</a> и даёте согласие на обработку персональных данных по <a href="legal.html#privacy" target="_blank">политике конфиденциальности</a>.</p>
     <div class="or in-enter" id="socOr" hidden><span>или войдите через</span></div>
-    <div class="social in-enter" id="socialLogin"><button type="button" class="soc soc-telegram" data-provider="telegram" hidden><svg><use href="#b-telegram"/></svg><span>Telegram</span></button><button type="button" class="soc soc-google" data-provider="google" hidden><svg><use href="#b-google"/></svg><span>Google</span></button><button type="button" class="soc soc-steam" data-provider="steam" hidden><svg><use href="#b-steam"/></svg><span>Steam</span></button><button type="button" class="soc soc-discord" data-provider="discord" hidden><svg><use href="#b-discord"/></svg><span>Discord</span></button></div>
+    <div class="social in-enter" id="socialLogin"><a class="soc soc-telegram ym-disable-tracklink" id="authTg" role="button" tabindex="0" target="_blank" rel="noopener" data-provider="telegram" hidden><svg><use href="#b-telegram"/></svg><span>Telegram</span></a><button type="button" class="soc soc-google" data-provider="google" hidden><svg><use href="#b-google"/></svg><span>Google</span></button><button type="button" class="soc soc-steam" data-provider="steam" hidden><svg><use href="#b-steam"/></svg><span>Steam</span></button><button type="button" class="soc soc-discord" data-provider="discord" hidden><svg><use href="#b-discord"/></svg><span>Discord</span></button></div>
   </form>
+</div>
+
+<!-- ───────── Telegram через бота: вход и привязка ───────── -->
+<div class="modal" id="tgModal" role="dialog" aria-modal="true" aria-labelledby="tgTitle" hidden>
+  <div class="dialog ym-hide-content">
+    <button type="button" class="icon-btn x" data-close aria-label="Закрыть"><svg class="i"><use href="#i-x"/></svg></button>
+    <h2 id="tgTitle">Вход через Telegram</h2>
+    <p class="sub-t" id="tgSub"></p>
+    <div id="tgBody" hidden>
+      <div class="tg-how"><div id="tgQr" hidden></div><ol class="tg-steps" id="tgSteps"></ol></div>
+      <a class="cta tg-go ym-disable-tracklink" id="tgGo" target="_blank" rel="noopener"><svg><use href="#b-telegram"/></svg>Открыть бота</a>
+    </div>
+    <div class="tg-who" id="tgWho" tabindex="-1" hidden>
+      <p class="tg-name"><b id="tgName"></b><span id="tgNick"></span></p>
+      <p><span id="tgWhy"></span> Нажимайте «Да», только если сами открыли бота.</p>
+      <button type="button" class="cta" id="tgYes">Да, привязать</button>
+      <button type="button" class="btn-line" id="tgNo">Нет, это не мой</button>
+    </div>
+    <p class="tg-state" id="tgState" role="status"></p>
+    <button type="button" class="cta" id="tgRetry" hidden>Попробовать ещё раз</button>
+    <div class="tg-more" id="tgMore" hidden>
+      <p>Бот не открылся? <a class="ym-disable-tracklink" id="tgApp">Откройте приложение Telegram</a></p>
+    </div>
+    <button type="button" class="btn-line" id="tgOther">Войти другим способом</button>
+    <p class="soc-note" id="tgNote">Продолжая, вы принимаете <a href="legal.html#offer" target="_blank">оферту</a> и даёте согласие на обработку персональных данных по <a href="legal.html#privacy" target="_blank">политике конфиденциальности</a>.</p>
+  </div>
 </div>
 
 <!-- ───────── Модалка оплаты ───────── -->
@@ -314,6 +340,7 @@
 <script src="cart.js?v=1"></script>
 <script src="stock-watch.js?v=1"></script>
 <script src="site-support.js?v=1"></script>
+<script src="telegram-login.js?v=1"></script>
 <script src="app.js?v=1797012075"></script>
 </body>
 </html>

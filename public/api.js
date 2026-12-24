@@ -27,12 +27,12 @@ window.API = (function () {
     return demo;
   }
 
-  async function real(method, path, body) {
+  async function real(method, path, body, signal) {
     let r;
     const binary = body instanceof Blob;
     try {
       r = await fetch('api/' + path, {
-        method,
+        method, signal,
         credentials: 'same-origin',
         headers: body ? { 'Content-Type': binary ? 'application/octet-stream' : 'application/json', 'X-Vaigame': '1' } : { 'X-Vaigame': '1' },
         body: binary ? body : body ? JSON.stringify(body) : undefined,
@@ -356,8 +356,8 @@ window.API = (function () {
     return o;
   }
 
-  async function call(method, path, body) {
-    return (await detect()) ? mock(method, path, body) : real(method, path, body);
+  async function call(method, path, body, signal) {
+    return (await detect()) ? mock(method, path, body) : real(method, path, body, signal);
   }
   return {
     isDemo: detect,
@@ -416,6 +416,9 @@ window.API = (function () {
       return new Promise(() => {});
     },
     telegram: data => call('POST', 'auth/telegram', data),
+    // Telegram через бота: личная ссылка (link — привязка к профилю) и вопрос, подтвердил ли человек. step видно в логах.
+    telegramBot: (link, phone, pay, signal) => call('POST', `auth/telegram/bot${pay ? '?pay=1' : ''}`, { link, phone }, signal),
+    telegramCheck: (start, step, signal, agree) => call('POST', `auth/telegram/bot/check?go=${step}`, { start, agree }, signal),
     // Профиль: аватарка, имя, привязка дополнительных способов входа.
     stockTarget: (game, pkg) => call('GET', 'stock/target?' + new URLSearchParams({game, pkg})),
     stockList: () => call('GET', 'stock'),

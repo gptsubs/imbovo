@@ -566,6 +566,7 @@
 .ny-dialog h2{font:650 21px/1.26 var(--display);letter-spacing:-.025em}
 .ny-dialog p,.ny-dialog summary,.ny-dialog label{font-size:14px}
 .ny-dialog .ny-delivery{border-left:3px solid var(--vg-hi);padding-left:12px}
+.ny-dialog .ny-terms{display:grid;gap:8px;padding-left:18px;font-size:14px}
 .ny-dialog :is(input:not([type=checkbox]),select){width:100%;margin-top:6px;display:block;padding:13px;border:1px solid var(--line);border-radius:13px;color:var(--ink);background:var(--field);font:inherit;font-size:16px}
 .ny-dialog .ny-check{display:flex;align-items:flex-start;gap:10px;cursor:pointer}
 .ny-check input{flex:none;width:19px;height:19px;margin:2px 0 0;accent-color:var(--lime)}

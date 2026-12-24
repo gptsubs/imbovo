@@ -210,7 +210,10 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
     checkedAt=now;
     return warnings=pending;
   }
-  // До вступления показываем только накопленное за покупки. Не создаём
+  // Telegram привязан — ивент открыт сразу. Участником покупатель становится
+  // вместе с первой наградой, когда принимает правила. До этого ничего не записываем.
+  const ready = (user,c,now,blocked) => !!user && !user.isAdmin && !user.isBanned && !blocked && active(c,now) && !!telegram(user.id);
+  // Без Telegram показываем только накопленное за покупки. Не создаём
   // участника, не начисляем задания и не открываем доступ к обмену.
   function beforeJoin(user,c,now,blocked,summaryOnly=false) {
     if (!user || user.isAdmin || user.isBanned || blocked || !active(c,now)) return {};
@@ -225,15 +228,17 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
     const pool = stock(c);
     const check = uid && !user.isAdmin && now>=c.starts && now<allowUntil(c,m)
       ? access.observe(uid,ctx,!!m,now) : null;
-    const open = m && pending(uid);
+    const open = m && pending(uid), blocked = access.blocked(check);
+    const me = m || (ready(user,c,now,blocked) ? { joined:now } : null);
     const changes = db.prepare(`SELECT at,action,details FROM ny_changes WHERE action IN ('fund','pause','resume') ORDER BY id DESC`)
       .all().map(r => ({ action:r.action, at:r.at, ...parse(r.details) }));
     return { ...schedule(c,m,now), pool, changes, initial:INITIAL, items:IT, shop:SHOP, tiers:TIERS, streakRewards:STREAK, delayed:Object.keys(delays(now)),
-      blocked:access.blocked(check), manualReview:!!check,
-      signedIn:!!uid, admin:!!user?.isAdmin, linked:!!uid && !!telegram(uid), tg:!!m, cap:CAP,
-      wallet:uid ? bonus.balance(uid) : { amount:0 }, ...(m ? { ...progress(uid,c,m,now), fair:proof(uid),
+      blocked, manualReview:!!check,
+      signedIn:!!uid, admin:!!user?.isAdmin, linked:!!uid && !!telegram(uid), tg:!!m, ready:!!me && !m, cap:CAP,
+      wallet:uid ? bonus.balance(uid) : { amount:0 }, ...(me ? progress(uid,c,me,now) : beforeJoin(user,c,now,blocked)),
+      ...(m ? { fair:proof(uid),
         pending:open ? { id:open.id, tier:getTier(open.tier), roll:open.roll, n:open.nonce, left:parse(open.stock), chance:distribution(parse(open.stock)).odds[open.tier] } : null,
-        won:awards(uid) } : beforeJoin(user,c,now,access.blocked(check))) };
+        won:awards(uid) } : {}) };
   }
   function summary(user) {
     const c = config(), now = clock();
@@ -241,7 +246,8 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
     const m = user && member(user.id);
     const s = { ...schedule(c,m,now), remaining:stock(c).left.reduce((a,b)=>a+b,0) };
     if (user) s.blocked = access.blocked(access.get(user.id));
-    if (!m) {
+    const me = m || (ready(user,c,now,s.blocked) ? { joined:now } : null);
+    if (!me) {
       // Корзина учитывает и покупки за период акции до подтверждения участия.
       Object.assign(s,beforeJoin(user,c,now,s.blocked,true));
       // Даже за пределами обычного срока участник с поздним возвратом должен
@@ -250,8 +256,8 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
           UNION ALL SELECT 1 FROM ny_members WHERE extra_until>? LIMIT 1`).get(now,now);
       return s;
     }
-    const p = progress(user.id,c,m,now);
-    return { ...s, joined:true, paid:p.paid, points:p.pts, keys:p.keys, wallet:bonus.balance(user.id),
+    const p = progress(user.id,c,me,now);
+    return { ...s, joined:!!m, ready:!m, paid:p.paid, points:p.pts, keys:p.keys, wallet:bonus.balance(user.id),
       ...(s.active && !s.blocked && !user.isAdmin && !user.isBanned && !p.frozen && !p.debt
         ? { purchaseIds:p.orders.map(o=>o.id) } : {}),
       thresholds:{ first:p.levels.first, c500:p.levels.c500, c2500:p.levels.c2500 },
@@ -262,7 +268,7 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
     if (!active(c,now)) fail('Приём участников сейчас закрыт.');
     if (body.accept !== RULES) fail('Ознакомьтесь с актуальными правилами и подтвердите участие.');
     const tg = telegram(user.id);
-    if (!tg) fail('Сначала привяжите Telegram в профиле.');
+    if (!tg) fail('Сначала привяжите Telegram.');
     if (db.prepare('SELECT 1 FROM ny_members WHERE telegram=? OR user_id=?').get(tg,user.id)) fail('Аккаунт уже участвует в акции.');
     db.prepare('INSERT INTO ny_members(user_id,telegram,joined,rules) VALUES(?,?,?,?)').run(user.id,tg,now,RULES);
     newPair(user.id);
@@ -380,7 +386,8 @@ export function createWinter({ db, inTx, httpError, getGame, availability = () =
     if (!c || now<c.starts || user.isAdmin || user.isBanned) fail('Участие недоступно для этого аккаунта.');
     if (b.action === 'join') return join(user,c,b,now);
     const m = member(uid);
-    if (!m || (now<allowUntil(c,m) && telegram(uid)!==m.telegram)) fail('Подтвердите участие с привязанным Telegram.');
+    if (!m) fail(telegram(uid) ? 'Сначала примите правила ивента.' : 'Сначала привяжите Telegram.');
+    if (now<allowUntil(c,m) && telegram(uid)!==m.telegram) fail('Привяжите Telegram, с которым вы участвуете в ивенте.');
     if (b.action === 'reveal') {
       const f = pair(uid);
       if (b.hash !== f.hash || b.nonce !== f.nonce) fail('Пара ключей уже изменилась.');
