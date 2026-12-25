@@ -52,7 +52,7 @@ async function enter(email) {
   const r = await send('', 'auth/enter', { email, password: 'надёжный-пароль', create: true, consent: true });
   return r.headers.getSetCookie().find(c => c.startsWith('sid=')).split(';')[0];
 }
-const sql = (text, ...a) => { const db = new DatabaseSync(file); try { return db.prepare(text)[/^\s*select/i.test(text) ? 'all' : 'run'](...a); } finally { db.close(); } };
+const sql = (text, ...a) => { const db = new DatabaseSync(file, { timeout: 5000 }); try { return db.prepare(text)[/^\s*select/i.test(text) ? 'all' : 'run'](...a); } finally { db.close(); } };
 const asks = sid => async (url, body, status = 200) => { const r = await send(sid, url, body), data = await r.json(); assert.equal(r.status, status, `${url}: ${JSON.stringify(data)}`); return data; };
 const sha = s => crypto.createHash('sha256').update(s).digest('hex'), now = Date.now();
 const [bossSid, managerSid, plainSid, buyerSid] = [await enter('boss@example.test'), await enter('manager@example.test'), await enter('plain@example.test'), await enter('buyer@example.test')];

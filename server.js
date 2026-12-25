@@ -15,7 +15,8 @@ import { createWinter } from './winter.mjs';
 import { createTelegramLogin } from './telegram-login.mjs';
 import { createSupplierHistory, planPurchase, supplierReason } from './supplier-history.mjs';
 import { createCodeStock } from './supplier-code-stock.mjs';
-import { buyerFee as payFeeRub, cheapestCost, covers, createPriceBook, foxPayment, minimumPrice, proceeds } from './price-protection.mjs';
+import { asPaid, buyerFee as payFeeRub, cheapestCost, covers, createPriceBook, foxPayment, minimumPrice, proceeds, topupPrice, topupSellers, topupSteps } from './price-protection.mjs';
+import { createExchangeRate } from './exchange-rate.mjs';
 import { createAdjustments, matchesCisInvoice } from './order-adjustments.mjs';
 import { createBrawlInventory } from './gordstore.mjs';
 import { activeOrigin, isLabOrigin } from './lab/origins.mjs';
@@ -472,7 +473,7 @@ function getEffectiveCatalog({ includeHidden = false } = {}) {
         ...(customOv?.max != null ? { max: Number(customOv.max) } : {}),
         ...(customOv?.fee != null ? { fee: Number(customOv.fee) } : {}),
       };
-      if (base.custom.regions) g.custom.regions = steamRegions(base.custom.regions);
+      if (base.custom.regions) g.custom.regions = steamRegions(g, base.custom.regions, fees);
       if (includeHidden) g.baseCustom = { ...base.custom };
     }
     const pkgs = [];
@@ -554,7 +555,7 @@ function orderLine(eff, body, recipient=true) {
     const sum = Math.round(Number(body.amount));
     if (!(sum >= min && sum <= max)) throw httpError(400, `Сумма от ${min.toLocaleString('ru-RU')} до ${max.toLocaleString('ru-RU')} ${region.sign}.`);
     title = `${game.name}: пополнение на ${sum.toLocaleString('ru-RU')} ${region.sign}${region.cur === 'RUB' ? '' : ` (${region.label})`}`;
-    amount = customPrice(sum, region, Number(game.custom.fee) || 0);
+    amount = topupPrice(sum, region, Number(game.custom.fee) || 0);
     data.sum = sum;
     data.currency = region.cur;
   } else {
@@ -1602,7 +1603,7 @@ function supplierLot(gameId, packageId) {
 // Автозакуп включён глобально и для конкретного товара.
 const supplierAutoOn = (gameId, packageId) => getSetting('sup_auto', '1') === '1' && supplierLot(gameId, packageId).auto;
 
-// Курс для себестоимости: заданный в админке, иначе курс поставщика (₽ за $1), иначе запасной.
+// Курсы валют у Bulk Epin: по ним пересчитываем сумму пополнения Steam в доллары.
 let supplierRates = null; // { RUB: 83.09, KZT: 458.5, UAH: 45.2, USD: 1 } — сколько единиц валюты за $1
 try { supplierRates = JSON.parse(getSetting('sup_rates') || 'null'); } catch {}
 let supplierRubRate = Number(supplierRates?.RUB) || null;
@@ -1612,7 +1613,13 @@ function setSupplierRates(r) {
   supplierRubRate = supplierRates.RUB;
   if (getSetting('sup_rates') !== JSON.stringify(supplierRates)) setSetting('sup_rates', JSON.stringify(supplierRates));
 }
-const usdRate = () => Number(getSetting('usd_rate')) > 0 ? Number(getSetting('usd_rate')) : (supplierRubRate || 85);
+// Курс доллара для цен и закупок, ₽: заданный в админке, иначе биржевой с расходами на обмен. Биржа ещё ни разу не ответила —
+// курс Bulk Epin: он ниже настоящего (около курса Центробанка), поэтому только на первое время.
+const exchange = createExchangeRate({ url: process.env.EXCHANGE_RATE_URL || undefined, near: () => supplierRubRate,
+  load: () => parseJson(getSetting('usd_market'), null), save: state => setSetting('usd_market', JSON.stringify(state)) });
+const exchangeFee = () => Number(getSetting('usd_fee')) || 0;
+const autoRate = () => exchange.rate() ? Math.round(exchange.rate() * (100 + exchangeFee())) / 100 : supplierRubRate || 85;
+const usdRate = () => Number(getSetting('usd_rate')) || autoRate();
 const supMaxLossPct = () => Number(getSetting('sup_max_loss', '0'));
 const rubText = n => `${Number(n).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₽`;
 const usdText = n => `$${Number(n).toFixed(2)}`;
@@ -1979,15 +1986,15 @@ async function supplierQuote(spec, o, force, rate, preview = false) {
       else why = 'не назвал цену';
       continue;
     }
-    const { cur, total, costRub, cmpUsd, payable } = pay;
-    return {
+    const quote = ({ cur, total, costRub, cmpUsd, payable }) => ({
       sid, cur, cmpUsd, costRub, payable,
       quoteUsd: usdT ? Number(usdT) : null, quoteRub: rubT ? Number(rubT) : null,
       balanceUsd: bal?.usd ?? null, balanceRub: bal?.rub ?? null,
       costUsd: cur === 'usd' ? Number(total) : null,
       costText: cur === 'usd' ? usdText(total) : rubText(total),
       body: { items: [{ itemId: pid, quantity: item.quantity, totalPrice: total, ...(Object.keys(item.note).length ? { note: item.note } : {}) }] },
-    };
+    });
+    return pay.other ? { ...quote(pay), other: quote(pay.other) } : quote(pay);
   }
   throw new SupplierError(why);
 }
@@ -2019,7 +2026,7 @@ function rememberPrices(o, quotes, rate, at, source) {
       lot: lot + '|', sid: q.sid, at, source: 'quote', available: true, payable: q.payable, rate,
       usd: q.sid === 'foxreload' ? q.quoteUsd : q.cmpUsd, rub: q.quoteRub, currency: q.cur, cost: q.costRub,
     });
-    priceBook.update(o.game_id, o.package_id, best, at, source);
+    priceBook.update(o.game_id, o.package_id, cheapestCost(asPaid(quotes)), at, source);
   });
   seoCache.at = 0; // страница игры сразу показывает новую цену
   return best;
@@ -2042,7 +2049,7 @@ async function checkBeforePay(o, { refresh = false } = {}) {
     const quotes = [];
     const all = Promise.all(specs.map(async s => {
       try {
-        const q = s.supplier === 'bulkepin' ? await bulkListQuote(s, rate) : await supplierQuote(s, o, true, rate, true);
+        const [q] = asPaid([s.supplier === 'bulkepin' ? await bulkListQuote(s, rate) : await supplierQuote(s, o, true, rate, true)]);
         if (!(q.costRub > 0 && Number.isFinite(q.costRub))) throw new SupplierError('не назвал цену');
         quotes.push({ sid: q.sid, cur: q.cur, cmpUsd: q.cmpUsd, costRub: q.costRub, quoteUsd: q.quoteUsd, quoteRub: q.quoteRub,
           payable: q.balanceUsd == null && q.balanceRub == null ? null : q.payable });
@@ -2213,7 +2220,8 @@ async function supplierFulfill(orderId, { force = false, only = null } = {}) {
     }
     if (o.package_id && !force) rememberPrices(o, quotes, rate, quoteAt, 'paid');
     const { go, waiting, snapshot } = planPurchase({ quotes, suppliers: all.map(s => s.supplier), pick, force,
-      amount: o.amount, feePct: shopFeeFor(o.pay_method), rate, maxLossPct: supMaxLossPct(), supplement: adjustments.extra(o.id), sponsored: o.ny_budget + o.ny_bonus });
+      amount: o.amount, feePct: shopFeeFor(o.pay_method), rate, maxLossPct: supMaxLossPct(), supplement: adjustments.extra(o.id), sponsored: o.ny_budget + o.ny_bonus,
+      overrun: o.package_id ? 0 : o.ny_budget / 4 }); // приз «100 ₽ в Steam» обходится дороже 100 ₽
     supplierHistory.record(o.id, 'quotes', snapshot);
     const why = [];
     for (const offer of snapshot.offers) {
@@ -2232,7 +2240,7 @@ async function supplierFulfill(orderId, { force = false, only = null } = {}) {
     const exhausted = !go.length && snapshot.offers[0]?.reason === 'loss' ? 'loss' : 'exhausted';
     const failure = supplierFail(o, why.join('; ') || 'нет подходящего поставщика', { exhausted });
     if (exhausted === 'loss' && !force && !o.ny_award && o.amount>0) {
-      const best = cheapestCost(quotes);
+      const best = cheapestCost(asPaid(quotes));
       if (best?.payable) adjustments.propose(o.id, Math.ceil(best.costRub - snapshot.net - 1e-9));
     }
     return failure;
@@ -2770,16 +2778,37 @@ function saveSupplierCosts() {
   } catch (e) { db.exec('ROLLBACK'); console.error('supplier costs:', e.message); }
 }
 
-// Steam: регионы аккаунта и курс к рублю (по курсу поставщика). Без курса доступна только Россия.
-const STEAM_SAMPLE = { RUB: 1000, KZT: 5000, UAH: 500, USD: 10 };
-function steamRegions(regions) {
-  return regions.map(r => r.cur === 'RUB' ? { ...r, rate: 1 }
-    : supplierRates?.[r.cur] && supplierRates.RUB ? { ...r, rate: +(supplierRates.RUB / supplierRates[r.cur]).toFixed(6) } : null).filter(Boolean);
+// Закупка пополнения Steam у каждого поставщика: $ за единицу валюты кошелька и сколько он продаёт за один раз (null — без предела),
+// { 'steam|RUB': { foxreload: [0.01, 15000], bulkepin: [0.011, null] } }. В долларах цена сразу идёт за курсом,
+// а в настройках переживает перезапуск, пока прайсы загружаются.
+const topupCosts = () => parseJson(getSetting('topup_costs'), null) || {};
+const steamSample = cur => ({ RUB: 1000, KZT: 5000, UAH: 500, USD: 10 })[cur] || 1000;
+const faceUsd = cur => supplierRates?.[cur] > 0 ? 1 / supplierRates[cur] : 0; // единица валюты без скидки поставщика
+function captureTopup(gameId, cur, rate, offers) {
+  const live = offers.filter(x => x.available && x.costRub > 0 && offerState(x) === 'ok');
+  if (!live.length) return; // не ответил никто — остаёмся на том, что знали
+  const now = Object.fromEntries(live.map(x => [x.sid, [+(x.costRub / rate / steamSample(cur)).toFixed(8), x.max ?? null]]));
+  const costs = JSON.stringify({ ...topupCosts(), [gameId + '|' + cur]: now });
+  if (costs !== getSetting('topup_costs')) setSetting('topup_costs', costs);
 }
-// Цена пополнения в рублях: сумма в валюте кошелька × курс × (1 + наценка сервиса). Та же формула в app.js.
-const customPrice = (sum, region, fee) => !region || region.cur === 'RUB'
-  ? Math.round(sum * (1 + fee / 100))
-  : Math.ceil(sum * region.rate * (1 + fee / 100));
+// То же в рублях по сегодняшнему курсу. Прайсов ещё не видели — считаем без скидки поставщика. Закупать не у кого — ноль.
+// Автозакупка тут ни при чём: вручную пополнение покупают по той же цене.
+function topupOffers(gameId, cur) {
+  if (!supplierSpecs(gameId, '').some(s => supplierReady(s.supplier))) return [[0]];
+  const known = Object.values(topupCosts()[gameId + '|' + cur] || {}), rate = usdRate();
+  return (known.length ? known : [[faceUsd(cur)]]).map(([usd, max]) => [usd * rate, max]);
+}
+const topupCost = (gameId, cur, sum) => Math.min(...topupSellers(topupOffers(gameId, cur), sum)) * sum || 0;
+
+// Steam: регионы аккаунта. rate — рублей за единицу валюты кошелька по курсу магазина, без курса доступна только Россия.
+// low — ступени, ниже которых закупка в минус (topupPrice). Порог ниже цены по курсу ничего не меняет, а каталог открытый: его не показываем.
+function steamRegions({ id, custom }, regions, fees) {
+  return regions.map(r => {
+    const rate = r.cur === 'RUB' ? 1 : +(usdRate() * faceUsd(r.cur)).toFixed(6), price = rate * (1 + (Number(custom.fee) || 0) / 100);
+    const low = topupSteps(topupOffers(id, r.cur), fees).map(([max, x]) => [max, x > price ? x : 0]);
+    return rate && { ...r, rate, low: low.some(([, x]) => x) ? low : undefined };
+  }).filter(Boolean);
+}
 
 // Курс поставщика (₽ за $1) — для оценки себестоимости при автозакупе. Обновляем раз в час.
 async function refreshSupplierRate() {
@@ -2956,19 +2985,20 @@ function foxOfferInfo(spec, { cur = 'RUB', qty = spec.quantity || 1 } = {}) {
   if (!ids.length) return { ref: '', offerName: `Нет пополнения в ${cur}`, cmpUsd: null, costRub: null, stock: null, available: false };
   // У Steam — первый товар, в пределы которого помещается сумма (основной, потом резервный).
   const currency = (e, cur) => e?.[cur]?.cur === cur ? e[cur] : null;
-  const payment = e => foxPayment(foxTotal(currency(e, 'usd'), qty), foxTotal(currency(e, 'rub'), qty), usdRate(), foxCache.balances);
+  const wallet = (usd, rub) => { const p = foxPayment(usd, rub, usdRate(), foxCache.balances); return p && asPaid([p])[0]; };
+  const payment = e => wallet(foxTotal(currency(e, 'usd'), qty), foxTotal(currency(e, 'rub'), qty));
   const pid = ids.find(id => payment(foxCache.prices.get(id))) || ids[0];
   const e = foxCache.prices.get(pid), pay = payment(e);
   const usdT = decMul(currency(e, 'usd')?.price, qty), rubT = decMul(currency(e, 'rub')?.price, qty);
   // Последнюю цену показываем и у распроданного товара, но он не участвует в выборе.
-  const price = pay || foxPayment(usdT, rubT, usdRate(), foxCache.balances);
+  const price = pay || wallet(usdT, rubT);
   const x = e?.[price?.cur] || e?.usd || e?.rub;
   return {
     ref: pid, offerName: spec.name || (spec.currencies ? `Steam Wallet, ${cur}` : null),
     cmpUsd: price?.cmpUsd ?? null, quoteRub: rubT ? Number(rubT) : null, quoteUsd: usdT ? Number(usdT) : null,
     payCur: price?.cur, costUsd: price?.cur === 'usd' ? Number(usdT) : null, costRub: price?.costRub ?? null,
     payable: pay?.payable ?? null,
-    stock: x ? x.qty : null, available: !!pay, missing: !!e?.missing,
+    stock: x ? x.qty : null, max: x ? Math.min(x.qty, x.max || Infinity) : null, available: !!pay, missing: !!e?.missing,
     offersError: !e && foxCache.error ? foxCache.error : null,
   };
 }
@@ -3792,7 +3822,7 @@ const lab = LAB_SOCKET && (await import('./lab/shop.mjs')).createShop({db,inTx,h
 const winterContext = (req,res,user) => lab ? null : user && !user.isAdmin ? { dev:devOf(req,res), ip:clientIp(req) } : null;
 const winter = createWinter({ db, inTx, httpError, start:process.env.NY_EVENT_START, availability:winterAvailability,
   ...(lab ? {clock:lab.clock,simulation:lab} : {}),
-  quote:it=>priceBook.current(it.gameId,it.packageId)?.cost, rate:usdRate,
+  quote:it=>it.packageId ? priceBook.current(it.gameId,it.packageId)?.cost : topupCost(it.gameId,'RUB',it.v), rate:usdRate,
   sendNotice:TG_TOKEN && TG_MANUAL_CHAT
     ? text=>tgCall('sendMessage',{chat_id:TG_MANUAL_CHAT,text,disable_web_page_preview:true}) : null,
   getGame:id => getEffectiveCatalog({ includeHidden:true }).games.find(g => g.id===id) });
@@ -3856,15 +3886,15 @@ async function cartCosts(lines) {
   return costs;
 }
 function ensureCartCost(l,costs,method) {
-  const cost = costs.get(cartLot(l));
+  const cost = l.packageId ? costs.get(cartLot(l)) : topupCost(l.gameId,l.data.currency,l.data.sum);
   if (cost && !covers(proceeds(l.amount,shopFeeFor(method))+l.bonus,cost)) {
     if (l.discount) throw httpError(409,`${l.title}. Сейчас этот товар доступен только без скидки.`,'DISCOUNT_UNAVAILABLE');
-    throw httpError(409,`${l.title}. Закупка подорожала. Проверьте сумму или выберите другой способ оплаты.`,'PRICE_CHANGED');
+    throw httpError(409,`${l.title}. Цена изменилась. Проверьте сумму и оформите заказ ещё раз.`,'PRICE_CHANGED');
   }
 }
 async function checkCartResume(rows) {
   const lines = rows.map(o=>({ gameId:o.game_id,packageId:o.package_id,title:o.title,amount:o.amount,
-    discount:o.discount,bonus:o.ny_bonus,method:o.pay_method }));
+    discount:o.discount,bonus:o.ny_bonus,method:o.pay_method,data:orderData(o) }));
   const costs = await cartCosts(lines), eff = getEffectiveCatalog();
   for (const l of lines) {
     const g = eff.games.find(g=>g.id===l.gameId && !g.partner);
@@ -4823,11 +4853,17 @@ function supplierRows({ capture = false } = {}) {
       const specs = supplierSpecs(g.id, '');
       const lot = supplierLot(g.id, '');
       const fee = Number(g.custom.fee) || 0;
-      for (const r of g.custom.regions || [{ cur: 'RUB', label: 'Россия', sign: '₽', rate: 1 }]) {
-        const sample = STEAM_SAMPLE[r.cur] || 1000;
+      const regions = (g.custom.regions || [{ cur: 'RUB', label: 'Россия', sign: '₽' }]).map(r => {
+        const offers = specs.map(spec => offer(spec, g.id, null, { cur: r.cur, qty: steamSample(r.cur) }));
+        if (capture) captureTopup(g.id, r.cur, rate, offers.filter(x => x.ready && (!lot.pick || x.sid === lot.pick)));
+        return { ...r, offers };
+      });
+      for (const r of steamRegions(g, regions, fees)) {
+        const sample = steamSample(r.cur);
+        // facePrice — цена без оглядки на закупку: видно, что её подняла защита от убытка.
         const row = { ...gRow, packageId: '', region: r.cur, custom: true, serviceFee: fee, hidden: !!g.hidden,
-          title: `${r.label}: пополнение на ${sample.toLocaleString('ru-RU')} ${r.sign}`, price: customPrice(sample, r, fee) };
-        if (specs.length) attach(row, specs.map(spec => offer(spec, g.id, null, { cur: r.cur, qty: sample })), lot);
+          title: `${r.label}: пополнение на ${sample.toLocaleString('ru-RU')} ${r.sign}`, price: topupPrice(sample, r, fee), facePrice: topupPrice(sample, { ...r, low: null }, fee) };
+        if (specs.length) attach(row, r.offers, lot);
         rows.push(row);
       }
       continue;
@@ -4967,6 +5003,11 @@ function healthScan() {
   // Яндекс Метрика: оплаты не уходят — Директ не узнает о продажах и не научится.
   const ym = ymHealth();
   if (ym) add('metrika', 'warn', 'metrika', null, null, ym);
+  // Биржа давно молчит: закупка и цены Steam считаются по старому курсу.
+  const market = exchange.status();
+  if (market.silent && anySupplierReady() && !Number(getSetting('usd_rate'))) {
+    add('rate', 'warn', 'rate', null, null, { name: 'Биржа Rapira', rate: usdRate(), okAt: isoMs(market.at), error: market.error });
+  }
   const ready = SUP_IDS.filter(sid => supplierReady(sid) && SUPPLIERS[sid]);
   const stale = new Set(ready.filter(sid => !supFresh(sid)));
   for (const sid of stale) {
@@ -5043,6 +5084,7 @@ function healthDigestText() {
   line(of('loss').length, `В минус: ${ruN(of('loss').length, 'товар', 'товара', 'товаров')} (${names(of('loss'))})`);
   line(of('single').length, `Популярные товары, оставшиеся у одного поставщика: ${ruN(of('single').length, 'товар', 'товара', 'товаров')}`);
   for (const r of of('metrika')) line(1, `Яндекс Метрика: ${ymHealthText(r.info)}`);
+  for (const r of of('rate')) line(1, `Курс доллара не обновляется, считаем по ${rubText(r.info.rate)}${r.info.error ? ` (${r.info.error})` : ''}`);
   const plan = crm.due();
   line(plan.tasks + plan.contacts, `CRM, срок сегодня или раньше: ${[plan.tasks && ruN(plan.tasks, 'задача', 'задачи', 'задач'), plan.contacts && `связаться с ${ruN(plan.contacts, 'клиентом', 'клиентами', 'клиентами')}`].filter(Boolean).join(', ')} — ${PUBLIC_URL}/admin.html#crm`);
   const day = new Date().toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', timeZone: 'Europe/Moscow' });
@@ -5063,7 +5105,7 @@ async function healthTick() {
   try {
     if (anySupplierReady()) {
       refreshRsCache().catch(() => {}); // минуты из-за лимита 30 запросов в минуту — не ждём: его данные свежие 150 минут
-      await Promise.allSettled([refreshSupplierCache(), refreshFoxCache(), refreshLcCache(), refreshBpCache()]);
+      await Promise.allSettled([exchange.refresh(), refreshSupplierCache(), refreshFoxCache(), refreshLcCache(), refreshBpCache()]);
     }
     healthScan();
     healthDigest();
@@ -6330,7 +6372,7 @@ const routes = {
     // Цены у поставщиков собираются десятками запросов и долго: отдаём кэш сразу, устаревший обновляем в фоне.
     const force = url.searchParams.get('refresh') === '1';
     const inventory = readBrawlInventory(force);
-    const refresh = Promise.all([refreshSupplierCache(force), refreshFoxCache(force), refreshLcCache(force), refreshBpCache(force)]);
+    const refresh = Promise.all([exchange.refresh(force), refreshSupplierCache(force), refreshFoxCache(force), refreshLcCache(force), refreshBpCache(force)]);
     // ReSellCodes обновляется минутами (лимит 30 запросов в минуту) — не ждём, таблица покажет, что уже есть.
     refreshRsCache(force).catch(() => {});
     if (force || (BULKEPIN_KEY && !supCache.at) || (FOXRELOAD_KEY && !foxCache.at) || (LOOTCODES_ON && SUPPLIERS.lootcodes && !lcCache.okAt && !lcCache.error)
@@ -6338,9 +6380,10 @@ const routes = {
     else refresh.catch(() => {});
     const brawl = await inventory;
     const { rate, pc, opt, cust, shop, rows } = force ? inTx(() => supplierRows({ capture: true })) : supplierRows();
-    const fb = foxCache.balances;
+    const fb = foxCache.balances, market = exchange.status();
     return {
-      rate, rateSource: Number(getSetting('usd_rate')) > 0 ? 'manual' : supplierRubRate ? 'supplier' : 'fallback', supplierRate: supplierRubRate,
+      rate, rateSource: Number(getSetting('usd_rate')) ? 'manual' : market.rate ? 'exchange' : supplierRubRate ? 'supplier' : 'fallback',
+      autoRate: autoRate(), exchange: { last: market.last, at: isoMs(market.at), error: market.error, fee: exchangeFee() },
       maxLossPct: supMaxLossPct(), autoAll: getSetting('sup_auto', '1') === '1',
       pricing: { auto: pc.auto, markup: pc.global }, brawl,
       pay: {
@@ -6369,45 +6412,46 @@ const routes = {
 
   'POST /api/admin/suppliers/settings': ({ user, body }) => {
     requireAdmin(user);
+    // Сначала проверяем всю форму, потом сохраняем: ошибка в одном поле не должна оставить половину настроек.
     const changes = [];
+    const set = (key, value, text) => changes.push({ key, value, text });
     if (body.usdRate !== undefined) {
       const v = Number(body.usdRate);
-      if (!(v === 0 || (v >= 10 && v <= 1000))) throw httpError(400, 'Курс — от 10 до 1000 ₽ за $1 (0 — брать курс поставщика).');
-      setSetting('usd_rate', v || null);
-      changes.push(v ? `курс $ = ${v} ₽` : 'курс поставщика');
+      if (!(v === 0 || (v >= 10 && v <= 1000))) throw httpError(400, 'Курс — от 10 до 1000 ₽ за $1 (0 — брать курс биржи).');
+      set('usd_rate', v || null, v ? `курс $ = ${v} ₽` : 'курс биржи');
     }
-    if (typeof body.autoAll === 'boolean') {
-      setSetting('sup_auto', body.autoAll ? '1' : '0');
-      changes.push(`автозакуп ${body.autoAll ? 'включён' : 'выключен'} для всех`);
+    if (body.exchangeFee !== undefined) {
+      const v = Number(body.exchangeFee);
+      if (!(v >= 0 && v <= 20)) throw httpError(400, 'Расходы на обмен — от 0 до 20%.');
+      set('usd_fee', v || null, `расходы на обмен ${v}%`);
     }
+    if (typeof body.autoAll === 'boolean') set('sup_auto', body.autoAll ? '1' : '0', `автозакуп ${body.autoAll ? 'включён' : 'выключен'} для всех`);
     if (body.maxLossPct !== undefined) {
       const v = Number(body.maxLossPct);
       if (!(v >= 0 && v <= 50)) throw httpError(400, 'Допустимый убыток — от 0 до 50%.');
-      setSetting('sup_max_loss', v);
-      changes.push(`допустимый убыток ${v}%`);
+      set('sup_max_loss', v, `допустимый убыток ${v}%`);
     }
     if (body.markupPct !== undefined) {
       const v = Number(body.markupPct);
       if (!(v >= 0 && v <= 300)) throw httpError(400, 'Наценка — от 0 до 300%.');
-      setSetting('markup_pct', v);
-      changes.push(`наценка ${v}%`);
+      set('markup_pct', v, `наценка ${v}%`);
     }
-    if (typeof body.priceAuto === 'boolean') {
-      setSetting('price_auto', body.priceAuto ? '1' : '0');
-      changes.push(body.priceAuto ? 'цены по наценке включены' : 'цены по наценке выключены');
-    }
+    if (typeof body.priceAuto === 'boolean') set('price_auto', body.priceAuto ? '1' : '0', body.priceAuto ? 'цены по наценке включены' : 'цены по наценке выключены');
     if (body.payFees && typeof body.payFees === 'object') {
       for (const [m, raw] of Object.entries(body.payFees)) {
         if (!PAY_ORDER.includes(m)) continue;
-        if (raw === null || raw === '') { setSetting('pay_fee_' + m, null); changes.push(`комиссия ${PAY_LABEL[m]}: как у cisPay`); continue; }
+        if (raw === null || raw === '') { set('pay_fee_' + m, null, `комиссия ${PAY_LABEL[m]}: как у cisPay`); continue; }
         const v = Number(raw);
         if (!(v >= 0 && v <= 30)) throw httpError(400, 'Комиссия для покупателя — от 0 до 30%.');
-        setSetting('pay_fee_' + m, v);
-        changes.push(`комиссия ${PAY_LABEL[m]} ${v}%`);
+        set('pay_fee_' + m, v, `комиссия ${PAY_LABEL[m]} ${v}%`);
       }
     }
-    if (changes.length) logAdmin(user, 'suppliers.settings', null, changes.join(', '));
-    if (changes.length) healthScan();
+    if (!changes.length) return { ok: true };
+    inTx(() => {
+      for (const { key, value } of changes) setSetting(key, value);
+      logAdmin(user, 'suppliers.settings', null, changes.map(x => x.text).join(', '));
+    });
+    healthScan();
     return { ok: true };
   },
 
@@ -6456,6 +6500,7 @@ const routes = {
       ON CONFLICT(game_id, package_id) DO UPDATE SET pick = excluded.pick`).run(game.id, pid, pick);
     logAdmin(user, 'suppliers.pick', lotLabel(game, pid), pick ? `только ${supplierName(pick)}` : 'у кого дешевле');
     priceBook.clear(game.id, pid);
+    if (game.custom) setSetting('topup_costs', null);
     try { healthScan(); } catch (e) { console.error('health:', e.message); } // у кого покупаем — от этого зависит «Нет в наличии» на сайте
     return { ok: true };
   },
@@ -6562,7 +6607,7 @@ const routes = {
     const inventory = readBrawlInventory(url.searchParams.get('refresh') === '1');
     if (url.searchParams.get('refresh') === '1' && anySupplierReady()) {
       refreshRsCache(true).catch(() => {}); // ReSellCodes обновляется минутами — не ждём, «Внимание» учтёт его при следующей проверке
-      await Promise.allSettled([refreshSupplierCache(true), refreshFoxCache(true), refreshLcCache(true), refreshBpCache(true)]);
+      await Promise.allSettled([exchange.refresh(true), refreshSupplierCache(true), refreshFoxCache(true), refreshLcCache(true), refreshBpCache(true)]);
     }
     healthScan();
     return { ...healthReport(), brawl: await inventory };
@@ -7259,7 +7304,7 @@ const routes = {
     const line = orderLine(eff,body);
     const { game, pkg, packageId, account, data } = line;
     let { title, amount } = line;
-    let cost = null;
+    let cost = packageId ? null : topupCost(game.id, data.currency, data.sum);
     if (packageId) {
       cost = await checkBeforePay({ game_id: game.id, package_id: packageId }, { refresh: body.payMethod === 'BALANCE' });
       // Пока ждали поставщика, заказ мог создаться во второй вкладке, а
@@ -7320,6 +7365,10 @@ const routes = {
       if (discount) throw httpError(409, 'Сейчас товар доступен только без скидки. Вы можете сохранить скидку и вернуться позже.', 'DISCOUNT_UNAVAILABLE');
       throw httpError(409, 'Цена изменилась. Проверьте итоговую сумму ещё раз.', 'PRICE_CHANGED');
     }
+    // Цена пополнения зависит от курса, а он мог смениться, пока страница была открыта: другую сумму молча не берём.
+    if (!packageId && body.expectedTotal !== amount) {
+      throw httpError(409, `Курс изменился: теперь к оплате ${rubText(amount)}. Обновите страницу и проверьте сумму.`, 'PRICE_CHANGED');
+    }
     if ((bonus && body.expectedTotal !== amount) || (packageId && body.expectedTotal != null && amount !== Number(body.expectedTotal))) {
       throw httpError(409, `Итоговая сумма изменилась на ${rubText(amount)}. Проверьте скидку и способ оплаты.`, 'PRICE_CHANGED');
     }
@@ -7376,7 +7425,13 @@ const routes = {
       const cost = await checkBeforePay(o, { refresh: true });
       const live = db.prepare('SELECT * FROM orders WHERE id=?').get(o.id);
       if (live?.status !== 'pending' || live.payment_id !== o.payment_id) throw httpError(409, 'Статус заказа изменился. Проверьте «Мои покупки».');
-      if (!o.package_id) return;
+      if (!o.package_id) {
+        const { currency, sum } = orderData(o), now = topupCost(o.game_id, currency, sum);
+        if (now && !covers(proceeds(o.amount, shopFeeFor(o.pay_method)) + o.ny_bonus, now)) {
+          throw httpError(409, 'Курс изменился, и по этой цене пополнить уже не получится. Оформите заказ заново: на странице Steam новая сумма.', 'PRICE_CHANGED');
+        }
+        return;
+      }
       const pkg = getEffectiveCatalog().games.find(g => g.id === o.game_id)?.packages.find(p => p.id === o.package_id);
       if (!pkg || pkg.soldOut) throw httpError(409, 'Этот товар временно недоступен. Выберите другой.');
       if (cost && !covers(proceeds(o.amount, shopFeeFor(o.pay_method)) + o.ny_bonus, cost)) {
@@ -7905,6 +7960,7 @@ if (lab) {
   setInterval(refreshPayMethods, 3600e3).unref();
   // Автозакуп у поставщиков: опрос статусов закупок раз в 10 с; курс, цены и балансы — раз в 30 минут.
   if (anySupplierReady()) {
+    exchange.refresh();
     refreshSupplierRate().then(() => refreshSupplierCache());
     refreshFoxCache().catch(() => {});
     refreshLcCache().catch(() => {});

@@ -260,6 +260,9 @@ test('Расчёт цены учитывает только бюджет кон�
   assert.equal(planPurchase({...offer,sponsored:79}).go.length,0);
   assert.equal(planPurchase({...offer,sponsored:80}).go.length,1);
   assert.equal(planPurchase({...offer,amount:50,sponsored:30}).go.length,1);
+  // Приз «100 ₽ в Steam»: закупка может выйти за бюджет не больше чем на четверть.
+  assert.equal(planPurchase({...offer,sponsored:64,overrun:16}).go.length,1);
+  assert.equal(planPurchase({...offer,sponsored:63,overrun:15.75}).go.length,0);
 });
 
 test('100 тысяч контрольных чисел соответствуют опубликованным диапазонам',()=>{
@@ -788,7 +791,7 @@ test('Автовыбор после срока не обходит ручную 
 });
 
 test('Бюджет считает резерв открытия, оба заказа составного приза, баллы, курс и фактическую закупку без дублирования',()=>{
-  const {db,w,join,buy,fund,open,choose,act,state}=fixture({quote:it=>it.packageId==='r100'?88.71:it===IT.r50?46.49:null,rate:()=>80});
+  const {db,w,join,buy,fund,open,choose,act,state}=fixture({quote:it=>{assert(it.gameId,'у бонуса закупки нет');return it.packageId==='r100'?88.71:it===IT.r50?46.49:null;},rate:()=>80});
   join();buy(2500);fund([0,0,1,0,0,0]);
   const check=()=>w.dashboard().budget;
   assert.equal(check().limit,30000);assert.equal(check().total,0);

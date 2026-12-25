@@ -24,7 +24,7 @@ export function createWinterBudget({db,clock,quote,rate,sendNotice}) {
     let actual=0;
     function unit(it) {
       if (!costs.has(it)) {
-        const q=it.packageId ? quote?.(it) : null;
+        const q=it.gameId ? quote?.(it) : null; // у бонусов на счёт закупки нет
         costs.set(it, cents(Number.isFinite(q) && q>0 ? q : it.v/(it.quantity || 1)));
       }
       return costs.get(it);

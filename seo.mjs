@@ -4,6 +4,8 @@
 // Плюс sitemap.xml и IndexNow: Яндекс узнаёт о новых и изменённых страницах в тот же день.
 // Тексты — по запросам из Wordstat (декабрь 2026): «купить робуксы», «пополнить стим», «кристаллы геншин», «юси пубг»…
 
+import { topupPrice } from './price-protection.mjs';
+
 // Адрес страницы: id игры, если он понятен человеку; иначе — как игру называют в поиске.
 const SLUG = {
   pubg: 'pubg-mobile', genshin: 'genshin-impact', hsr: 'honkai-star-rail', mlbb: 'mobile-legends', zzz: 'zenless-zone-zero',
@@ -174,6 +176,8 @@ export function minPrice(g) {
   const p = inStock(g).map(x => x.price);
   return p.length ? Math.min(...p) : null;
 }
+// Цена пополнения Steam — не сама сумма: в неё входят наценка и защита от убытка.
+const topupRub = (g, sum) => topupPrice(sum, g.custom.regions?.find(r => r.cur === 'RUB'), Number(g.custom.fee) || 0);
 const rub = n => Math.round(n).toLocaleString('ru-RU').replace(/\u00a0/g, ' ') + ' ₽';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const lc = s => String(s || '').toLowerCase();
@@ -689,7 +693,7 @@ function gameOffers(g) {
   const common = { '@type': 'Offer', priceCurrency: 'RUB', availability: 'https://schema.org/InStock',
     seller: { '@type': 'Organization', name: 'Vaigame' } };
   if (g.custom) {
-    const min = minPrice(g), max = Number(g.custom.max);
+    const [min, max] = [minPrice(g), Number(g.custom.max)].map(sum => topupRub(g, sum));
     return { ...common, name: 'Пополнение на свою сумму', price: min,
       priceSpecification: { '@type': 'PriceSpecification', priceCurrency: 'RUB', minPrice: min, ...(max >= min ? { maxPrice: max } : {}) } };
   }
@@ -724,7 +728,7 @@ export function renderLanding(html, { catalog, game: g, base, view = null }) {
     <p class="seo-lead">${esc(c.intro)}</p>
     ${own?.p.length ? `<div class="seo-card seo-about"><h3>${esc(own.h)}</h3>${own.p.map(t => `<p>${esc(t)}</p>`).join('')}</div>` : ''}
     <div class="seo-grid">
-      <div class="seo-card"><h3>Цены</h3><table class="seo-prices"><tbody>${rows}</tbody></table><p class="seo-note">Цены — в рублях, комиссия СБП добавляется при оплате.</p></div>
+      <div class="seo-card"><h3>Цены</h3><table class="seo-prices"><tbody>${rows}</tbody></table><p class="seo-note">${g.custom ? 'Столько придёт на кошелёк. Цена вместе с комиссией СБП видна до оплаты.' : 'Цены — в рублях, комиссия СБП добавляется при оплате.'}</p></div>
       <div class="seo-card"><h3>Как это работает</h3><ol class="seo-steps">${steps(g).map(s => `<li>${esc(s)}</li>`).join('')}</ol></div>
     </div>
     <div class="seo-card seo-faq"><h3>Частые вопросы</h3>${q.map(([n, a]) => `<details><summary>${esc(n)}</summary><p>${esc(a)}</p></details>`).join('')}</div>
@@ -852,7 +856,8 @@ function giftPrice(g) {
     const item = inStock(g).filter(p => !p.act).sort((a, b) => a.price - b.price)[0];
     return item ? `${item.title} — ${rub(item.price)}` : '';
   }
-  return minPrice(g) ? `от ${rub(minPrice(g))}` : '';
+  const min = minPrice(g);
+  return min ? `от ${rub(g.custom ? topupRub(g, min) : min)}` : '';
 }
 function giftsFaq(catalog) {
   const on = id => giftGames(catalog).some(g => g.id === id);
@@ -990,7 +995,7 @@ ${schema.map(ld).join('\n')}
 `;
 }
 export const giftsFingerprint = (catalog, now = Date.now()) => 'gifts-' + fnv(JSON.stringify([giftsCopy(catalog, now), giftsFaq(catalog),
-  giftGames(catalog).map(g => [slugOf(g), g.name, giftLabel(g), giftPrice(g)])]));
+  giftGames(catalog).map(g => [slugOf(g), g.name, giftLabel(g), g.custom ? g.custom.min : giftPrice(g)])])); // цена Steam идёт за курсом: это не новая страница
 
 // Учитываем содержимое таблицы, способ получения и разметку, а не время сборки.
 // Кнопки оформления, сортировка каталога и скрытые пакеты дату не меняют.
@@ -998,7 +1003,7 @@ const fnv = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^=
 export function fingerprint(g, catalog) {
   const own = moreOf(g, catalog);
   return fnv(JSON.stringify([slugOf(g), g.name, g.cur, g.iconUrl || g.icon, copyOf(g), own?.h, own?.p,
-    steps(g), faq(g, own), gameOffers(g), !!giftKind(g)]));
+    steps(g), faq(g, own), g.custom ? [g.custom.min, g.custom.max] : gameOffers(g), !!giftKind(g)]));
 }
 // На главной каталог и баннеры ссылаются на прямые адреса игр.
 export const homeFingerprint = catalog => 'home-' + fnv(JSON.stringify([HOME_TITLE, homeDesc(catalog),
@@ -1031,7 +1036,7 @@ function howText(g) {
 function priceLines(g, act) {
   if (g.custom) {
     const c = g.custom, regs = (c.regions || []).map(r => String(r.label || '').replace(/^Другие/, 'другие')).filter(Boolean);
-    return [`- Пополнение на свою сумму: от ${rub(c.min)} до ${rub(c.max)}${regs.length ? ` для аккаунтов региона «${regs[0]}»` : ''}`,
+    return [`- Пополнение на свою сумму: от ${rub(c.min)} до ${rub(c.max)}${regs.length ? ` для аккаунтов региона «${regs[0]}»` : ''} (столько придёт на кошелёк; цена зависит от курса и видна до оплаты)`,
       ...(regs.length > 1 ? [`- Другие регионы аккаунта: ${regs.slice(1).join(', ')} — сумма в валюте региона`] : [])];
   }
   const all = inStock(g).sort((a, b) => a.price - b.price);

@@ -52,7 +52,7 @@ const stop = async () => { server.kill(); await once(server, 'exit'); };
 await boot();
 test.after(async () => { await stop(); pay.close(); fs.rmSync(dir, { recursive: true, force: true }); });
 
-const sql = (text, ...a) => { const db = new DatabaseSync(file); try { return db.prepare(text)[/^\s*select/i.test(text) ? 'all' : 'run'](...a); } finally { db.close(); } };
+const sql = (text, ...a) => { const db = new DatabaseSync(file, { timeout: 5000 }); try { return db.prepare(text)[/^\s*select/i.test(text) ? 'all' : 'run'](...a); } finally { db.close(); } };
 async function enter(email) {
   const ask = (sid, url, body) => fetch(base + '/api/' + url, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body),
     headers: { 'Content-Type': 'application/json', 'X-Vaigame': '1', 'User-Agent': UA, ...(sid && { Cookie: sid }) } });

@@ -1,4 +1,4 @@
-import { rankedOffers } from './price-protection.mjs';
+import { asPaid, cheapestCost, rankedOffers } from './price-protection.mjs';
 
 // В историю попадают только данные расчёта. В запросах, кодах выдачи и тексте
 // ошибок поставщика могут быть данные покупателя. Не сериализуем их даже при сбое.
@@ -18,13 +18,16 @@ export function supplierReason(error) {
 
 // Список для покупки и его объяснение строятся в одном месте, из одних и тех же
 // ответов. В расчёте нет округления до рублей и повторного чтения прайсов.
-export function planPurchase({ quotes, suppliers, pick, force, amount, feePct, rate, maxLossPct, supplement = 0, sponsored = 0 }) {
+// overrun — на сколько рублей закупка приза может выйти за его бюджет.
+export function planPurchase({ quotes, suppliers, pick, force, amount, feePct, rate, maxLossPct, supplement = 0, sponsored = 0, overrun = 0 }) {
   const net = amount * (100 - feePct) / 100 + supplement + sponsored;
+  const inLoss = q => net - q.costRub < -amount * maxLossPct / 100 - overrun - 1e-9;
   const go = [], offers = [];
   let waiting = null;
-  for (const q of rankedOffers(quotes)) {
-    const profit = net - q.costRub;
-    const loss = profit < -amount * maxLossPct / 100 - 1e-9;
+  // В дешёвом кошельке поставщика не хватает денег — платим из второго или у другого поставщика. Все они в минус — ждём пополнения дешёвого.
+  const paid = asPaid(quotes), best = cheapestCost(paid);
+  for (const q of rankedOffers(!force && best && inLoss(best) ? quotes : paid)) {
+    const profit = net - q.costRub, loss = inLoss(q);
     // После первого варианта без средств дороже не покупаем, даже если
     // предыдущий поставщик отказал по наличию уже при создании заказа.
     const reason = waiting ? 'dearer' : !force && loss ? 'loss' : q.payable === false ? 'funds' : go.length ? 'reserve' : 'first';

@@ -54,7 +54,7 @@
   // Порядок игр и товаров для витрины; товары каждой игры — от самого покупаемого (он выбран по умолчанию).
   PO.prepare(games);
   const minPrice = g => {
-    if (g.custom) return `от ${g.custom.min} ₽`;
+    if (g.custom) return 'от ' + rub(PO.steamPrice(g, g.custom.min, PO.steamRegions(g).find(r => r.cur === 'RUB')));
     const ps = g.packages.filter(p => !p.soldOut); // «от» — по тому, что можно купить
     return ps.length ? 'от ' + rub(Math.min(...ps.map(p => p.price))) : g.packages.length ? 'Нет в наличии' : '—';
   };
@@ -954,7 +954,7 @@
         paid(r.order, g);
       } catch (ex) {
         $('#payErr').textContent = ex.message; $('#payErr').hidden = false; btn.disabled = false;
-        if (ex.code === 'PRICE_CHANGED' && g && order.packageId) {
+        if (ex.code === 'PRICE_CHANGED' && g) {
           btn.textContent = 'Проверить новую цену';
           btn.onclick = () => {
             const url = PO.gameUrl(g, order.packageId);
@@ -1412,11 +1412,6 @@
     actOff = () => { body.removeEventListener('click', onClick); body.removeEventListener('keydown', onKey); clearTimeout(actTimer); actOff = null; };
   }
 
-  // Цена пополнения в рублях: сумма в валюте кошелька × курс × (1 + наценка сервиса). Та же формула на сервере.
-  const customPrice = (sum, region, fee) => !region || region.cur === 'RUB'
-    ? Math.round(sum * (1 + fee / 100))
-    : Math.ceil(sum * region.rate * (1 + fee / 100));
-
   // ───────── Страница игры ─────────
   function renderGame(g) {
     const recent = [g.id, ...store.get('vaigame-recent', []).filter(x => x !== g.id)].slice(0, 8);
@@ -1467,8 +1462,7 @@
     };
     const money = (n, r) => `${Number(n).toLocaleString('ru-RU')} ${r.sign}`;
     const amountVal = () => parseInt($('#gAmount').value.replace(/\D/g, ''), 10) || 0;
-    const svcPct = () => Number(g.custom?.fee || 0);
-    const baseTotal = () => custom ? customPrice(amountVal(), region, svcPct()) : (pkg ? pkg.price : 0);
+    const baseTotal = () => custom ? PO.steamPrice(g, amountVal(), region) : (pkg ? pkg.price : 0);
     // Сумму вводит покупатель (готовых сумм нет). Под полем — границы региона, при ошибке — красным.
     const limits = () => region.cur === 'RUB' ? [g.custom.min, g.custom.max] : [region.min, region.max];
     const amtCheck = () => {
@@ -1525,9 +1519,9 @@
         $('#sItem').textContent = v ? 'Пополнение на ' + money(v, region) : 'Введите сумму';
         $('#sRateRow').hidden = region.cur === 'RUB';
         if (region.cur !== 'RUB') $('#sRate').textContent = `1 ${region.sign} ≈ ${region.rate.toLocaleString('ru-RU', { maximumFractionDigits: region.rate < 1 ? 3 : 2 })} ₽`;
-        const svc = Math.max(0, rawTotal - customPrice(v, region, 0));
-        $('#sSvcRow').hidden = !svcPct();
-        if (svcPct()) $('#sSvc').textContent = `${rub(svc)} (${svcPct()}%)`;
+        const svc = PO.steamFee(g, v, region);
+        $('#sSvcRow').hidden = !svc;
+        $('#sSvc').textContent = rub(svc);
       } else if (!pkg) {
         $('#sItem').textContent = 'Выберите пакет';
       } else {
@@ -1698,7 +1692,7 @@
         gameId: g.id,
         packageId: pkg && pkg.id,
         expectedPrice: custom ? undefined : pkg.price,
-        expectedTotal: custom && !shownBonus ? undefined : shownTotal,
+        expectedTotal: shownTotal,
         bonus: shownBonus || undefined,
         withoutDiscount,
         amount: custom ? amountVal() : undefined,
@@ -1718,13 +1712,27 @@
     }, ex => {
       if (ex.code === 'BONUS_CHANGED') { winterUI?.refresh(); return; }
       if (ex.code === 'DISCOUNT_UNAVAILABLE') { $('#gNoDiscount').hidden = false; return; }
-      if (ex.code === 'PRICE_CHANGED' && pkg) {
+      if (ex.code === 'PRICE_CHANGED' && (custom || pkg)) {
         // Сохраняем заполненные поля. Повторно заказ не отправляем:
         // покупатель должен увидеть новый итог и сам нажать кнопку.
         const selected = pkg;
         Promise.all([API.catalog(), API.config()]).then(([catalog, cfg]) => {
           if (!document.body.contains(accInput)) return;
-          const current = catalog.games.find(x => x.id === g.id)?.packages.find(x => x.id === selected.id);
+          const next = catalog.games.find(x => x.id === g.id);
+          if (Array.isArray(cfg.payFees)) payFees = cfg.payFees.filter(p => PAY_TEXT[p.method]);
+          if (custom) {
+            // Пока страница была открыта, сменился курс.
+            const fresh = next?.custom ? PO.steamRegions(next) : [], same = fresh.find(r => r.cur === region.cur);
+            if (!same) return;
+            g.custom = next.custom;
+            regions.splice(0, regions.length, ...fresh);
+            region = same;
+            PO.prepare(games);
+            update();
+            $('#gErr').textContent = 'Курс изменился, и мы обновили сумму. Проверьте её и подтвердите заказ ещё раз.';
+            return;
+          }
+          const current = next?.packages.find(x => x.id === selected.id);
           if (!current) { selected.soldOut = true; update(); return; }
           Object.assign(selected, { price: current.price, soldOut: !!current.soldOut });
           PO.prepare(games);
@@ -1733,7 +1741,6 @@
             card.querySelector('.po-pr').textContent = selected.soldOut ? 'Нет в наличии' : rub(selected.price);
             card.classList.toggle('out', selected.soldOut);
           }
-          if (Array.isArray(cfg.payFees)) payFees = cfg.payFees.filter(p => PAY_TEXT[p.method]);
           update();
         }).catch(() => toast('Обновите страницу для проверки цены.'));
         return;

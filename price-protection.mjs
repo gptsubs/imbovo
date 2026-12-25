@@ -5,7 +5,8 @@ export const proceeds = (amount, shopPct) => amount * (100 - shopPct) / 100;
 export const covers = (net, cost) => net + 1e-9 >= cost;
 
 // Ищем наименьшую цену с учётом ступенек округления. Деление на коэффициент
-// и последующий ceil иногда завышают её на рубль.
+// и последующий ceil иногда завышают её на рубль. Комиссию покупателя берём
+// округлённой вниз: в корзине её считают с общей суммы и делят между товарами.
 export function minimumPrice(cost, buyerPct, shopPct) {
   if (!(cost > 0 && Number.isFinite(cost) && buyerPct >= 0 && Number.isFinite(buyerPct)
       && shopPct >= 0 && shopPct < 100)) throw new RangeError('Не удалось рассчитать стоимость');
@@ -13,10 +14,37 @@ export function minimumPrice(cost, buyerPct, shopPct) {
   if (!Number.isSafeInteger(hi)) throw new RangeError('Цена вне диапазона');
   while (lo < hi) {
     const mid = Math.floor((lo + hi) / 2);
-    if (covers(proceeds(mid + buyerFee(mid, buyerPct), shopPct), cost)) hi = mid;
+    if (covers(proceeds(mid + Math.floor(mid * buyerPct / 100), shopPct), cost)) hi = mid;
     else lo = mid + 1;
   }
   return lo;
+}
+
+// Пополнение на свою сумму (Steam): сумма × курс валюты кошелька × наценка, но не дешевле закупки. region.low — сколько рублей
+// брать за единицу валюты, чтобы после комиссии хватило поставщику. Большую сумму за один раз продают не все, поэтому это
+// ступени: [[15000, 1.03], [null, 1.04]] — до 15 000 и дальше. Та же формула — steamPrice в public/po.js.
+export function topupPrice(sum, region, fee = 0) {
+  const price = !region || region.cur === 'RUB' ? Math.round(sum * (1 + fee / 100)) : Math.ceil(sum * region.rate * (1 + fee / 100));
+  return Math.max(price, Math.ceil(sum * (region?.low?.find(([max]) => !max || sum <= max)?.[1] || 0)));
+}
+// costs — закупка единицы валюты у каждого поставщика, fees — комиссии [покупателя, магазина] по способам оплаты, %.
+// Самую дешёвую закупку берём с запасом 1 %: между оформлением и закупкой курс успевает сдвинуться, а убыточную закупку магазин
+// не начинает. И цена не ниже, чем у остальных: самый дешёвый пропадёт — заказ выполнит следующий.
+// Кто дороже лучшего больше чем на 5 %, не в счёт: за чужой сбой в прайсе покупатель не платит.
+export function topupLow(costs, fees) {
+  const best = Math.min(...costs), cost = Math.max(best * 1.01, ...costs.filter(x => x <= best * 1.05));
+  return Math.ceil(Math.max(...fees.map(([buyer, shop]) => cost / ((1 + buyer / 100) * (1 - shop / 100)))) * 1e6) / 1e6;
+}
+
+// offers — [закупка единицы валюты, сколько продаёт за один раз (null — без предела)] у каждого поставщика.
+// Считаем по тем, кто продаёт такую сумму, а если её не продаёт никто — по всем.
+export function topupSellers(offers, sum) {
+  const able = offers.filter(([, max]) => !max || sum <= max);
+  return (able.length ? able : offers).map(([cost]) => cost);
+}
+export function topupSteps(offers, fees) {
+  const limits = [...new Set(offers.map(([, max]) => max || Infinity))].sort((a, b) => a - b);
+  return limits.map((max, i) => [i < limits.length - 1 ? max : null, topupLow(topupSellers(offers, max), fees)]);
 }
 
 // Один порядок для витрины, админки и закупки. Средства влияют только
@@ -34,14 +62,20 @@ export function cheapestCost(offers) {
 
 // Сравниваем суммы к списанию после округления поставщиком. Исходную
 // десятичную строку оставляем для totalPrice в запросе FoxReload.
+// other — второй кошелёк: в дешёвом денег не хватает, а в нём хватает. Платим из него (asPaid),
+// иначе от движения курса заказы встали бы при полном кошельке.
 export function foxPayment(usd, rub, rate, balances) {
-  return cheapestCost(['usd', 'rub'].map(cur => {
+  const ways = ['usd', 'rub'].map(cur => {
     const total = cur === 'usd' ? usd : rub;
     const costRub = cur === 'usd' ? Number(total) * rate : Number(total);
     return { cur, total, costRub, cmpUsd: cur === 'usd' ? Number(total) : costRub / rate,
       payable: balances?.[cur] == null ? null : balances[cur] >= Number(total) };
-  }));
+  });
+  const best = cheapestCost(ways);
+  const other = best?.payable === false && ways.find(x => x.payable && x.costRub > 0);
+  return other ? { ...best, other } : best;
 }
+export const asPaid = quotes => quotes.map(q => q.other || q);
 
 const DAY = 86400_000;
 const keyOf = (game, pkg) => game + '|' + pkg;

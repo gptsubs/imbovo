@@ -4,6 +4,7 @@ import {fork} from 'node:child_process';
 import {once} from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
@@ -148,8 +149,11 @@ async function fixture(t) {
     }
     fs.rmSync(dir,{recursive:true,force:true});
   });
-  for (let i=0;i<200 && !fs.existsSync(socketPath);i++) await wait(25);
-  assert.ok(fs.existsSync(socketPath));
+  // Файл сокета появляется раньше, чем магазин начинает отвечать.
+  const answers=()=>new Promise(done=>{ const s=net.connect(socketPath,()=>{ s.destroy();done(true); }).on('error',()=>done(false)); });
+  let up=false;
+  for (let i=0;i<400 && !(up=await answers());i++) await wait(25);
+  assert.ok(up,'магазин не запустился');
   return uid=>{
     const jar=new Map();
     return (url,body,more={})=>new Promise((resolve,reject)=>{

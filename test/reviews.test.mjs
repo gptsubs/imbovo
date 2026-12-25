@@ -29,7 +29,7 @@ const stop = async () => { server.kill(); await once(server, 'exit'); };
 await boot();
 test.after(async () => { await stop(); fs.rmSync(dir, { recursive: true, force: true }); });
 
-const sql = (text, ...a) => { const db = new DatabaseSync(file); try { return db.prepare(text)[/^\s*(select|pragma \w+$)/i.test(text) ? 'all' : 'run'](...a); } finally { db.close(); } };
+const sql = (text, ...a) => { const db = new DatabaseSync(file, { timeout: 5000 }); try { return db.prepare(text)[/^\s*(select|pragma \w+$)/i.test(text) ? 'all' : 'run'](...a); } finally { db.close(); } };
 // Лимит — 10 отзывов в минуту с одного адреса, поэтому у покупателя адрес каждый раз новый; вход в админку привязан к сети — у неё он один.
 let addr = 0;
 const send = (sid, url, body) => fetch(base + '/api/' + url, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body),

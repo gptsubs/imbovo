@@ -158,11 +158,16 @@
     return rs;
   };
   const steamLimits = (g, r) => (r.cur === 'RUB' ? [g.custom.min || 1, g.custom.max || 1e9] : [r.min || 1, r.max || 1e9]);
-  // Цена в рублях — та же формула, что customPrice в app.js и на сервере.
-  const steamPrice = (g, sum, r) => {
+  // Цена в рублях — та же формула, что topupPrice на сервере: сумма по курсу и с наценкой, но не дешевле закупки (low).
+  const steamPrice = PO.steamPrice = (g, sum, r) => {
     const fee = +(g.custom && g.custom.fee) || 0;
-    return !r || r.cur === 'RUB' ? Math.round(sum * (1 + fee / 100)) : Math.ceil(sum * r.rate * (1 + fee / 100));
+    const price = !r || r.cur === 'RUB' ? Math.round(sum * (1 + fee / 100)) : Math.ceil(sum * r.rate * (1 + fee / 100));
+    const low = ((r && r.low) || []).find(([max]) => !max || sum <= max);
+    return Math.max(price, Math.ceil(sum * (low ? low[1] : 0)));
   };
+  // Та же сумма просто по курсу, без наценки: разница с ценой — «Наценка сервиса».
+  const atRate = (sum, r) => (!r || r.cur === 'RUB' ? sum : Math.ceil(sum * r.rate));
+  PO.steamFee = (g, sum, r) => Math.max(0, steamPrice(g, sum, r) - atRate(sum, r));
   const REGION_KEY = 'vaigame-steam-region'; // app.js хранит выбранный регион Steam в localStorage (JSON)
   const savedRegion = () => { try { return JSON.parse(localStorage.getItem(REGION_KEY)); } catch (e) { return null; } };
   const saveRegion = cur => { try { localStorage.setItem(REGION_KEY, JSON.stringify(cur)); } catch (e) {} };
@@ -280,8 +285,7 @@
   const IN_CUR = { '₸': 'тенге', '₴': 'гривнах', '$': 'долларах', '€': 'евро' };
   const listOr = a => (a.length > 1 ? a.slice(0, -1).join(', ') + ' или ' + a[a.length - 1] : a.join(''));
   PO.topupHead = (g, regions) => {
-    const fee = +(g.custom && g.custom.fee) || 0;
-    const base = regions.find(r => r.cur === 'RUB') || regions[0];
+    const base = regions.find(r => r.cur === 'RUB') || regions[0], fee = PO.steamFee(g, 1000, base);
     const [min, max] = steamLimits(g, base);
     const other = regions.filter(r => r !== base).map(r => IN_CUR[r.sign] || r.cur);
     const by = g.field.format === 'steam' ? 'Зачисляем по логину' : g.field.format === 'tg' ? 'Зачисляем по username'

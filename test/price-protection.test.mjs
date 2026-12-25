@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { minimumPrice, buyerFee, proceeds, cheapestCost, createPriceBook, foxPayment } from '../price-protection.mjs';
+import { minimumPrice, buyerFee, covers, proceeds, cheapestCost, createPriceBook, foxPayment, topupLow, topupPrice, topupSteps } from '../price-protection.mjs';
+import { priceCart } from '../cart.mjs';
 import { planPurchase } from '../supplier-history.mjs';
 import { createAdjustments, matchesCisInvoice } from '../order-adjustments.mjs';
 
@@ -18,17 +19,22 @@ test('Для возврата и повторного счёта должны с
   assert.equal(matchesCisInvoice(p, o, 492), false);
 });
 
-test('Порог учитывает округление комиссии и копейки, не завышает цену', () => {
+test('Порог учитывает округление комиссии и копейки, не завышает цену. Его хватает и в корзине', () => {
   for (const [buyer, merchant] of [[4, 4], [0, 0], [0, 4], [3, 5.5], [7, 3.25]]) {
-    const net = p => proceeds(p + buyerFee(p, buyer), merchant);
+    const net = p => proceeds(p + Math.floor(p * buyer / 100), merchant);
     for (const cost of [0.001, 1, 23.99, 24, 24.01, 98, 447.4554, 471.36, 471.361, 482.4293, 56_400.06]) {
       const p = minimumPrice(cost, buyer, merchant);
       assert.ok(net(p) + 1e-9 >= cost);
       assert.ok(net(p - 1) < cost - 1e-9);
     }
+    // Комиссию считают со всей корзины и делят между товарами: строке достаётся то больше рубля, то меньше.
+    for (const costs of [[958.5, 958.5], [24.01, 482.4293, 471.36], Array(10).fill(101.3)]) {
+      const { items } = priceCart(costs.map(cost => ({ price: minimumPrice(cost, buyer, merchant) })), { discount: 0, bonusAvailable: 0, feePct: buyer });
+      items.forEach((l, i) => assert.ok(covers(proceeds(l.amount, merchant), costs[i]), `${buyer}/${merchant}: ${l.amount} ₽ при закупке ${costs[i]}`));
+    }
   }
-  assert.equal(minimumPrice(482.4293, 4, 4), 483);
-  assert.equal(minimumPrice(471.36, 4, 4), 472);
+  assert.equal(minimumPrice(482.4293, 4, 4), 484);
+  assert.equal(minimumPrice(471.36, 4, 4), 473);
   assert.throws(() => minimumPrice(Infinity, 4, 4));
   assert.throws(() => minimumPrice(15, 4, 100));
 });
@@ -51,22 +57,65 @@ test('Порог витрины и закупка выбирают одну фа
   assert.equal(cheapestCost([err, { costRub: null }, { costRub: -2 }]), null);
 });
 
-test('FoxReload выбирает более дешёвую валюту даже при пустом кошельке и сохраняет точную сумму', () => {
+test('FoxReload выбирает более дешёвую валюту и сохраняет точную сумму', () => {
   const best = foxPayment('12.5985', '1141.7217', 83.436779, {usd: 0, rub: 3000});
   assert.equal(best.cur, 'usd');
   assert.equal(best.total, '12.5985');
   assert.equal(best.costRub, 12.5985 * 83.436779);
   assert.equal(best.payable, false);
-  assert.equal(foxPayment('12.5000', '990.0000', 80, {usd: 50, rub: 0}).cur, 'rub');
   assert.equal(foxPayment('12.5000', '1000.0000', 80, {usd: 0, rub: 1000}).cur, 'rub');
   assert.equal(foxPayment(null, '100.0000', 80, null).payable, null);
   assert.equal(foxPayment('12.5000', null, 80, {}).cur, 'usd');
   assert.equal(foxPayment(null, null, 80, {}), null);
 });
 
+test('Дешёвый кошелёк FoxReload пуст: платим из второго, но не в минус', () => {
+  // Рублями дешевле, а деньги есть только в долларах: заказ не должен ждать пополнения.
+  const pay = (rub, balances) => { const { cur, other } = foxPayment('12.5000', rub, 80, balances); return [cur, other?.cur]; };
+  assert.deepEqual(pay('990.0000', {usd: 50, rub: 5000}), ['rub', undefined]);
+  assert.deepEqual(pay('990.0000', {usd: 50, rub: 0}), ['rub', 'usd']);
+  assert.deepEqual(pay('990.0000', {usd: 5, rub: 0}), ['rub', undefined], 'денег нет нигде');
+  assert.deepEqual(pay('900.0000', {usd: 50, rub: 0}), ['rub', 'usd']);
+  assert.deepEqual(pay('900.0000', null), ['rub', undefined], 'балансов не знаем');
+  const fox = { sid: 'foxreload', ...foxPayment('12.5000', '990.0000', 80, {usd: 50, rub: 0}) };
+  const buy = ({ others = [], ...opts }) => {
+    const { go, waiting, snapshot } = planPurchase({ quotes: [fox, ...others], suppliers: ['foxreload'], feePct: 0, maxLossPct: 0, ...opts });
+    return [go[0]?.cur, waiting?.cur, snapshot.offers[0].reason];
+  };
+  assert.deepEqual(buy({ amount: 1000 }), ['usd', undefined, 'first']);
+  assert.deepEqual(buy({ amount: 999 }), [undefined, 'rub', 'funds'], 'из второго вышел бы убыток — просим пополнить первый');
+  assert.deepEqual(buy({ amount: 999, force: true }), ['usd', undefined, 'first'], 'админ решает сам');
+  assert.deepEqual(buy({ amount: 989 }), [undefined, undefined, 'loss']);
+  // Цену на сайте считали по другому поставщику: у него и покупаем, а не ждём пополнения рублей.
+  const others = [{ sid: 'bulkepin', cur: 'usdt', costRub: 995, payable: true }];
+  assert.deepEqual(buy({ amount: 996, others }), ['usdt', undefined, 'first']);
+  assert.deepEqual(buy({ amount: 994, others }), [undefined, 'rub', 'funds']);
+});
+
+test('Цена Steam: запас 1 % к самой дешёвой закупке, и её хватает остальным поставщикам', () => {
+  assert.equal(topupLow([1], [[0, 0]]), 1.01);
+  assert.equal(topupLow([1, 1.005], [[0, 0]]), 1.01);
+  assert.equal(topupLow([1.03, 1], [[0, 0]]), 1.03);
+  assert.equal(topupLow([1, 1.03, 1.06], [[0, 0]]), 1.03, 'слишком дорогой не в счёт');
+  assert.equal(topupLow([1], [[0, 0], [4, 4]]), 1.011619, 'по самому дорогому для магазина способу оплаты, округление вверх');
+  assert.equal(topupLow([0], [[4, 4]]), 0);
+});
+
+test('Большую сумму Steam продают не все: цена считается по тем, кто продаёт её за один раз', () => {
+  const steps = offers => topupSteps(offers, [[0, 0]]);
+  assert.deepEqual(steps([[1, 15000], [1.02, null]]), [[15000, 1.02], [null, 1.0302]]);
+  assert.deepEqual(steps([[1.02], [1, 15000], [1.03, 40000]]), [[15000, 1.03], [40000, 1.0302], [null, 1.0302]]);
+  assert.deepEqual(steps([[1, 15000], [1.2]]), [[15000, 1.01], [null, 1.212]], 'дорогой не в счёт, пока сумму продаёт дешёвый');
+  assert.deepEqual(steps([[1], [1.02, 15000]]), [[15000, 1.02], [null, 1.01]]);
+  assert.deepEqual(steps([[1, 15000]]), [[null, 1.01]], 'больше не продаёт никто');
+  assert.deepEqual(steps([[0]]), [[null, 0]]);
+  const low = steps([[1, 15000], [1.02]]), price = sum => topupPrice(sum, { cur: 'RUB', rate: 1, low });
+  assert.deepEqual([100, 15000, 15001, 50000].map(price), [102, 15300, 15455, 51510]);
+});
+
 test('Комиссию удерживают со всего платежа, включая надбавку покупателя', () => {
   assert.equal(proceeds(1000 + buyerFee(1000, 4), 4), 998.4);
-  assert.equal(minimumPrice(1000, 4, 4), 1001);
+  assert.equal(minimumPrice(1000, 4, 4), 1002);
 });
 
 test('Порядок завершения загрузки прайсов не меняет победителя. Свежая цена заказа приоритетнее кэша', () => {
