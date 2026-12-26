@@ -25,22 +25,38 @@
   const svg = (id, cls) => `<svg class="i${cls ? ' ' + cls : ''}"><use href="#i-${id}"/></svg>`;
 
   // Порядок игр и товаров по популярности — общий с админкой, в rank.js. Не загрузился — порядок каталога, витрина работает.
-  const RANK = window.VGRank || { GAME_ORDER: [], sortGames: gs => gs.slice(), sortPackages: (id, ps) => ps, gameMonth: () => 1, lotWeights: (m, n) => new Array(n).fill(7), steamScore: () => 0 };
+  const RANK = window.VGRank || { GAME_ORDER: [], sortGames: gs => gs.slice(), sortPackages: (id, ps) => ps, gameMonth: () => 1, pkgWeights: (m, ps) => ps.map(() => 7), steamScore: () => 0 };
   PO.GAME_ORDER = RANK.GAME_ORDER;
 
   const GROUP = { steam: 'wallets', playstation: 'wallets', 'app-store': 'wallets', 'google-play': 'wallets', xbox: 'wallets',
     'battle-net': 'wallets', nintendo: 'wallets', 'telegram-premium': 'subs', 'xbox-game-pass': 'subs', 'discord-nitro': 'subs', exitlag: 'subs' };
 
   // Как приходит товар: по типу выдачи у поставщика. Подарочные карты (поле «Email для связи») — код в «Мои покупки»,
-  // пополнения — по ID игрока; у Arknights поставщика нет — вручную.
-  const KIND = { steam: 'login', 'telegram-premium': 'tg', 'arknights-endfield': 'manual' };
+  // пополнения — по ID игрока.
+  const KIND = { steam: 'login', 'telegram-premium': 'tg' };
   const kindOf = g => KIND[g.id] || (/email/i.test((g.field && g.field.label) || '') ? 'code' : 'id');
   const DELIV = {
     login: { how: 'По логину Steam', eta: '1–5 мин', auto: true },
     code: { how: 'Код в разделе «Мои покупки»', eta: 'сразу', auto: true },
     id: { how: 'По ID игрока', eta: '~2 мин', auto: true },
     tg: { how: 'На ваш @username', eta: '~5 мин', auto: true },
-    manual: { how: 'Оператор вручную', eta: 'до 30 мин', auto: false },
+  };
+
+  // Товар «через вход в аккаунт»: поставщик пополняет, войдя в игру под почтой и паролем покупателя. Их спрашиваем после оплаты.
+  const viaLogin = p => !!p && p.act === 'login';
+  // Какие поля получателя нужны именно этому товару: для входа в аккаунт сервер Genshin, например, не нужен.
+  const skipExtra = (f, pkg) => viaLogin(pkg) && f.login === false;
+  PO.extraFor = (g, pkg) => (g.extra || []).filter(f => !skipExtra(f, pkg));
+  // Подпись под полями получателя — до оплаты покупатель должен знать, спросим ли мы пароль.
+  PO.accNote = (g, pkg) => {
+    if (viaLogin(pkg)) {
+      return `После оплаты попросим почту и пароль от аккаунта ${g.login}: поставщик войдёт в него и пополнит. Вход через Google, Apple и соцсети не подойдёт.`
+        + (g.loginNote ? ` ${g.loginNote}` : '')
+        + (g.packages.some(p => !viaLogin(p)) ? ` Сомневаетесь — выберите пополнение по ${g.field.label}.` : '');
+    }
+    const code = /email|почт/i.test(g.field.label || '');
+    return `${g.field.format === 'steam' ? 'Нужен логин для входа в Steam, а не ник из профиля. ' : ''}${code ? 'Код появится в «Моих покупках».' : 'Проверьте данные перед оплатой.'} ${
+      (g.packages || []).some(viaLogin) ? 'Для этого товара пароль от аккаунта не нужен.' : 'Пароль от аккаунта мы не спрашиваем никогда.'}`;
   };
 
   const COLOR = { steam: '#2a6ab3', playstation: '#0070d1', 'app-store': '#0a84ff', pubg: '#e0a100', roblox: '#335fff',
@@ -105,6 +121,7 @@
   function subOf(g, p) {
     const t = p.title, id = g.id;
     if (p._sub) return p._sub;
+    if (viaLogin(p)) return ['login', 'Через вход в аккаунт'];
     if (id === 'xbox-game-pass') { const tier = t.split(/\s/)[0]; return [tier.toLowerCase(), tier]; }
     if (id === 'discord-nitro') return /basic/i.test(t) ? ['basic', 'Nitro Basic'] : ['nitro', 'Nitro'];
     if (SUB_GAMES.includes(id)) return ['main', g.cur];
@@ -195,7 +212,7 @@
       // Самый покупаемый товар — первым: он же выбран по умолчанию на странице игры.
       if (g.packages && g.packages.length) RANK.sortPackages(g.id, g.packages);
       const ps = g.custom ? steamLots(g) : (g.packages || []);
-      const lw = RANK.lotWeights(RANK.gameMonth(rank), ps.length);
+      const lw = RANK.pkgWeights(RANK.gameMonth(rank), ps);
       const items = ps.map((p, i) => {
         const pt = parseTitle(p.title);
         const [sub, subName] = subOf(g, p);
@@ -207,14 +224,16 @@
       const bySub = {};
       items.forEach(p => (bySub[p.sub] = bySub[p.sub] || []).push(p));
       if (bySub.pass) { const n = passName(bySub.pass); bySub.pass.forEach(p => (p.subName = n)); }
-      // Порядок групп (вкладки и группы в списке): пропуски и подписки — после валюты; тарифы подписок — от дешёвого
-      // (Essential → Premium → Ultimate); остальное (регионы, виды валюты) — самая покупаемая группа первой.
+      // Порядок групп (вкладки и группы в списке): пропуски и подписки — после валюты, товары через вход в аккаунт — последними;
+      // тарифы подписок — от дешёвого (Essential → Premium → Ultimate); остальное (регионы, виды валюты) — самая покупаемая группа первой.
       const minPrice = id => Math.min(...bySub[id].map(p => p.price || 0));
       const subs = Object.keys(bySub).map(id => ({ id, name: bySub[id][0].subName, count: bySub[id].length, w: bySub[id].reduce((a, p) => a + p.w, 0) }))
-        .sort((a, b) => (a.id === 'pass') - (b.id === 'pass') || (TIER_GAMES.includes(g.id) ? minPrice(a.id) - minPrice(b.id) : b.w - a.w));
+        .sort((a, b) => (a.id === 'login') - (b.id === 'login') || (a.id === 'pass') - (b.id === 'pass')
+          || (TIER_GAMES.includes(g.id) ? minPrice(a.id) - minPrice(b.id) : b.w - a.w));
       D[g.id] = { g, group: groupOf(g), items, byId: Object.fromEntries(items.map(p => [p.id, p])), subs };
-      // Steam в «Популярном» — одна карточка без суммы: «Пополнение Steam» и регионы. Чего нет в наличии — не советуем.
-      if (!g.partner) all.push(...(g.custom ? items.slice(0, 1) : items.filter(p => !p.out)));
+      // Steam в «Популярном» — одна карточка без суммы: «Пополнение Steam» и регионы. Чего нет в наличии — не советуем;
+      // товар, для которого нужен пароль от аккаунта, тоже: его выбирают на странице игры, где это объяснено.
+      if (!g.partner) all.push(...(g.custom ? items.slice(0, 1) : items.filter(p => !p.out && p.sub !== 'login')));
     });
     all.sort((a, b) => b.w - a.w);
   };
@@ -342,20 +361,23 @@
   // home — адрес главной, lim — сколько карточек видно сразу (по умолчанию — по ширине экрана).
   PO.gamePage = (g, { cat, pkg, region, pay, cart, home, lim }) => {
     const custom = !!g.custom, email = /email|почт/i.test((g.field && g.field.label) || '');
+    const login = (g.packages || []).filter(viaLogin).length;
+    const how = !login ? 'выдача за 1–5 минут · без пароля от аккаунта'
+      : login === g.packages.length ? 'пополнение через вход в аккаунт' : `по ${g.field.label} — за 1–5 минут и без пароля`;
     // Поля «куда зачислить»: у пакетов — в панели «Ваш заказ», у пополнения на свою сумму — в форме слева, рядом с суммой.
     const accHtml = `
           <div class="sum-acc">
             <label class="field"><span>${esc(g.field.label)}</span><input id="gAccount" class="ym-hide-content ym-disable-keys" placeholder="${esc(g.field.placeholder)}" autocomplete="off"${email ? ' type="email" inputmode="email"' : ''}></label>
             ${(g.extra || []).map(f => f.options
-              ? `<label class="field x-field"><span>${esc(f.label)}</span><select data-extra="${esc(f.key)}" required><option value="">Выберите</option>${f.options.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('')}</select></label>`
-              : `<label class="field x-field"><span>${esc(f.label)}</span><input data-extra="${esc(f.key)}" class="ym-hide-content ym-disable-keys" placeholder="${esc(f.placeholder || '')}" autocomplete="off"${/\\d/.test(f.pattern || '') ? ' inputmode="numeric"' : ''}></label>${f.hint ? `<p class="note">${esc(f.hint)}</p>` : ''}`).join('')}
+              ? `<label class="field x-field"${skipExtra(f, pkg) ? ' hidden' : ''}><span>${esc(f.label)}</span><select data-extra="${esc(f.key)}" required><option value="">Выберите</option>${f.options.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('')}</select></label>`
+              : `<label class="field x-field"${skipExtra(f, pkg) ? ' hidden' : ''}><span>${esc(f.label)}</span><input data-extra="${esc(f.key)}" class="ym-hide-content ym-disable-keys" placeholder="${esc(f.placeholder || '')}" autocomplete="off"${/\\d/.test(f.pattern || '') ? ' inputmode="numeric"' : ''}></label>${f.hint ? `<p class="note">${esc(f.hint)}</p>` : ''}`).join('')}
             <p class="err" id="gAccErr" hidden></p>
-            <p class="note" id="gAccNote">${g.field.format === 'steam' ? 'Нужен логин для входа в Steam, а не ник из профиля. ' : ''}${email ? 'Код появится в «Моих покупках».' : 'Проверьте данные перед оплатой.'} Пароль от аккаунта мы не спрашиваем никогда.</p>
+            <p class="note" id="gAccNote">${esc(PO.accNote(g, pkg))}</p>
           </div>`;
     const regions = custom ? PO.steamRegions(g) : [];
     return `
       <nav class="crumbs"><a href="${home}">Главная</a><span>/</span>${cat.name !== g.name ? `<span>${esc(cat.name)}</span><span>/</span>` : ''}<span>${esc(g.name)}</span></nav>
-      ${custom ? PO.topupHead(g, regions) : `<div class="g-head"><img src="${esc(icon(g))}" alt="" width="112" height="112"><div><h1>${esc(g.name)}</h1><p>${esc(g.cur)} · выдача за 1–5 минут · без пароля от аккаунта</p>${g.desc ? `<p class="g-desc">${esc(g.desc)}</p>` : ''}</div></div>`}
+      ${custom ? PO.topupHead(g, regions) : `<div class="g-head"><img src="${esc(icon(g))}" alt="" width="112" height="112"><div><h1>${esc(g.name)}</h1><p>${esc(g.cur)} · ${esc(how)}</p>${g.desc ? `<p class="g-desc">${esc(g.desc)}</p>` : ''}</div></div>`}
       <div class="g-body">
         <div>
           ${custom ? PO.topupForm(g, regions, region, accHtml) : `<div class="g-block">

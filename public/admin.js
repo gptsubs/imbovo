@@ -264,7 +264,7 @@
         return;
       }
       const ps = R.sortPackages(g.id, g.packages.filter(p => !p.hidden));
-      R.lotWeights(month, ps.length).forEach((x, j) => w.set(g.id + '|' + ps[j].id, x));
+      R.pkgWeights(month, ps).forEach((x, j) => w.set(g.id + '|' + ps[j].id, x));
     });
     return { game, lot, w, region };
   }
@@ -752,6 +752,8 @@
       offered: 'Предложены доплата или полный возврат', withdrawn: 'Предложение снято',
       offer_reduced: 'Сумма доплаты уменьшилась', price_recovered: 'Доплата не понадобилась',
       refund_requested: 'Покупатель запросил возврат', refund_started: 'Запрошен возврат в cisPay',
+      login_wait: 'Ждём от покупателя почту и пароль', login_sent: 'Почта и пароль получены',
+      login_again: 'Попросили ввести почту и пароль ещё раз',
       supplement_paid: 'Покупатель доплатил с баланса', supplement_returned: 'Доплата возвращена на баланс',
     };
     const delivery = { sent: 'Уведомление отправлено в Telegram', queued: 'Telegram · ожидает отправки',
@@ -799,6 +801,7 @@
   const ACT_CLS = { done: 'ok', failed: 'bad', queued: 'adm-p', review: 'adm-p' };
   function actCell(o) {
     const a = o.act, open = ['paid', 'processing'].includes(o.status);
+    if (a.kind === 'login') return loginCell(o, a, open);
     if (!a.code) return `<div class="sup-cell"><span class="adm-pill">Активация: ${esc(ACT_ST.prep)}</span>${open ? '<small>код ещё не куплен — смотрите столбец «Поставщик»</small>' : ''}</div>`;
     return `<div class="sup-cell">
       <span class="adm-pill ${ACT_CLS[a.state] || ''}">Активация: ${esc(ACT_ST[a.state] || a.state)}</span>
@@ -812,6 +815,18 @@
       ${open && a.canRetry ? `<button type="button" class="adm-btn adm-btn-sm adm-btn-accent" data-act-do="retry" data-act-id="${esc(o.id)}">Повторить начисление</button>` : ''}
       ${open && a.state !== 'done' && (a.state !== 'wait' || a.tries >= a.maxTries) ? `<button type="button" class="adm-btn adm-btn-sm" data-act-do="reset" data-act-id="${esc(o.id)}" title="Покупатель начнёт вход заново с тем же кодом">Начать заново</button>` : ''}
       ${open && a.state !== 'done' ? `<button type="button" class="adm-btn adm-btn-sm adm-btn-ghost" data-code="${esc(o.id)}" title="Крайний случай: покупатель увидит код ByPrice и активирует его сам на их сайте. Заказ станет «Выполнен».">+ выдать код</button>` : ''}
+    </div>`;
+  }
+
+  // Пополнение через вход в аккаунт: почту и пароль покупатель вводит у себя, сервер держит их в памяти до суток. Здесь их не видно.
+  function loginCell(o, a, open) {
+    const buying = ['creating', 'pending', 'processing'].includes(o.sup?.status);
+    return `<div class="sup-cell">
+      <span class="adm-pill ${a.state === 'done' ? 'ok' : a.state === 'queued' ? 'adm-p' : ''}">${{ wait: 'Ждём почту и пароль', queued: 'Почта и пароль есть', done: 'Аккаунт пополнен' }[a.state]}</span>
+      ${a.tries ? `<small>покупатель вводил: ${esc(a.tries)} из ${esc(a.maxTries)}</small>` : ''}
+      ${open && a.error ? `<small class="sup-err" data-sup-err title="Это видит покупатель">${esc(a.error)}</small>` : ''}
+      ${open && a.tries && !buying ? `<small>${a.hasLogin ? 'повторить закупку можно с теми же данными' : 'данные уже стёрты: для закупки нужны новые'}</small>` : ''}
+      ${open && !buying && (a.state === 'queued' || a.tries >= a.maxTries) ? `<button type="button" class="adm-btn adm-btn-sm" data-act-do="reset" data-act-id="${esc(o.id)}">Попросить ещё раз</button>` : ''}
     </div>`;
   }
 
@@ -1049,8 +1064,9 @@
       box.querySelectorAll('[data-copy-code]').forEach(b => (b.onclick = () => navigator.clipboard?.writeText(b.dataset.copyCode).then(() => toast('Код скопирован'), () => toast('Не удалось скопировать'))));
       // Активация: проверить у ByPrice, повторить начисление Fortnite, дать покупателю начать заново.
       box.querySelectorAll('[data-act-do]').forEach(b => (b.onclick = async () => {
-        const id = b.dataset.actId, action = b.dataset.actDo;
-        if (action === 'reset' && !confirm(`Заказ ${id}: покупатель начнёт вход заново с тем же кодом, счётчик входов обнулится.\n\nЕсли код уже потрачен, ByPrice его не примет — придёт тревога.`)) return;
+        const id = b.dataset.actId, action = b.dataset.actDo, login = orders.find(o => o.id === id).act.kind === 'login';
+        if (login && !confirm(`Заказ ${id}: попросим покупателя ввести почту и пароль ещё раз. Когда введёт, закупка начнётся заново.`)) return;
+        if (!login && action === 'reset' && !confirm(`Заказ ${id}: покупатель начнёт вход заново с тем же кодом, счётчик входов обнулится.\n\nЕсли код уже потрачен, ByPrice его не примет — придёт тревога.`)) return;
         b.disabled = true;
         const run = force => API.admin.orderAct(id, action, force);
         try {
@@ -1059,7 +1075,7 @@
             if (e.code !== 'CONFIRM' || !confirm(`${e.message}\n\nВсё равно начать заново?`)) throw e;
             r = await run(true);
           }
-          toast(`${id}: активация — ${ACT_ST[r.state] || r.state}`);
+          toast(login ? `${id}: попросили почту и пароль ещё раз` : `${id}: активация — ${ACT_ST[r.state] || r.state}`);
           stats(); renderTab();
         } catch (e) { toast(e.message); b.disabled = false; }
       }));

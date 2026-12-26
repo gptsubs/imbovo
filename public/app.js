@@ -937,7 +937,8 @@
       ${order.bonus ? `<p class="pay-fee">Зарезервировано бонусами ${rub(order.bonus)}. При отмене неоплаченного заказа сохраняется исходный срок бонусов.</p>` : ''}
       ${order.fee ? `<p class="pay-fee">${rub(order.amount - order.fee)} + комиссия ${esc(FEE_NAME[order.payMethod] || 'платёжной системы')} ${rub(order.fee)}</p>` : ''}
       ${order.refDisc ? `<p class="pay-fee">Скидка друга ${rub(order.refDisc)} уже учтена.</p>` : ''}
-      <div class="pay-box">Заказ <b>${esc(order.id)}</b>. ${order.act ? `После оплаты войдёте в свой аккаунт ${ACT_ACC[order.act.kind] || ''} прямо на сайте — и мы подключим покупку. Активация будет ждать вас и в «Моих покупках».`
+      <div class="pay-box">Заказ <b>${esc(order.id)}</b>. ${order.act?.kind === 'login' ? `После оплаты попросим почту и пароль от аккаунта ${esc(order.act.service)}: без них пополнить его нельзя. Ввести их можно сразу или позже, в «Моих покупках».`
+        : order.act ? `После оплаты войдёте в свой аккаунт ${ACT_ACC[order.act.kind] || ''} прямо на сайте — и мы подключим покупку. Активация будет ждать вас и в «Моих покупках».`
         : g?.recordWarning ? 'После оплаты код появится в разделе «Мои покупки».' : 'После оплаты заказ сразу уйдёт в выдачу, статус будет в разделе «Мои покупки».'}</div>
       ${payMethods ? `<p class="pay-via">${payViaText(order.payMethod || (payMethods.length === 1 ? payMethods[0] : null))}</p>` : ''}
       ${g?.recordWarning && !order.act ? `<p class="rec-note"><svg class="i"><use href="#i-rec"/></svg><span>Код выдаётся в «Моих покупках». Перед открытием кода обязательно включите запись экрана — без видеозаписи претензии «код уже активирован» не принимаются. После открытия кода возврат невозможен.</span></p>` : ''}
@@ -1073,9 +1074,11 @@
     showReviewForm(asked.get(b.closest('[data-ask]').dataset.ask), Number(b.dataset.rate));
     star = b; starAt = performance.now();
   });
-  // Форму закрыли — курсор возвращается на ту же звезду: это важно тем, кто ходит по странице с клавиатуры.
+  // Окно закрыли: введённые логин и пароль в нём не оставляем.
+  // Курсор возвращается на ту же звезду: это важно тем, кто ходит по странице с клавиатуры.
   new MutationObserver(() => {
     if (!$('#payModal').hidden) return;
+    $$('#actLogin,#actPass,#actQPass').forEach(i => { i.value = ''; });
     if (star?.isConnected) star.focus({ preventScroll: true });
     star = null;
   }).observe($('#payModal'), { attributes: true, attributeFilter: ['hidden'] });
@@ -1153,7 +1156,9 @@
   // Состояния (с сервера): prep — платёж ещё обрабатывается (на деле покупаем код); wait — ждём входа; login — вход идёт
   // (код из письма, выбор аккаунта, вопрос Roblox); confirm — аккаунт найден; relogin — Epic просит войти ещё раз;
   // queued — подключаем; review — проверяем результат; done — готово; failed — не вышло, разбирается поддержка.
+  // kind 'login' — пополнение через вход в аккаунт игры: wait — нужны почта и пароль, queued — поставщик пополняет, done — готово.
   const ACT_ACC = { roblox: 'Roblox', fortnite: 'Epic Games' };
+  const actAcc = a => a.service || ACT_ACC[a.kind] || 'аккаунт';
   const ACT_TURN = ['wait', 'login', 'confirm', 'relogin']; // ход покупателя
   const RB_BUSY = ['starting', 'checking_account']; // Roblox: вход идёт сам, покупатель ждёт
   // Что-то идёт без покупателя — статус надо опрашивать.
@@ -1169,11 +1174,11 @@
   function showAct(order) {
     clearTimeout(actTimer);
     actOff?.();
-    let o = order, sending = false, recovery = false, shownKey = '', lastQ = null;
+    let o = order, sending = false, recovery = false, shownKey = '', lastQ = null, off = false;
     let rbMethod = 'email', rbPass = ''; // Roblox: способ входа; пароль держим только в памяти окна — вдруг Roblox попросит его ещё раз
     const picked = new Set();
     const body = $('#payBody');
-    const gone = () => !body.querySelector('[data-act-box]') || $('#payModal').hidden;
+    const gone = () => off || !body.querySelector('[data-act-box]') || $('#payModal').hidden; // окно закрыли или в нём уже другой заказ
     const btnX = '<button type="button" class="icon-btn x" data-close aria-label="Закрыть"><svg class="i"><use href="#i-x"/></svg></button>';
     const help = `<a class="btn-line act-help" href="#support" data-chat-link data-chat-order="${esc(o.id)}">Поддержка по заказу</a>`;
     const wait = text => `<div class="pay-box act-wait"><span class="spinner"></span><span>${text}</span></div>`;
@@ -1191,8 +1196,32 @@
       ${errP(a)}
       <button class="cta" type="button" data-step="${action}">${btnText}</button>
       <p class="note">Пароль вводите только на сайте Epic Games — нам он не передаётся.</p>`;
+    // Пополнение через вход в аккаунт игры: почту и пароль отправляем на сервер один раз, на странице они не остаются.
+    // autocomplete="new-password" — чтобы браузер не подставил сюда пароль от самого Vaigame.
+    const loginContent = a => {
+      const acc = esc(actAcc(a)), uid = `UID <b class="ym-hide-content">${esc(o.account)}</b>`, item = esc(actItem(o).replace(/\s*\([^)]*\)$/, ''));
+      const head = `<h2>Вход в аккаунт</h2><p class="sub-t">${item} · заказ <b>${esc(o.id)}</b></p>`;
+      if (o.status === 'done' || a.state === 'done') return `
+        <div class="big-ok"><svg class="i"><use href="#i-check"/></svg></div>
+        <h2>Готово!</h2>
+        <p class="sub-t">${item} — зачислено на ${uid}. Теперь лучше сменить пароль от аккаунта ${acc}.</p>
+        ${askHtml(o)}
+        <div id="actRewards" hidden></div>
+        <a class="cta" href="#/account?order=${encodeURIComponent(o.id)}" data-close>Мои покупки</a>`;
+      if (!actOpen(o)) return head + `<div class="pay-box">Заказ не в работе (${esc(ST[o.status] || o.status)}) — пополнить по нему нельзя. Вопрос можно задать в поддержке.</div>${help}`;
+      if (a.state !== 'wait') return head + wait(`Данные получили, пополняем ${uid}.`)
+        + `<p class="note">Окно можно закрыть: после пополнения заказ станет «Выполнен». Не получится войти — попросим здесь проверить почту и пароль. Может прийти письмо о новом входе: это поставщик. Пароль меняйте уже после пополнения.</p>${help}`;
+      return head + `<p class="act-lead">Введите почту и пароль от аккаунта ${acc} с ${uid}.</p>
+        <label class="field"><span>Почта ${acc}</span><input id="actLogin" class="ym-hide-content ym-disable-keys" type="email" inputmode="email" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="254" placeholder="mail@example.ru"></label>
+        <div class="field pw"><span><label for="actPass">Пароль ${acc}</label></span><input id="actPass" class="ym-hide-content ym-disable-keys" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" maxlength="256"><button type="button" class="pw-show" data-pw-show aria-label="Показать пароль">Показать</button></div>
+        ${errP(a)}
+        <button class="cta" type="button" data-step="start">Отправить</button>
+        <p class="note">Поставщик войдёт в аккаунт и пополнит его. Пароль нужен только на время пополнения, в базе мы его не сохраняем. Потом его лучше сменить. Подходит только вход по почте и паролю — через Google, Apple и соцсети не получится.</p>
+        <p class="note">${a.warn ? esc(a.warn) + ' ' : ''}Передумали — напишите в поддержку, вернём деньги.</p>${help}`;
+    };
     const content = a => {
-      const acc = ACT_ACC[a.kind] || 'аккаунт', who = actWhoText(a), item = actItem(o);
+      if (a.kind === 'login') return loginContent(a);
+      const acc = actAcc(a), who = actWhoText(a), item = actItem(o);
       if (o.status === 'done' || a.state === 'done') return `
         <div class="big-ok"><svg class="i"><use href="#i-check"/></svg></div>
         <h2>Готово!</h2>
@@ -1320,6 +1349,8 @@
       if (!gone()) schedule();
     };
     const showErr = text => { const el = $('#actErr'); if (el) { el.textContent = text; el.hidden = false; } else toast(text); };
+    // Окно закрыли, пока отправляли: снова его не открываем, а список покупок обновляем.
+    const shut = () => { if (!$('#view-account').hidden) renderAccount(); };
     const step = async (action, data, btn) => {
       if (sending) return;
       sending = true;
@@ -1327,9 +1358,11 @@
       try {
         const r = await API.actStep(o.id, { action, ...data });
         o = r.order;
+        if (gone()) return shut();
         if (action === 'reset' || action === 'start') recovery = false;
         render(true);
       } catch (ex) {
+        if (gone()) { toast(ex.message); return shut(); }
         // Не принят ответ с паролем — пусть покупатель введёт пароль сам (поле появится).
         const passAgain = action === 'answer' && !!data.password;
         if (passAgain) rbPass = '';
@@ -1355,6 +1388,14 @@
         return render();
       }
       if (e.target.closest('[data-recovery]')) { recovery = !recovery; return render(); }
+      const show = e.target.closest('[data-pw-show]');
+      if (show) {
+        const field = $('#actPass'), on = field.type === 'password';
+        field.type = on ? 'text' : 'password';
+        show.textContent = on ? 'Скрыть' : 'Показать';
+        show.setAttribute('aria-label', on ? 'Скрыть пароль' : 'Показать пароль');
+        return;
+      }
       const tm = e.target.closest('[data-rbm]');
       if (tm) {
         if (rbMethod !== tm.dataset.rbm) { rbMethod = tm.dataset.rbm === 'password' ? 'password' : 'email'; render(); $('#actErr')?.setAttribute('hidden', ''); }
@@ -1365,6 +1406,12 @@
       const b = e.target.closest('[data-step]');
       if (!b) return;
       const action = b.dataset.step;
+      if (action === 'start' && o.act?.kind === 'login') {
+        const login = $('#actLogin').value.trim(), password = $('#actPass').value, acc = actAcc(o.act);
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(login)) { $('#actLogin').focus(); return showErr(login ? 'Проверьте почту — похоже, в ней ошибка.' : `Введите почту от аккаунта ${acc}.`); }
+        if (!password.trim()) { $('#actPass').focus(); return showErr(`Введите пароль от аккаунта ${acc}.`); }
+        return step('start', { login, password }, b);
+      }
       if (action === 'start' && o.act?.kind === 'roblox') {
         if (rbMethod === 'password') {
           const login = ($('#actLogin')?.value || '').trim(), password = $('#actPass')?.value || '';
@@ -1407,9 +1454,15 @@
       e.preventDefault();
       body.querySelector('[data-act-box] .cta[data-step]')?.click();
     };
+    // «Показать пароль»: курсор остаётся в поле, клавиатура телефона не прячется.
+    const onDown = e => { if (e.target.closest('[data-pw-show]')) e.preventDefault(); };
     body.addEventListener('click', onClick);
     body.addEventListener('keydown', onKey);
-    actOff = () => { body.removeEventListener('click', onClick); body.removeEventListener('keydown', onKey); clearTimeout(actTimer); actOff = null; };
+    body.addEventListener('mousedown', onDown);
+    actOff = () => {
+      body.removeEventListener('click', onClick); body.removeEventListener('keydown', onKey); body.removeEventListener('mousedown', onDown);
+      clearTimeout(actTimer); actOff = null; off = true;
+    };
   }
 
   // ───────── Страница игры ─────────
@@ -1445,7 +1498,6 @@
     const early = new Map(first ? [...view.querySelectorAll('#gAccount,#gAmount,[data-extra]')].filter(el => el.value !== (el.defaultValue ?? '')).map(el => [el, el.value.trim()]) : []);
     if (isEmailField && user?.email && !$('#gAccount').value) $('#gAccount').value = user.email;
     loadGameReviews(g);
-    const accNoteText = $('#gAccNote')?.textContent || '';
 
     let appliedPromo = null;
     // Скидка друга, которую покупатель видит в «Ваш заказ»: сервер сверит её и не спишет молча другую сумму.
@@ -1531,10 +1583,13 @@
         $('#gPackDesc').textContent = pkg.desc || '';
         // Активация на сайте: кода покупатель не получает — вместо записи экрана и «кода в покупках» объясняем вход в аккаунт.
         if ($('#gRecNote')) $('#gRecNote').hidden = !!pkg.act;
-        $('#gAccNote').textContent = pkg.act
+        $('#gAccNote').textContent = pkg.act && pkg.act !== 'login'
           ? `После оплаты войдёте в свой аккаунт ${ACT_ACC[pkg.act] || ''} прямо на сайте — и мы подключим покупку. ${pkg.act === 'roblox'
             ? 'Войти можно по почте и коду из письма Roblox или по логину и паролю — пароль мы не сохраняем.' : 'Пароль вводится только на сайте Epic Games — нам он не нужен.'}`
-          : accNoteText;
+          : PO.accNote(g, pkg);
+        // Поля, которые этому товару не нужны (сервер — при пополнении через вход в аккаунт), убираем.
+        const need = PO.extraFor(g, pkg).map(f => f.key);
+        extraEls.forEach(el => { el.closest('.field').hidden = !need.includes(el.dataset.extra); });
       }
       let finalTotal = rawTotal;
       // Скидка друга: по ссылке приглашения — сама, по коду в поле промокода — как промокод. С промокодом магазина не складывается.
@@ -1681,7 +1736,7 @@
         return accFail('Логин Steam пишется латиницей, цифрами и _. Нужен логин для входа, а не ник в профиле.');
       }
       const extra = {};
-      for (const f of g.extra || []) {
+      for (const f of PO.extraFor(g, pkg)) {
         const el = extraEls.find(x => x.dataset.extra === f.key);
         const v = el.value.trim();
         if (!v) return accFail(f.options ? `Выберите «${f.label}».` : `Заполните поле «${f.label}».`, el);
@@ -1947,14 +2002,14 @@
     if (o.adjustment?.state === 'offered') return '<span class="st act">Нужен ваш ответ</span>';
     if (['refund','refunding'].includes(o.adjustment?.state)) return '<span class="st act">Запрошен возврат</span>';
     const paying = !!payingSince(o) || (actOpen(o) && o.act.state === 'prep');
-    if (actTurn(o)) return `<span class="st act">Ждёт активации</span>`;
-    const label = paying ? (o.winterPrize ? 'Готовим приз' : 'Обработка платежа') : actOpen(o) ? (o.act.state === 'failed' ? 'Разбираемся' : 'Активация') : o.unpaid ? 'Не оплачен' : ST[o.status] || o.status;
+    if (actTurn(o)) return `<span class="st act">${o.act.kind === 'login' ? 'Нужны почта и пароль' : 'Ждёт активации'}</span>`;
+    const label = paying ? (o.winterPrize ? 'Готовим приз' : 'Обработка платежа') : actOpen(o) && o.act.kind !== 'login' ? (o.act.state === 'failed' ? 'Разбираемся' : 'Активация') : o.unpaid ? 'Не оплачен' : ST[o.status] || o.status;
     return `<span class="st ${paying ? 'paying' : o.unpaid ? 'unpaid' : o.status}">${inWork(o) ? '<span class="spinner"></span>' : ''}${label}</span>`;
   }
   // Ход заказа с активацией на сайте: обработка платежа (на деле покупаем код) → активация (вход и подключение) → готово.
   function actTrackHtml(o) {
-    const a = o.act, since = payingSince(o), prep = since || a.state === 'prep', acc = ACT_ACC[a.kind] || 'аккаунт', who = actWhoText(a);
-    const steps = [o.winterPrize ? 'Выдача приза' : 'Обработка платежа', 'Активация', 'Готово'], step = prep ? 0 : 1;
+    const a = o.act, since = payingSince(o), prep = since || a.state === 'prep', acc = actAcc(a), who = actWhoText(a), login = a.kind === 'login';
+    const steps = [o.winterPrize ? 'Выдача приза' : 'Обработка платежа', login ? 'Пополнение' : 'Активация', 'Готово'], step = prep ? 0 : 1;
     const note = o.winterPrize && prep ? `Готовим приз. Здесь появится кнопка активации через ${acc}.` : since
       ? (Date.now() - since > 10 * 60e3
         ? `Банк подтверждает платёж дольше обычного. Если деньги уже списались — заказ не потеряется, статус обновится сам. Вопрос можно задать в поддержке, номер заказа ${esc(o.id)}.`
@@ -1962,6 +2017,8 @@
       : a.state === 'prep' ? (minutesSince(o.statusAt) > 15
         ? 'Обработка платежа занимает больше обычного — мы уже разбираемся. Если есть вопросы, напишите в поддержку.'
         : `Обрабатываем платёж — обычно это до минуты. Потом здесь появится вход в ${acc}.`)
+      : login ? (a.state !== 'wait' ? `Данные получили, пополняем <b class="ym-hide-content">${esc(o.account)}</b>. После пополнения заказ станет «Выполнен».`
+        : a.error ? esc(a.error) : `Осталось ввести почту и пароль от аккаунта ${esc(acc)} — после этого пополним.`)
       : a.state === 'queued' ? `${a.kind === 'fortnite' ? 'Зачисляем' : 'Подключаем'} на аккаунт <b>${esc(who || acc)}</b> — обычно несколько минут.`
       : a.state === 'review' ? 'Проверяем, что всё подключилось, — иногда это занимает до получаса.'
       : a.state === 'failed' ? `Активация не прошла — мы уже разбираемся. Если есть вопросы, напишите в поддержку, номер заказа ${esc(o.id)}.`
@@ -1970,7 +2027,7 @@
       : `Осталось войти в ваш аккаунт ${acc} — подключим сразу.`;
     return `<div class="track"><ol>${steps.map((t, i) => `<li class="${i < step ? 'ok' : i === step ? 'now' : ''}">${
       i < step ? '<svg class="i"><use href="#i-check"/></svg>' : i === step && !actTurn(o) ? '<span class="spinner"></span>' : `<i>${i + 1}</i>`}<span>${t}</span></li>`).join('')}</ol>
-      <p class="tr-note">${note}</p>${!prep && ['paid', 'processing'].includes(o.status) && a.state !== 'failed' ? `<button class="cta act-go" type="button" data-act="${esc(o.id)}">${actTurn(o) ? 'Активировать' : 'Открыть активацию'}</button>` : ''}</div>`;
+      <p class="tr-note">${note}</p>${!prep && ['paid', 'processing'].includes(o.status) && a.state !== 'failed' && (!login || actTurn(o)) ? `<button class="cta act-go" type="button" data-act="${esc(o.id)}">${login ? 'Ввести почту и пароль' : actTurn(o) ? 'Активировать' : 'Открыть активацию'}</button>` : ''}</div>`;
   }
   // Ход заказа: обработка платежа → выдача (пополнение или код) → готово.
   function trackHtml(o) {
@@ -2356,10 +2413,15 @@
             // Активация на сайте: покупателю, вернувшемуся с оплаты, как только платёж прошёл, открываем окно активации
             // (там «обработка платежа», пока покупаем код, потом — вход в аккаунт). Остальным — подсказка, что можно активировать.
             if (actOpen(o) && autoAct === o.id) { autoAct = null; showAct(o); continue; }
-            if (actOpen(o) && o.act.state !== 'prep' && (wasAct.get(o.id) === 'prep' || before === 'pending')) { toast(`Заказ ${o.id}: можно активировать`); continue; }
+            const viaLogin = o.act?.kind === 'login';
+            if (viaLogin && actTurn(o) && (before === 'pending' || wasAct.get(o.id) === 'queued')) {
+              toast(before === 'pending' ? `Заказ ${o.id} оплачен: осталось ввести почту и пароль` : `Заказ ${o.id}: проверьте почту и пароль`);
+              continue;
+            }
+            if (!viaLogin && actOpen(o) && o.act.state !== 'prep' && (wasAct.get(o.id) === 'prep' || before === 'pending')) { toast(`Заказ ${o.id}: можно активировать`); continue; }
             if (!before || before === o.status) continue;
             if (before === 'pending' && (o.status === 'paid' || o.status === 'processing')) toast(o.act ? `Оплата по заказу ${o.id} получена` : `Оплата по заказу ${o.id} получена — начинаем выдачу`);
-            else if (o.status === 'done') toast(o.act ? `Заказ ${o.id} выполнен — всё подключено!` : byId[o.gameId]?.recordWarning ? `Заказ ${o.id}: код готов!` : `Заказ ${o.id} выполнен!`);
+            else if (o.status === 'done') toast(o.act && !viaLogin ? `Заказ ${o.id} выполнен — всё подключено!` : byId[o.gameId]?.recordWarning ? `Заказ ${o.id}: код готов!` : `Заказ ${o.id} выполнен!`);
           }
           const claimsChanged = JSON.stringify(claims) !== JSON.stringify(updatedClaims);
           orders = fresh;

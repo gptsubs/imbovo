@@ -53,7 +53,9 @@ test('Распознаём подтверждённый отказ из-за с�
       'недостаточно средств', 'insufficient funds', 'not enough balance', 'Balance too low']) {
     assert.equal(supplierReason(e), 'funds');
   }
-  assert.equal(supplierReason({message:'нет в наличии'}), 'stock');
+  for (const message of ['нет в наличии','OUT_OF_STOCK','Offer is sold out','This product is currently unavailable','offer not found']) assert.equal(supplierReason({message}), 'stock', message);
+  assert.equal(supplierReason({message:'Service temporarily unavailable', transient:true}), 'unavailable');
+  assert.equal(supplierReason({message:'Price has changed'}), 'price');
   assert.equal(supplierReason({message:'не ответил за 15 секунд', transient:true}), 'timeout');
 });
 

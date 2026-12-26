@@ -23,12 +23,14 @@ export function createAdjustments({ db, inTx, balanceMove, httpError, history, b
   `);
   const get = db.prepare('SELECT * FROM order_adjustments WHERE order_id=?');
   const order = db.prepare('SELECT * FROM orders WHERE id=?');
-  const activation = db.prepare('SELECT 1 FROM activations WHERE order_id=?');
+  const activation = db.prepare('SELECT * FROM activations WHERE order_id=?');
+  // Строка активации значит, что код уже куплен. Кроме пополнения через вход в аккаунт: там она про почту и пароль покупателя.
+  const bought = id => { const a = activation.get(id); return !!a && a.kind !== 'login'; };
   const row = id => get.get(id);
   const locked = id => ['offered', 'refund', 'refunding'].includes(row(id)?.state);
   const extra = id => { const r = row(id); return r?.state === 'paid' ? r.amount : 0; };
   const eligible = o => o?.status === 'paid' && !o.ny_award && o.pay_method !== 'BONUS' && o.payment_id && !o.payment_id.startsWith('manual-') &&
-    o.package_id && !o.code && !o.sup_order_id && !o.sup_attempts && o.sup_status === 'error' && !activation.get(o.id);
+    o.package_id && !o.code && !o.sup_order_id && !o.sup_attempts && o.sup_status === 'error' && !bought(o.id);
   function verify(id, expected, states) {
     const o = order.get(id), r = row(id);
     if (!eligible(o) || busy.has(id) || !r || !states.includes(r.state) || r.version !== expected) {

@@ -8,7 +8,7 @@ const stamp = () => randomBytes(4).toString('hex').toUpperCase();
 const profiles = { fresh:'Новый покупатель', history:'С покупками', telegram:'С Telegram', member:'Участник акции' };
 const assets = new Map(['js','css'].map(ext=>['/lab.'+ext,readFileSync(new URL('./panel.'+ext,import.meta.url))]));
 
-export function createShop({db,inTx,httpError,snapshot,publicUser,onOrderPaid,createSession,setCookie,SID,moveStatus,changeOrderStatus,balanceMove,refTouch,publicOrder,actKindOf}) {
+export function createShop({db,inTx,httpError,snapshot,publicUser,onOrderPaid,createSession,setCookie,SID,moveStatus,changeOrderStatus,balanceMove,refTouch,publicOrder,actKindOf,loginFailed}) {
   if (!process.send || !process.env.BUYER_LAB_SOCKET) throw Error('Только для изолированного магазина');
   db.exec(`CREATE TABLE IF NOT EXISTS lab_settings(k TEXT PRIMARY KEY, v TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS lab_people(profile TEXT PRIMARY KEY, uid INTEGER UNIQUE REFERENCES users(id));
@@ -165,13 +165,15 @@ export function createShop({db,inTx,httpError,snapshot,publicUser,onOrderPaid,cr
     if (!o || !['processing','paid'].includes(o.status)) return;
     const {delivery,delay}=plan();
     moveStatus(id,['paid'],'processing');
-    const needsLogin=!!actKindOf(o.game_id,o.package_id);
+    const kind=actKindOf(o.game_id,o.package_id), needsLogin=!!kind;
     db.prepare('INSERT OR REPLACE INTO lab_jobs VALUES(?,?,?)').run(id,delivery==='auto' && !needsLogin ? Date.now()+delay*1000 : null,
-      delivery==='error' ? 'error' : needsLogin ? 'confirm' : delivery);
+      delivery==='error' && kind!=='login' ? 'error' : needsLogin ? 'confirm' : delivery);
     if (delivery==='auto' && !delay && !needsLogin) finish(id);
   }
   function activation(o,kind) {
     const state=job(o.id)?.state;
+    if (kind==='login') return {kind,service:snapshot.catalog.games.find(g=>g.id===o.game_id)?.login,warn:'Это тест: настоящие почту и пароль не вводите.',
+      state:o.status==='done' ? 'done' : ['confirm','error'].includes(state) ? 'wait' : 'queued',error:state==='error' ? loginFailed : undefined,tries:0,maxTries:5};
     return {kind,state:o.status==='done' ? 'done' : state==='error' ? 'failed' : state==='confirm' ? 'confirm' : 'prep',
       account:{name:'Vaigame_Test',displayName:'Тестовый игрок'},epicName:'Vaigame_Test',busy:false};
   }
@@ -308,7 +310,12 @@ export function createShop({db,inTx,httpError,snapshot,publicUser,onOrderPaid,cr
     function activate({user,params,body},submit) {
       const o=getOrder(params.id);
       if (!user || !o || o.user_id!==user.id || !actKindOf(o.game_id,o.package_id)) fail('Заказ не найден.');
-      if (submit) {
+      if (submit && actKindOf(o.game_id,o.package_id)==='login') {
+        if (body.action!=='start' || !['confirm','error'].includes(job(o.id)?.state)) fail('Данные уже получили.');
+        // Введённое не читаем и не храним: дальше заказ выдаётся по сценарию стенда.
+        const {delivery,delay}=plan();
+        db.prepare('INSERT OR REPLACE INTO lab_jobs VALUES(?,?,?)').run(o.id,delivery==='auto' ? Date.now()+delay*1000 : null,delivery);
+      } else if (submit) {
         if (body.action!=='confirm' || job(o.id)?.state!=='confirm') fail('В тестовом режиме подтвердите учебный аккаунт без входа во внешнюю службу.');
         finish(o.id);
       }

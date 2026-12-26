@@ -52,9 +52,10 @@
   // Игры по популярности — новый массив.
   const sortGames = games => games.map((g, i) => ({ g, r: gameRank(g.id, i) })).sort((a, b) => a.r - b.r).map(x => x.g);
   // Товары игры по популярности — на месте, как Array.sort: самый покупаемый первым, остальные — после, в порядке каталога.
+  // Пополнение через вход в аккаунт (act: 'login') — добавка к обычному: всегда после товаров, которым пароль не нужен.
   const sortPackages = (gameId, pkgs) => {
     const ord = PKG_ORDER[gameId] || [];
-    const pos = new Map(pkgs.map((p, i) => [p, ord.includes(p.id) ? ord.indexOf(p.id) : 50 + i]));
+    const pos = new Map(pkgs.map((p, i) => [p, (ord.includes(p.id) ? ord.indexOf(p.id) : 50 + i) + (p.act === 'login' ? 1000 : 0)]));
     return pkgs.sort((a, b) => pos.get(a) - pos.get(b));
   };
   // Вес товара — только для порядка, нигде не показывается: игра — по месту среди игр на витрине (rank),
@@ -64,9 +65,14 @@
     const w = Array.from({ length: n }, (_, i) => 1 / Math.pow(i + 1, 0.95)), sw = w.reduce((a, b) => a + b, 0) || 1;
     return w.map(x => Math.max(7, Math.round(month * x / sw)));
   };
+  // Веса товаров игры в порядке sortPackages. Товары через вход в аккаунт не отбирают вес у обычных.
+  const pkgWeights = (month, pkgs) => {
+    const w = lotWeights(month, pkgs.filter(p => p.act !== 'login').length || pkgs.length);
+    return pkgs.map((p, i) => w[i] || 7);
+  };
   // Steam продаётся на любую сумму, на витрине — быстрые суммы регионов. Место суммы среди них: доля региона × место суммы в регионе.
   const STEAM_REGION = { RUB: 1, KZT: 0.36, USD: 0.26, UAH: 0.2 }, STEAM_AMOUNT = [0.78, 1, 0.56, 0.36, 0.16];
   const steamScore = (cur, i) => (STEAM_REGION[cur] || 0.15) * (STEAM_AMOUNT[i] == null ? 0.1 : STEAM_AMOUNT[i]);
 
-  window.VGRank = { GAME_ORDER, PKG_ORDER, gameRank, sortGames, sortPackages, gameMonth, lotWeights, steamScore };
+  window.VGRank = { GAME_ORDER, PKG_ORDER, gameRank, sortGames, sortPackages, gameMonth, lotWeights, pkgWeights, steamScore };
 })();

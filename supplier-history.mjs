@@ -3,11 +3,12 @@ import { asPaid, cheapestCost, rankedOffers } from './price-protection.mjs';
 // В историю попадают только данные расчёта. В запросах, кодах выдачи и тексте
 // ошибок поставщика могут быть данные покупателя. Не сериализуем их даже при сбое.
 export function supplierReason(error) {
+  if (error?.reason) return error.reason; // уже определили по полному тексту (loginError)
   const text = String(error?.message ?? error ?? '');
   if (error?.status === 402 || /не хватает (денег|средств|баланса)|недостаточно (денег|средств)|недостаточный баланс|(?:insufficient|not[ _-]enough|low)[ _-](?:balance|funds|money)|balance[ _-](?:not[ _-]enough|too[ _-]low|insufficient)/i.test(String(error?.code || '') + ' ' + text)) return 'funds';
   if (/не ответил за 15 секунд|таймаут/i.test(text)) return 'timeout';
-  if (/нет в наличии|товар пропал|не продаёт|товар выключен|кончились активации/i.test(text)) return 'stock';
-  if (/цена изменилась|цена выросла|price_changed/i.test(text)) return 'price';
+  if (/нет в наличии|товар пропал|не продаёт|товар выключен|кончились активации|out[ _-]?of[ _-]?stock|sold[ _-]out|(?:offer|product|item)\b.{0,30}\b(?:not available|unavailable|inactive|disabled|not found)/i.test(text)) return 'stock';
+  if (/цена изменилась|цена выросла|price[ _-](?:has[ _-])?changed/i.test(text)) return 'price';
   if (/поле|логин|получател|не указан|номинал|вне пределов|сумма меньше/i.test(text)) return 'details';
   if (/не назвал цену/i.test(text)) return 'no_price';
   if (error?.status === 429) return 'limit';
@@ -58,6 +59,7 @@ const noticeText = {
   exhausted: 'Нет доступного предложения. Нужна ручная выдача или повтор закупки.',
   stopped: 'Не удалось подтвердить закупку. Сначала проверьте заказ у поставщика, чтобы исключить повторную выдачу.',
   failed: 'Поставщик не выполнил заказ. Проверьте списание и выдайте товар вручную или повторите закупку.',
+  login: 'Поставщик не пополнил аккаунт. Покупателя попросили проверить почту и пароль. Можно подождать, повторить закупку у другого поставщика или вернуть деньги.',
   missing: 'Поставщик завершил заказ без кода. Проверьте код в его кабинете и выдайте вручную. Не покупайте повторно.',
 };
 

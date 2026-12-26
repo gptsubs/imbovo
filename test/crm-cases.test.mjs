@@ -473,6 +473,24 @@ test('Активация на сайте: код уже куплен, поэто
   assert.ok(q.every(c => !c.risk));
 });
 
+test('Вход в аккаунт игры: без почты и пароля покупателя закупка не начнётся, с ними это обычная закупка', async t => {
+  const s = shop(t);
+  s.user(10);
+  const make = (h, state, sup, reason) => {
+    const id = s.paid(10, ago(h * HOUR), ago(h * HOUR));
+    if (sup) s.run(`UPDATE orders SET sup_supplier='bulkepin', sup_status=? WHERE id=?`, sup, id);
+    if (reason) s.event(id, ago(h * HOUR), 'exhausted', { reason });
+    s.put('activations', { order_id: id, kind: 'login', code: '', state, created_at: utc(ago(h * HOUR)) });
+    return id;
+  };
+  make(2, 'wait');                                                           // покупатель ещё может дойти до формы сам
+  const want = [[make(30, 'wait'), 'Покупатель не ввёл почту и пароль'], [make(1, 'wait', 'cancelled'), 'Пополнение не прошло, ждём данные покупателя'],
+    [make(3, 'queued', 'error', 'funds'), 'Выдать оплаченный заказ'], [make(5, 'queued', 'processing'), 'Оплачено, есть риск выдать дважды']];
+  const q = s.queue();
+  assert.deepEqual(q.map(c => [c.order, c.title]).sort(), want.sort());
+  assert.equal(q.some(c => /активац|код/i.test(c.title + c.seen)), false, 'кода у такого товара нет');
+});
+
 test('Вторая оплата оказалась лишней: случай просит вернуть деньги, пока их не вернут', async t => {
   const s = shop(t), T = (id, body) => s.crm.tasks.act(id, body, admin);
   s.user(10);

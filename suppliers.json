@@ -133,6 +133,87 @@
      },
      "c8080": {
       "offer_id": "6480_1600_genesis_crystals"
+     },
+     "login60": {
+      "category_id": "genshin_impact_login",
+      "offer_id": "60",
+      "fields": {
+       "email": "$login",
+       "password": "$password",
+       "genshin_uid": "account"
+      }
+     },
+     "login330": {
+      "category_id": "genshin_impact_login",
+      "offer_id": "330",
+      "fields": {
+       "email": "$login",
+       "password": "$password",
+       "genshin_uid": "account"
+      }
+     },
+     "login1090": {
+      "category_id": "genshin_impact_login",
+      "offer_id": "1090",
+      "fields": {
+       "email": "$login",
+       "password": "$password",
+       "genshin_uid": "account"
+      }
+     },
+     "login2240": {
+      "category_id": "genshin_impact_login",
+      "offer_id": "2240",
+      "fields": {
+       "email": "$login",
+       "password": "$password",
+       "genshin_uid": "account"
+      }
+     },
+     "login3880": {
+      "category_id": "genshin_impact_login",
+      "offer_id": "3880",
+      "fields": {
+       "email": "$login",
+       "password": "$password",
+       "genshin_uid": "account"
+      }
+     },
+     "login8080": {
+      "category_id": "genshin_impact_login",
+      "offer_id": "8080",
+      "fields": {
+       "email": "$login",
+       "password": "$password",
+       "genshin_uid": "account"
+      }
+     },
+     "loginmoon": {
+      "category_id": "genshin_impact_login",
+      "offer_id": "blessing_of_the_welkin_moon",
+      "fields": {
+       "email": "$login",
+       "password": "$password",
+       "genshin_uid": "account"
+      }
+     },
+     "loginhymn": {
+      "category_id": "genshin_impact_login",
+      "offer_id": "gnostic_hymn",
+      "fields": {
+       "email": "$login",
+       "password": "$password",
+       "genshin_uid": "account"
+      }
+     },
+     "loginchorus": {
+      "category_id": "genshin_impact_login",
+      "offer_id": "gnostic_chorus",
+      "fields": {
+       "email": "$login",
+       "password": "$password",
+       "genshin_uid": "account"
+      }
      }
     }
    },
@@ -1643,6 +1724,32 @@
       "offer_id": "9999_gold"
      }
     }
+   },
+   "arknights-endfield": {
+    "kind": "topups",
+    "category_id": "arknight_endfield_login",
+    "fields": {
+     "email": "$login",
+     "password": "$password",
+     "server": "server"
+    },
+    "packages": {
+     "o6": {
+      "offer_id": "4_2_origeometry"
+     },
+     "mpass": {
+      "offer_id": "monthly_pass"
+     },
+     "o26": {
+      "offer_id": "21_5_origeometry"
+     },
+     "o40": {
+      "offer_id": "34_6_origeometry"
+     },
+     "o68": {
+      "offer_id": "57_11_origeometry"
+     }
+    }
    }
   }
  },
@@ -1719,7 +1826,8 @@
    "019cac6d-ea66-7683-bdf4-c88098cdeaa0",
    "019fed82-12f4-7511-9ee9-d0e6c0fb0c6a",
    "019fa4d2-8a94-7bf3-a897-88771778ee17",
-   "019b7b48-df52-7e03-bd76-8e83e9e26a2f"
+   "019b7b48-df52-7e03-bd76-8e83e9e26a2f",
+   "019fcbc6-5a13-7821-a3a3-00f06dcd4ff0"
   ],
   "games": {
    "roblox": {
@@ -1867,6 +1975,87 @@
      "c8080": {
       "product": "product_01m132s9smethrfjphv79gqt4g",
       "name": "6480 + 1600 Genesis Crystals"
+     },
+     "login60": {
+      "product": "product_01kz591htfea9v5g3pw01mxvqb",
+      "name": "60 Genesis Crystals (Auto Via Login)",
+      "note": {
+       "login": "$login",
+       "password": "$password",
+       "genshin_uid": "account"
+      }
+     },
+     "login330": {
+      "product": "product_01kz591ky1e299x2t11de07j0d",
+      "name": "300 + 30 Genesis Crystals (Auto Via Login)",
+      "note": {
+       "login": "$login",
+       "password": "$password",
+       "genshin_uid": "account"
+      }
+     },
+     "login1090": {
+      "product": "product_01kz591p6kejstrqk2n8mhhezw",
+      "name": "980 + 110 Genesis Crystals (Auto Via Login)",
+      "note": {
+       "login": "$login",
+       "password": "$password",
+       "genshin_uid": "account"
+      }
+     },
+     "login2240": {
+      "product": "product_01kz591rh7fr189rapzdfcfwqq",
+      "name": "1980 + 260 Genesis Crystals (Auto Via Login)",
+      "note": {
+       "login": "$login",
+       "password": "$password",
+       "genshin_uid": "account"
+      }
+     },
+     "login3880": {
+      "product": "product_01kz591saffmgagh40ddnrprex",
+      "name": "3280 + 600 Genesis Crystals (Auto Via Login)",
+      "note": {
+       "login": "$login",
+       "password": "$password",
+       "genshin_uid": "account"
+      }
+     },
+     "login8080": {
+      "product": "product_01kz591t3jfxrtybbqqk5jam4v",
+      "name": "6480 + 1600 Genesis Crystals (Auto Via Login)",
+      "note": {
+       "login": "$login",
+       "password": "$password",
+       "genshin_uid": "account"
+      }
+     },
+     "loginmoon": {
+      "product": "product_01kz591k7te29sdrys00sgqgx3",
+      "name": "Blessing of the Welkin Moon (Auto Via Login)",
+      "note": {
+       "login": "$login",
+       "password": "$password",
+       "genshin_uid": "account"
+      }
+     },
+     "loginhymn": {
+      "product": "product_01kz591mr5fk9b1jg50bjm6yxv",
+      "name": "Gnostic Hymn (Auto Via Login)",
+      "note": {
+       "login": "$login",
+       "password": "$password",
+       "genshin_uid": "account"
+      }
+     },
+     "loginchorus": {
+      "product": "product_01kz591qqqe78a0k1t8jscjr72",
+      "name": "Gnostic Chorus (Auto Via Login)",
+      "note": {
+       "login": "$login",
+       "password": "$password",
+       "genshin_uid": "account"
+      }
      }
     }
    },

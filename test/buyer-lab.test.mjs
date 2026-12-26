@@ -293,6 +293,26 @@ test('Покупки в копии магазина, отказ оплаты, с
   assert.equal((await a('/api/ref')).stats.buyers,1);
 });
 
+test('Пополнение через вход в аккаунт: введённое не хранится, отказ поставщика просит данные ещё раз',async t=>{
+  const a=(await fixture(t))(43);
+  await a(me);
+  const buy={gameId:'genshin',packageId:'login60',account:'712345678',payMethod:'BALANCE'},give={action:'start',login:'any@mail.test',password:'lab-secret-1'};
+  await a(lab,setting('error'));
+  const {order}=await a('/api/orders',buy),act='/api/orders/'+order.id+'/act';
+  assert.deepEqual([order.act.kind,order.act.state,order.act.service],['login','wait','HoYoverse']);
+  assert.match(order.act.warn,/^Это тест/);
+  const refused=(await a(act,give)).order.act;
+  assert.equal(refused.state,'wait');
+  assert.match(refused.error,/Проверьте почту и пароль/);
+  await a(lab,setting('manual'));
+  assert.equal((await a(act,give)).order.act.state,'queued');
+  await assert.rejects(a(act,give),/400/);
+  await a(lab,{action:'order',step:'done',id:order.id});
+  const done=(await a('/api/orders')).orders.find(o=>o.id===order.id);
+  assert.deepEqual([done.status,done.act.state],['done','done']);
+  assert.doesNotMatch(JSON.stringify([await a('/api/orders'),await a(lab)]),/lab-secret|any@mail/);
+});
+
 test('Календарь, выбор уровня, выдача бонуса после проверки и отдельный сброс акции',async t=>{
   const a=(await fixture(t))(52);
   await a(me);

@@ -29,7 +29,7 @@ export function createMoney({ db, feePct, rate }) {
     const spent = map(all(`SELECT ref id, MIN(created_at) at FROM balance_tx WHERE kind='order' GROUP BY ref`), 'id', r => ms(r.at));
     const toBalance = new Set(all(`SELECT ref id FROM balance_tx WHERE kind='refund'`).map(r => r.id));
     // Активация на сайте: шаг и с какого времени она у поставщика (updated_at меняется при каждом опросе).
-    const act = map(all('SELECT order_id id, state, info, created_at at FROM activations'), 'id', r => { let i = {}; try { i = JSON.parse(r.info) || {}; } catch {} return { state: r.state, since: i.since || ms(r.at) }; });
+    const act = map(all('SELECT order_id id, kind, state, info, created_at at FROM activations'), 'id', r => { let i = {}; try { i = JSON.parse(r.info) || {}; } catch {} return { kind: r.kind, state: r.state, since: i.since || ms(r.at) }; });
     const adjust = map(all('SELECT order_id id, state FROM order_adjustments'), 'id', r => r.state);
     const out = [];
     for (const o of all(`SELECT o.* FROM orders o JOIN users u ON u.id=o.user_id WHERE u.is_admin=0
@@ -62,7 +62,7 @@ export function createMoney({ db, feePct, rate }) {
         fee: inner ? 0 : Math.round(paid * feePct(o.pay_method) / 100), feeBy: inner ? 'none' : 'rate', reward: reward.get(o.id) || 0,
         cost, costBy: cost == null ? null : never ? 'none' : o.sup_cost_rub != null ? 'purchase' : 'rate', usd: o.sup_cost_usd,
         supplier: bought ? o.sup_supplier || null : null, tried: o.sup_supplier || null, manual, method: o.pay_method || null, src: o.src, ym: o.ym_uid || null,
-        payment: o.payment_id || null, dispute: !good && !full, supStatus: o.sup_status || '', act: act.get(o.id)?.state || '', actAt: act.get(o.id)?.since || 0, adjust: adjust.get(o.id) || '',
+        payment: o.payment_id || null, dispute: !good && !full, supStatus: o.sup_status || '', act: act.get(o.id)?.state || '', actKind: act.get(o.id)?.kind || '', actAt: act.get(o.id)?.since || 0, adjust: adjust.get(o.id) || '',
       });
     }
     // Точная комиссия — разница между списанным и зачисленным. У корзины счёт один на все строки: делим по суммам, без потерянных копеек.

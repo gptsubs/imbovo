@@ -89,10 +89,11 @@ window.createStoreCart = function ({ byId,gameUrl,icon,rub,esc,toast,newReqKey,g
   }
 
   const isEmail = g=>/email|почт/i.test(g.field.label);
+  const packOf = (g,i)=>g?.packages.find(p=>p.id===i.packageId);
   function fields(i,index,g) {
-    const prev=draft.items.findIndex((it,k)=>k<index && it.gameId===i.gameId);
+    const prev=draft.items.findIndex((it,k)=>k<index && it.gameId===i.gameId), pack=packOf(g,i);
     const primary={ ...g.field, key:'account' };
-    return `<div class="cart-fields">${[primary,...(g.extra||[])].map(f=>{
+    return `<div class="cart-fields">${[primary,...PO.extraFor(g,pack)].map(f=>{
       const val=(f===primary ? i.account : i.extra[f.key]) || '';
       const attrs=`required data-field="${esc(f.key)}" class="ym-disable-keys"`;
       return `<label class="field"><span>${esc(f.label)}</span>${f.options
@@ -101,13 +102,14 @@ window.createStoreCart = function ({ byId,gameUrl,icon,rub,esc,toast,newReqKey,g
             value="${esc(val)}" spellcheck="false" autocomplete="off" placeholder="${esc(f.placeholder||f.label)}">`}</label>`;
     }).join('')}</div>
     ${prev>=0 ? `<button type="button" class="cart-text" data-copy="${prev}">Взять данные из товара №${prev+1}</button>` : ''}
-    ${g.field.format==='steam' ? '<small>Укажите логин для входа в Steam. Пополнение кошелька не участвует в акции.</small>'
+    ${pack?.act==='login' ? '<small>'+esc(PO.accNote(g,pack))+'</small>'
+      : g.field.format==='steam' ? '<small>Укажите логин для входа в Steam. Пополнение кошелька не участвует в акции.</small>'
       : isEmail(g) ? '<small>Статус и инструкции появятся в «Моих покупках».</small>' : ''}
     ${g.recordWarning ? '<small>Перед открытием кода включите запись экрана.</small>' : ''}`;
   }
 
   function card(i,index) {
-    const g=gameOf(i), pack=g?.packages.find(p=>p.id===i.packageId);
+    const g=gameOf(i), pack=packOf(g,i);
     const link=g ? esc(gameUrl(g,i.packageId)) : '';
     const title=pack?.title || i.title || 'Товар';
     return `<article class="cart-card" data-line="${index}">
@@ -198,7 +200,7 @@ window.createStoreCart = function ({ byId,gameUrl,icon,rub,esc,toast,newReqKey,g
       ${undo ? '<div class="cart-undo" role="status">Товары удалены <button type="button" class="cart-text" data-action="undo">Вернуть</button></div>' : ''}
       ${n ? `<div class="cart-grid"><section class="cart-items" aria-label="Товары">${draft.items.map(card).join('')}
         ${n<limit ? `<a class="cart-more" href="#/" data-scroll="games">${svg('plus')} Добавить товары</a>` : '<small>В одной корзине можно оплатить до 10 товаров.</small>'}
-        <small>Перед оплатой проверьте данные получателей. Мы никогда не просим пароль от аккаунта.</small></section>
+        <small>Перед оплатой проверьте данные получателей.${draft.items.some(i=>packOf(gameOf(i),i)?.act==='login') ? '' : ' Мы никогда не просим пароль от аккаунта.'}</small></section>
         <aside class="cart-summary" aria-label="Оформление" aria-live="polite"><p>Считаем стоимость…</p></aside></div>`
         : `<div class="cart-empty">${svg('cart')}<h2>Корзина пока пустая</h2><p>Выберите товары в каталоге и оплатите их вместе.</p>
           <a class="cta" href="#/" data-scroll="games">В каталог ${svg('arrow')}</a></div>`}`;
@@ -278,7 +280,7 @@ window.createStoreCart = function ({ byId,gameUrl,icon,rub,esc,toast,newReqKey,g
       } else if (copy!=null) {
         const other=draft.items[Number(copy)];
         if (other?.gameId!==i.gameId) return;
-        i.account=other.account; i.extra={...other.extra};
+        i.account=other.account; i.extra={...i.extra,...other.extra}; // у товара через вход в аккаунт нет сервера: выбранный не стираем
       } else return;
     }
     if (!count()) draft=empty();

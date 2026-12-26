@@ -445,6 +445,7 @@ svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-widt
 .track li svg.i{width:17px;height:17px;stroke-width:2.4}
 .track li .spinner{width:16px;height:16px;border-width:2px;margin:0}
 .tr-note{margin-top:8px;font-size:13px;line-height:1.5;color:var(--ink-2)}
+.tr-note b{display:inline} /* в тексте, а не отдельной строкой, как название товара */
 /* Регион Steam и способ оплаты на странице игры */
 .regions{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
 .reg{border:1.5px solid var(--line);border-radius:16px;padding:12px 14px;text-align:left;background:var(--surface);display:flex;flex-direction:column;gap:2px;transition:border-color .15s}
@@ -480,9 +481,9 @@ svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-widt
 /* Окно «Вход или регистрация» */
 .pw{position:relative}
 .pw input{padding-right:104px}
-#authShow{position:absolute;right:6px;bottom:6px;height:42px;padding:0 12px;border-radius:10px;font-size:13.5px;font-weight:600;color:var(--muted)}
+#authShow,.pw-show{position:absolute;right:6px;bottom:6px;height:42px;padding:0 12px;border-radius:10px;font-size:13.5px;font-weight:600;color:var(--muted)}
 #authForgot{position:absolute;right:0;top:-6px;height:28px;font-size:13px;font-weight:600;text-decoration:underline;text-underline-offset:3px}
-#authShow:hover,.auth-more button:not(:disabled):hover{color:var(--ink)}
+#authShow:hover,.pw-show:hover,.auth-more button:not(:disabled):hover{color:var(--ink)}
 /* «Забыли пароль?»: то же окно, но вместо почты — код из письма */
 #authForm:not(.by-code) .in-code,#authForm.by-code .in-enter{display:none}
 #authCode{letter-spacing:.18em}

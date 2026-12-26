@@ -165,7 +165,12 @@ export function deliveryOf(g) {
   if (/email|почт/i.test(f.label || '')) return 'code';
   return 'id';
 }
-const inStock = g => (g.packages || []).filter(p => p.price > 0 && !p.soldOut);
+const offered = g => (g.packages || []).filter(p => p.price > 0 && !p.soldOut);
+// Пополнение через вход в аккаунт (act: 'login') — добавка к обычному: заголовки, цены «от» и «пароль не нужен» — не про него.
+// Такие товары есть в таблице цен, в разметке предложений и в своём абзаце (loginMore). Других у игры нет — говорим о них.
+const viaLogin = p => p.act === 'login';
+const inStock = g => { const all = offered(g), plain = all.filter(p => !viaLogin(p)); return plain.length ? plain : all; };
+const loginOnly = g => inStock(g).some(viaLogin);
 // Товары, которые покупатель активирует сам на нашем сайте (поставщик ByPrice, поле act в каталоге): кода он не видит —
 // в «Моих покупках» кнопка «Активировать» и вход в аккаунт игры. Без этого страница Fortnite обещала «код в «Моих покупках»».
 const ACT_ACCOUNT = { fortnite: 'аккаунт Epic Games', roblox: 'аккаунт Roblox' };
@@ -231,6 +236,15 @@ function fortniteItems(g) {
     crew && `Fortnite Crew${/\b1\s+месяц(?![а-я])/i.test(crew.title) ? ' на месяц' : ''} — ${rub(crew.price)}`,
   ].filter(Boolean) };
 }
+// У игры в наличии только товары через вход в аккаунт: обычные тексты обещали бы пополнение по ID и без пароля.
+function loginCopy(g) {
+  const what = g.cat === 'cur' ? `${acc(g.cur)} ${g.name}` : g.name;
+  return {
+    title: `Купить ${what} — вход в аккаунт | Vaigame`,
+    desc: `${g.name}: пополнение через вход в аккаунт ${g.login}. После оплаты по СБП понадобятся почта и пароль от аккаунта. Цены в рублях видны до оплаты.`,
+    intro: `Чтобы пополнить ${g.name}, поставщик входит в аккаунт ${g.login}. Почту и пароль введите после оплаты в «Моих покупках».`,
+  };
+}
 function gameCopy(g) {
   if (g.id === 'minecraft') {
     const { key, coins, prices } = minecraftItems(g);
@@ -288,7 +302,7 @@ function gameCopy(g) {
 
 // Заголовок, описание, подзаголовок и вступление страницы игры: свои — для популярных, для остальных — по шаблону.
 export function copyOf(g) {
-  const c = gameCopy(g);
+  const c = loginOnly(g) ? loginCopy(g) : gameCopy(g);
   const min = titleMin(g), price = min ? ` от ${rub(min)}` : '';
   const d = deliveryOf(g), cur = g.cur || '';
   const isCur = g.cat === 'cur', what = isCur ? `${acc(cur)} ${g.name}` : g.name;
@@ -584,11 +598,23 @@ const MORE = {
 };
 // Свой текст игры: { h, p: [абзацы], qa: [[вопрос, ответ]] } или null.
 export function moreOf(g, catalog) {
-  const f = MORE[g.id];
-  if (!f || g.partner) return null;
-  const m = f(g, catalog);
-  const p = m.p.filter(Boolean);
-  return p.length || m.qa.length ? { h: m.h, p, qa: m.qa } : null;
+  const f = loginOnly(g) ? null : MORE[g.id], login = loginMore(g);
+  if (!(f || login) || g.partner) return null;
+  const m = f ? f(g, catalog) : { h: 'Пополнение через вход в аккаунт', p: [], qa: [] };
+  const p = [...m.p, login?.p].filter(Boolean), qa = [...m.qa, ...(login?.qa || [])];
+  return p.length || qa.length ? { h: m.h, p, qa } : null;
+}
+// Товары через вход в аккаунт: что для них нужно и чем они отличаются от обычных. Примеры цен — из каталога.
+function loginMore(g) {
+  const lots = offered(g).filter(viaLogin), by = g.field?.label || 'ID', mixed = !loginOnly(g);
+  if (!lots.length) return null;
+  const pair = lots.map(p => [p, inStock(g).find(x => mixed && x.title === p.title.replace(/,? ?вход в аккаунт/, '').replace(/ ?\(\)/, ''))]).findLast(x => x[1]?.price > x[0].price);
+  const only = listRu(['Благословение полой луны', 'Жемчужный гимн', 'Жемчужный хор'].filter(n => lots.some(p => p.title.startsWith(n)) && !(mixed && inStock(g).some(p => p.title.startsWith(n)))));
+  return {
+    p: `${mixed ? 'Товары с пометкой «вход в аккаунт»' : g.name} пополняем через вход в аккаунт ${g.login}: после оплаты вы вводите почту и пароль в «Моих покупках», а поставщик входит в аккаунт и зачисляет покупку.${
+      pair ? ` Так «${pair[1].title}» стоит ${rub(pair[0].price)}, а по ${by} — ${rub(pair[1].price)}.` : ''}${mixed && only ? ` Только так можно купить ${only}.` : ''}`,
+    qa: [['Нужен ли пароль от аккаунта?', `${mixed ? `Для пополнения по ${by} — нет. Для товаров с пометкой «вход в аккаунт» — да` : 'Да'}: поставщик входит в аккаунт под вашей почтой и паролем. Вход через Google, Apple и соцсети не подходит. В базе пароль мы не сохраняем, а после пополнения его лучше сменить.${g.loginNote ? ' ' + g.loginNote : ''}`]],
+  };
 }
 
 // Шаги «как купить» — по способу выдачи.
@@ -596,6 +622,7 @@ function steps(g) {
   const d = deliveryOf(g), f = g.field?.label || 'ID игрока';
   if (d === 'login') return ['Введите сумму пополнения и логин Steam — тот, с которым входите в Steam, а не ник из профиля.', 'Оплатите по СБП — в приложении банка или по QR-коду.', 'Деньги придут на баланс Steam; статус заказа виден в «Моих покупках».'];
   if (d === 'username') return [`Выберите срок подписки и укажите ${f.toLowerCase()} получателя.`, 'Оплатите по СБП — в приложении банка или по QR-коду.', 'Проверить статус подписки можно в «Моих покупках».'];
+  if (loginOnly(g)) return [`Выберите пакет и укажите ${listRu([f, ...(g.extra || []).filter(x => x.login !== false).map(x => x.label)])}.`, 'Оплатите по СБП — в приложении банка или по QR-коду.', `В «Моих покупках» введите почту и пароль от аккаунта ${g.login}. После пополнения заказ станет «Выполнен».`];
   if (siteAct(g)) return ['Выберите товар и нажмите «Купить».', 'Оплатите по СБП — в приложении банка или по QR-коду.', `В «Моих покупках» нажмите «Активировать» и войдите в ${actAccount(g)} — покупка придёт на этот аккаунт.`];
   if (d === 'code' && inStock(g).some(x => x.act)) return [
     'Проверьте название товара и его регион, затем нажмите «Купить».',
@@ -697,7 +724,7 @@ function gameOffers(g) {
     return { ...common, name: 'Пополнение на свою сумму', price: min,
       priceSpecification: { '@type': 'PriceSpecification', priceCurrency: 'RUB', minPrice: min, ...(max >= min ? { maxPrice: max } : {}) } };
   }
-  return inStock(g).map(p => ({ ...common, name: p.title, sku: `${g.id}:${p.id}`, price: p.price }));
+  return offered(g).map(p => ({ ...common, name: p.title, sku: `${g.id}:${p.id}`, price: p.price }));
 }
 
 // Страница игры: та же index.html, но с заголовками, разметкой и блоком для поиска. view — готовый экран покупки (storefront.mjs).
@@ -707,7 +734,7 @@ export function renderLanding(html, { catalog, game: g, base, view = null }) {
   const cat = catalog.categories.find(x => x.id === g.cat);
   const icon = g.iconUrl || `assets/games/${g.icon}`;
   const image = /^https?:/.test(icon) ? icon : `${base}/${icon.replace(/^\//, '')}`;
-  const pk = inStock(g);
+  const pk = offered(g);
   const min = minPrice(g), max = Number(g.custom?.max);
   const own = moreOf(g, catalog), q = faq(g, own);
   const schema = [
@@ -1028,9 +1055,10 @@ function howText(g) {
   const d = deliveryOf(g), f = g.field?.label || 'ID игрока', extra = (g.extra || []).map(x => lcRu(x.label)).filter(Boolean);
   if (d === 'login') return 'пополнение по логину Steam (не по нику), пароль не нужен';
   if (d === 'username') return `по ${f.replace(/^Username/, 'username')} получателя`;
+  if (loginOnly(g)) return `пополнение через вход в аккаунт ${g.login}: после оплаты нужны почта и пароль`;
   if (d === 'code' && inStock(g).some(p => p.act)) return 'коды выдаются в «Моих покупках», для товаров с активацией войдите в аккаунт по инструкции на сайте';
   if (d === 'code') return 'официальный код — появляется в «Моих покупках» после оплаты, покупатель активирует его в своём аккаунте';
-  return `пополнение по ${f}${extra.length ? ` (нужен также ${extra.join(', ')})` : ''}, пароль не нужен`;
+  return `пополнение по ${f}${extra.length ? ` (нужен также ${extra.join(', ')})` : ''}, пароль не нужен${offered(g).some(viaLogin) ? ' (кроме товаров с пометкой «вход в аккаунт»)' : ''}`;
 }
 // act(gameId, packageId) — товар, который покупатель активирует на сайте после оплаты (Roblox Plus, Fortnite): кода он не получает.
 function priceLines(g, act) {
@@ -1039,8 +1067,8 @@ function priceLines(g, act) {
     return [`- Пополнение на свою сумму: от ${rub(c.min)} до ${rub(c.max)}${regs.length ? ` для аккаунтов региона «${regs[0]}»` : ''} (столько придёт на кошелёк; цена зависит от курса и видна до оплаты)`,
       ...(regs.length > 1 ? [`- Другие регионы аккаунта: ${regs.slice(1).join(', ')} — сумма в валюте региона`] : [])];
   }
-  const all = inStock(g).sort((a, b) => a.price - b.price);
-  return all.map(p => `- ${p.title} — ${rub(p.price)}${act(g.id, p.id) ? ' (активация на сайте после оплаты, в «Моих покупках»)' : ''}`);
+  const all = offered(g).sort((a, b) => a.price - b.price);
+  return all.map(p => `- ${p.title} — ${rub(p.price)}${act(g.id, p.id) && !viaLogin(p) ? ' (активация на сайте после оплаты, в «Моих покупках»)' : ''}`);
 }
 export function llmsTxt({ catalog, base, payFees = [], act = () => null, day = new Date().toISOString().slice(0, 10) }) {
   // Популярные — первыми, дальше в порядке каталога.
@@ -1051,8 +1079,9 @@ export function llmsTxt({ catalog, base, payFees = [], act = () => null, day = n
   const fee = !fees.length ? '' : payFees.length === 1 ? `; комиссия ${pct(fees[0].fee)} добавляется к цене, итоговая сумма видна до оплаты`
     : `; комиссия добавляется к цене (${fees.map(f => `${f.label} — ${pct(f.fee)}`).join(', ')}), итоговая сумма видна до оплаты`;
   // Все товары игры активируются на сайте (Fortnite) — кода нет: так и пишем, без правила записи экрана (сайт его тоже не показывает).
-  const allAct = g => !g.custom && inStock(g).length > 0 && inStock(g).every(p => act(g.id, p.id));
-  const actGames = games.filter(g => !g.custom && inStock(g).some(p => act(g.id, p.id))).map(g => g.name);
+  const allAct = g => !g.custom && !loginOnly(g) && inStock(g).length > 0 && inStock(g).every(p => act(g.id, p.id));
+  const actGames = games.filter(g => !g.custom && !loginOnly(g) && inStock(g).some(p => act(g.id, p.id))).map(g => g.name);
+  const loginGames = games.filter(g => offered(g).some(viaLogin)).map(g => g.name);
   const block = g => {
     const whole = allAct(g), reg = g.cat === 'cards' && regionsOf(g).length ? ` Регион: ${regionsOf(g).join(', ')}.` : '';
     const how = whole ? 'покупатель активирует покупку сам на сайте после оплаты — в «Моих покупках» есть кнопка «Активировать» и инструкция' : howText(g);
@@ -1071,7 +1100,8 @@ export function llmsTxt({ catalog, base, payFees = [], act = () => null, day = n
 - Как приходит покупка: пополнение по ID или UID игрока, по логину Steam или по username в Telegram — пароль от аккаунта для этого не нужен; коды и подарочные карты появляются в разделе «Мои покупки».
 - Оплата: ${long}${fee}.
 - Большинство заказов выдаём за 1–5 минут после оплаты; статус заказа виден в «Моих покупках».${actGames.length ? `
-- Часть товаров (в ${actGames.length === 1 ? 'игре' : 'играх'} ${actGames.join(', ')}) покупатель активирует сам на сайте после оплаты: в «Моих покупках» есть кнопка «Активировать» и инструкция.` : ''}
+- Часть товаров (в ${actGames.length === 1 ? 'игре' : 'играх'} ${actGames.join(', ')}) покупатель активирует сам на сайте после оплаты: в «Моих покупках» есть кнопка «Активировать» и инструкция.` : ''}${loginGames.length ? `
+- Товары с пометкой «вход в аккаунт» (${loginGames.join(', ')}) пополняются через вход в аккаунт игры: после оплаты покупатель вводит почту и пароль в «Моих покупках». Для остальных товаров этой игры пароль не нужен.` : ''}
 - Если оплаченный товар не пришёл или код не работает по вине магазина, напишите в поддержку в течение 24 часов после оплаты или получения: после проверки магазин выдаст товар заново, заменит его или вернёт деньги полностью (тем же способом оплаты, до 10 рабочих дней).
 - Коды: у игр, где это указано ниже, перед открытием кода в «Моих покупках» нужно включить запись экрана. Без видеозаписи претензии «код уже активирован» не принимаются; после открытия кода возврат возможен, только если на записи видно, что код был активирован раньше.
 - Поддержка круглосуточно: Telegram-бот @vaigame_bot (https://t.me/vaigame_bot?start=support), почта support@vaigame.com.

@@ -104,6 +104,24 @@ test('Разметка совпадает с таблицей, специаль�
   assert.equal(page.match(/rel="canonical"/g).length, 1);
 });
 
+test('Товары через вход в аккаунт: цена «от» и «без пароля» — не про них, но о пароле сказано честно', () => {
+  const g = { ...fixture('genshin', [pack('c60', '60 кристаллов', 99), pack('c330', '330 кристаллов (300+30)', 472),
+    pack('login60', '60 кристаллов (вход в аккаунт)', 79, { act: 'login' }), pack('login330', '330 кристаллов (300+30, вход в аккаунт)', 389, { act: 'login' })]),
+  name: 'Genshin Impact', cur: 'Кристаллы', field: { label: 'UID' }, login: 'HoYoverse', loginNote: 'Предупреждение.' };
+  const page = render(g), more = JSON.stringify(moreOf(g));
+  assert.doesNotMatch(copyOf(g).title + copyOf(g).desc, /79 ₽|вход/);
+  assert.match(more, /Так «330 кристаллов \(300\+30\)» стоит 389 ₽, а по UID — 472 ₽/);
+  assert.match(more, /Нужен ли пароль от аккаунта\?","Для пополнения по UID — нет\. Для товаров с пометкой «вход в аккаунт» — да.*Предупреждение\./);
+  assert.deepEqual(ld(page).find(x => x['@type'] === 'Product').offers.map(x => x.price), [99, 472, 79, 389]);
+  assert.match(page, /<td>60 кристаллов \(вход в аккаунт\)<\/td><td>79 ₽<\/td>/);
+  // Остались только такие товары: пополнения по UID и «без пароля» не обещаем.
+  const only = { ...g, packages: g.packages.slice(2) };
+  assert.match(copyOf(only).title, /вход в аккаунт/);
+  assert.doesNotMatch(JSON.stringify([copyOf(only), moreOf(only)]), /по UID|пароль не нужен|без пароля/i);
+  const none = { ...g, packages: g.packages.slice(0, 2) };
+  assert.doesNotMatch(JSON.stringify([copyOf(none), moreOf(none)]), /вход в аккаунт|нужен ли пароль/i);
+});
+
 test('Подписки и пропуска не задают стартовую цену валюты', () => {
   const pubg = { ...fixture('pubg', [pack('pass', 'Elite Pass', 50), pack('uc', '60 UC', 85)]), name: 'PUBG Mobile', field: { label: 'ID игрока' } };
   assert.match(copyOf(pubg).title, /от 85 ₽/);

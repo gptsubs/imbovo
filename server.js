@@ -490,8 +490,9 @@ function getEffectiveCatalog({ includeHidden = false } = {}) {
       // Название и описание товара — свои из админки или из каталога ('' в админке — без описания).
       const desc = po.desc !== undefined ? po.desc : bp.desc || '';
       const texts = { title: po.title || bp.title, ...(desc ? { desc } : {}) };
-      // Нет ни у одного поставщика — на сайте «Нет в наличии» (см. «Требует внимания»).
-      const out = lotSoldOut(base.id, bp.id) ? { soldOut: true } : {};
+      // Нет ни у одного поставщика — на сайте «Нет в наличии» (см. «Требует внимания»). Через вход в аккаунт пополняет только
+      // автозакуп: почту и пароль покупателя админ не видит, вручную такой заказ не выполнить.
+      const out = lotSoldOut(base.id, bp.id) || (bp.act === 'login' && !LAB_SOCKET && !loginSellable(base.id, bp.id)) ? { soldOut: true } : {};
       // Редактор работает с установленной ценой, иначе сохранение названия
       // закрепит и временное повышение, когда поставщик уже подешевел.
       pkgs.push(includeHidden ? { ...bp, ...texts, baseTitle: bp.title, basePrice: bp.price, price, sale, hidden: pHidden, autoPrice: auto, pinned: manual != null, ...out }
@@ -516,7 +517,7 @@ function orderLine(eff, body, recipient=true) {
   const game = eff.games.find(g => g.id === body.gameId);
   if (!game || game.partner) throw httpError(400, 'Такой игры нет в каталоге или она временно скрыта.');
   let account = '';
-  const data = {};
+  const data = {}, pkg = game.custom ? null : game.packages.find(p => p.id === body.packageId);
   if (recipient) {
     account = String(body.account || '').trim().slice(0, 120);
     if (account.length < 2) throw httpError(400, `Заполните поле «${game.field.label}».`);
@@ -532,6 +533,7 @@ function orderLine(eff, body, recipient=true) {
     data.account = account;
     const shown = [account];
     for (const f of game.extra || []) {
+      if (pkg?.act === 'login' && f.login === false) continue; // при входе в аккаунт сервер Genshin поставщику не нужен
       const v = String(body.extra?.[f.key] ?? '').trim().slice(0, 60);
       if (!v) throw httpError(400, `Заполните поле «${f.label}».`);
       if (f.options) {
@@ -546,7 +548,7 @@ function orderLine(eff, body, recipient=true) {
     }
     account = shown.join(' · ').slice(0, 160);
   }
-  let title, amount, packageId = null, pkg = null;
+  let title, amount, packageId = null;
   if (game.custom) {
     const regions = game.custom.regions || [];
     const region = regions.find(r => r.cur === (body.region || 'RUB')) || (body.region && body.region !== 'RUB' ? null : { cur: 'RUB', sign: '₽', rate: 1 });
@@ -559,7 +561,6 @@ function orderLine(eff, body, recipient=true) {
     data.sum = sum;
     data.currency = region.cur;
   } else {
-    pkg = game.packages.find(p => p.id === body.packageId);
     if (!pkg) throw httpError(400, 'Выберите пакет.');
     // Активация на сайте: если у ByPrice кончились активации этого товара, не берём деньги за то, что не сможем выполнить.
     if (pkg.act && bpSoldOut(supplierSpec(game.id, pkg.id, 'byprice')?.product)) throw httpError(409, 'Этот товар сейчас закончился. Загляните чуть позже.');
@@ -795,15 +796,16 @@ function dispatchPaid(orderId) {
   } else {
     // Боевой режим: если товар привязан к поставщику и автозакуп включён — закупаем сразу.
     supplierHistory.record(orderId, 'paid');
-    return supplierFulfill(orderId).catch(e => {
-      console.error('supplier fulfill:', orderId, e.message);
-      // Не перезаписываем начатую закупку: после сбоя её продолжит фоновая проверка.
-      const current = db.prepare('SELECT id, title, status, sup_status, sup_supplier, sup_attempts FROM orders WHERE id = ?').get(orderId);
-      if (current?.status === 'paid' && !current.sup_status) supplierFail(current, 'Не удалось запустить закупку. Проверьте заказ вручную.');
-      else supplierHistory.record(orderId, 'check_failed', { sid: current?.sup_supplier, reason: 'error' });
-    });
+    return startFulfill(orderId);
   }
 }
+const startFulfill = orderId => supplierFulfill(orderId).catch(e => {
+  console.error('supplier fulfill:', orderId, e.message);
+  // Не перезаписываем начатую закупку: после сбоя её продолжит фоновая проверка.
+  const current = db.prepare('SELECT id, title, status, sup_status, sup_supplier, sup_attempts FROM orders WHERE id = ?').get(orderId);
+  if (current?.status === 'paid' && !current.sup_status) supplierFail(current, 'Не удалось запустить закупку. Проверьте заказ вручную.');
+  else supplierHistory.record(orderId, 'check_failed', { sid: current?.sup_supplier, reason: 'error' });
+});
 
 // ───────── Баланс ─────────
 // Деньги на балансе — в целых рублях. Каждое движение — одной транзакцией: users.balance + строка в balance_tx.
@@ -1313,8 +1315,9 @@ const setSetting = (k, v) => db.prepare(`INSERT INTO settings (key, value, updat
   ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`).run(k, v == null ? null : String(v));
 
 // transient — временный сбой, можно повторить; unknown — запрос мог дойти и выполниться (обрыв, 5xx, неполный ответ).
+// own — та же причина нашими словами: в тексте поставщика могли вернуться данные покупателя (loginError).
 class SupplierError extends Error {
-  constructor(msg, { status = 0, code = '', transient = false, unknown = false } = {}) { super(msg); Object.assign(this, { status, code, transient, unknown }); }
+  constructor(msg, { status = 0, code = '', transient = false, unknown = false, own = msg } = {}) { super(msg); Object.assign(this, { status, code, transient, unknown, own }); }
 }
 
 async function bulkepin(method, urlPath, body) {
@@ -1331,9 +1334,9 @@ async function bulkepin(method, urlPath, body) {
   }
   const data = await r.json().catch(() => ({}));
   if (!r.ok || data.ok === false) {
-    const msg = ({ 402: 'не хватает денег на балансе поставщика', 403: 'кошелёк у поставщика заблокирован', 401: 'неверный API-ключ поставщика' })[r.status]
-      || data.error || data.message || `ошибка ${r.status}`;
-    throw new SupplierError(msg, { status: r.status, code: data.code || '', transient: r.status === 429 || r.status >= 500 });
+    const own = ({ 402: 'не хватает денег на балансе поставщика', 403: 'кошелёк у поставщика заблокирован', 401: 'неверный API-ключ поставщика' })[r.status];
+    throw new SupplierError(own || data.error || data.message || `ошибка ${r.status}`,
+      { status: r.status, code: data.code || '', transient: r.status === 429 || r.status >= 500, own: own || `ошибка ${r.status}` });
   }
   return data;
 }
@@ -1348,7 +1351,7 @@ const FOX_ERR = {
   ORDER_ITEM_QUANTITY_TOO_LOW: 'сумма меньше минимальной', ORDER_ITEM_QUANTITY_TOO_HIGH: 'сумма больше максимальной',
   ORDER_CREATION_TIMEOUT: 'не успел создать заказ', TOO_MANY_REQUESTS: 'слишком много запросов', CATALOG_BUSY: 'каталог занят',
   NOT_FOUND: 'не найдено', ORDER_PAYMENT_NOT_POSSIBLE: 'заказ нельзя оплатить', ORDER_PAYMENT_ALREADY_CREATED: 'заказ уже оплачен',
-  MOCK_ORDER_LIMIT_REACHED: 'кончился лимит тестовых заказов',
+  MOCK_ORDER_LIMIT_REACHED: 'кончился лимит тестовых заказов', ORDER_ALREADY_EXISTS: 'заказ с этим ключом уже есть',
 };
 async function foxreload(method, urlPath, { body, currency } = {}) {
   let r;
@@ -1370,17 +1373,19 @@ async function foxreload(method, urlPath, { body, currency } = {}) {
     const code = typeof data?.code === 'string' ? data.code : '';
     const detail = typeof data?.detail === 'string' ? data.detail
       : Array.isArray(data?.detail) ? data.detail.map(d => d?.msg).filter(Boolean).join('; ') : '';
-    const msg = FOX_ERR[code] ? FOX_ERR[code] + (detail && code.startsWith('ORDER_ITEM_') ? ` (${detail})` : '') : detail || `ошибка ${r.status}`;
-    throw new SupplierError(msg, { status: r.status, code, transient: r.status === 429 || r.status >= 500 });
+    const own = FOX_ERR[code] || `ошибка ${r.status}`;
+    const msg = FOX_ERR[code] ? own + (detail && code.startsWith('ORDER_ITEM_') ? ` (${detail})` : '') : detail || own;
+    throw new SupplierError(msg, { status: r.status, code, transient: r.status === 429 || r.status >= 500, own });
   }
   return data;
 }
-const foxGetOrder = id => foxreload('GET', `/api/orders/${encodeURIComponent(id)}`);
-// Заказ FoxReload по нашему ключу идемпотентности (если создание оборвалось, а заказ у них появился).
-async function foxByKey(key) {
-  const r = await foxreload('GET', `/api/orders/?idempotencyKey=${encodeURIComponent(key)}&limit=1`);
+// Закупка нашего заказа o у FoxReload.
+const foxGetOrder = (o, id = o.sup_order_id) => foxreload('GET', `/api/orders/${encodeURIComponent(id)}`).catch(loginError(o));
+// Она же по нашему ключу идемпотентности (если создание оборвалось, а заказ у них появился).
+async function foxByKey(o) {
+  const r = await foxreload('GET', `/api/orders/?idempotencyKey=${encodeURIComponent(o.sup_key)}&limit=1`).catch(loginError(o));
   const s = Array.isArray(r?.items) ? r.items[0] : null;
-  return s ? foxGetOrder(s.id) : null;
+  return s ? foxGetOrder(o, s.id) : null;
 }
 
 // LootCodes: каждый запрос подписан HMAC-SHA256 секретом ключа: «v1, время, nonce, МЕТОД путь?запрос, sha256 тела».
@@ -1602,6 +1607,11 @@ function supplierLot(gameId, packageId) {
 }
 // Автозакуп включён глобально и для конкретного товара.
 const supplierAutoOn = (gameId, packageId) => getSetting('sup_auto', '1') === '1' && supplierLot(gameId, packageId).auto;
+// Товар через вход в аккаунт продаём, только если его купит автозакуп.
+const loginSellable = (gameId, packageId) => {
+  const { pick } = supplierLot(gameId, packageId);
+  return supplierAutoOn(gameId, packageId) && supplierSpecs(gameId, packageId).some(s => supplierReady(s.supplier) && (!pick || pick === s.supplier));
+};
 
 // Курсы валют у Bulk Epin: по ним пересчитываем сумму пополнения Steam в доллары.
 let supplierRates = null; // { RUB: 83.09, KZT: 458.5, UAH: 45.2, USD: 1 } — сколько единиц валюты за $1
@@ -1642,7 +1652,7 @@ function bulkepinRequest(spec, o) {
   const title = String(o.title).slice(0, 300);
   const fields = {};
   for (const [key, src] of Object.entries(spec.fields || {})) {
-    const v = String(data[src] ?? '').trim();
+    const v = LOGIN_SRC[src] ? src : String(data[src] ?? '').trim();
     if (!v) throw new SupplierError(`в заказе не заполнено поле «${src}», нужное поставщику`);
     fields[key] = v;
   }
@@ -1670,7 +1680,7 @@ function foxItem(spec, o) {
   const data = orderData(o);
   const note = {};
   for (const [field, src] of Object.entries(spec.note || {})) {
-    let v = String(data[src] ?? '').trim();
+    let v = LOGIN_SRC[src] ? src : String(data[src] ?? '').trim();
     if (field === 'username') v = tgUsername(v);
     if (!v) throw new SupplierError(`в заказе не заполнено поле «${src}»`);
     if (spec.int?.includes(field)) {
@@ -1904,13 +1914,15 @@ async function supplierQuote(spec, o, force, rate, preview = false) {
   if (sid === 'bulkepin') {
     const body = bulkepinRequest(spec, o);
     let q;
-    try { q = (await withRetry(() => bulkepin('POST', '/quote', body), force)).quote; }
+    const listed = async () => { const x = await bulkListQuote(spec, rate); return { total_usd: x.cmpUsd, balance: x.balanceUsd }; };
+    // Через вход в аккаунт — сразу по прайсу: ради проверки цены почту и пароль покупателя никуда не отправляем.
+    if (viaLogin(o)) q = await withRetry(listed, force);
+    else try { q = (await withRetry(() => bulkepin('POST', '/quote', body), force)).quote; }
     catch (e) {
       // Если вместо can_pay=false вернули отказ по балансу, сверяем цену
       // фиксированного лота по прайсу. Покупку по такому ответу не запускаем.
       if (e.transient || supplierReason(e) !== 'funds' || spec.kind === 'steam-topup') throw e;
-      const listed = await bulkListQuote(spec, rate);
-      q = { total_usd: listed.cmpUsd, balance: listed.balanceUsd, can_pay: false };
+      q = { ...await listed(), can_pay: false };
     }
     const usd = Number(q?.total_usd);
     if (!(usd > 0)) throw new SupplierError('не назвал цену');
@@ -2073,8 +2085,10 @@ async function checkBeforePay(o, { refresh = false } = {}) {
   return request;
 }
 
-function supplierFail(o, msg, { alert = true, exhausted = null } = {}) {
+// sure — закупка точно не прошла. Иначе исход неизвестен: перед новой закупкой админ смотрит в кабинете поставщика.
+function supplierFail(o, msg, { alert = true, exhausted = null, sure = !!exhausted } = {}) {
   db.prepare(`UPDATE orders SET sup_status = 'error', sup_error = ?, sup_updated_at = datetime('now') WHERE id = ?`).run(String(msg).slice(0, 500), o.id);
+  if (viaLogin(o) && actRow(o.id)) actSave(o.id, { info: { ...actInfo(actRow(o.id)), unsure: !sure } });
   supplierHistory.record(o.id, exhausted ? 'exhausted' : 'stopped',
     exhausted ? { reason: exhausted } : { sid: o.sup_supplier, attempt: o.sup_attempts, reason: supplierReason(msg) },
     alert ? exhausted || 'stopped' : null);
@@ -2097,15 +2111,18 @@ function supplierFunds(o, { sid, cur, costUsd, costRub, balanceUsd, balanceRub }
 // Только подтверждённый отказ до списания или после возврата. Неопределённый исход сюда не попадает.
 function supplierDeclined(o, inPlan, msg, error = msg) {
   const reason = supplierReason(error);
-  if (!inPlan && reason !== 'funds') return supplierFail(o, `${supplierName(o.sup_supplier)}: ${msg}`);
+  // Отказали на запрос с почтой и паролем покупателя, и не из-за денег, цены или наличия — похоже, дело в них.
+  const login = !!error?.withLogin && ['details', 'error'].includes(reason);
+  if (!inPlan && reason !== 'funds' && !login) return supplierFail(o, `${supplierName(o.sup_supplier)}: ${msg}`, { sure: true });
   supplierHistory.record(o.id, 'declined', { sid: o.sup_supplier, attempt: o.sup_attempts, reason });
   if (reason === 'funds') return supplierFunds(o, {
     sid: o.sup_supplier, cur: o.sup_cur, costUsd: o.sup_cost_usd, costRub: o.sup_cost_rub,
   });
+  if (!inPlan) return loginRefused(o, `${supplierName(o.sup_supplier)}: ${msg}`);
   db.prepare(`UPDATE orders SET sup_status = 'error', sup_error = ?, sup_updated_at = datetime('now') WHERE id = ? AND sup_status = 'creating'`)
     .run(String(msg).slice(0, 500), o.id);
   supLastTry.delete(o.id);
-  return { fallback: msg };
+  return { fallback: msg, login };
 }
 // Сбой связи: заказ остаётся «creating», фоновая проверка повторит через минуту с тем же ключом.
 function supplierRetry(o, msg) {
@@ -2143,6 +2160,13 @@ async function supplierFulfill(orderId, { force = false, only = null } = {}) {
   if (!['paid', 'processing'].includes(o.status)) return { skipped: 'Заказ не в статусе «Оплачен»/«В работе».' };
   if (o.sup_status === 'completed') return { skipped: 'Заказ уже закуплен у поставщика.' };
   if (SUP_ACTIVE.includes(o.sup_status) || supBusy.has(o.id)) return { skipped: 'Закупка уже идёт.' };
+  // Пополнить через вход в аккаунт без почты и пароля нельзя: просим их у покупателя, закупка начнётся, когда они придут.
+  const login = viaLogin(o);
+  if (login && !gameLogins.has(o.id)) {
+    if (loginUnsure(o)) return { skipped: 'Почты и пароля покупателя у сервера уже нет, а прошлая закупка могла пройти. Проверьте её в кабинете поставщика. Если не прошла, нажмите «Попросить ещё раз».' };
+    loginAsk(o, LOGIN_LOST);
+    return { skipped: 'Ждём от покупателя почту и пароль от аккаунта. Закупка начнётся сама, как только они появятся.' };
+  }
   const all = supplierSpecs(o.game_id, o.package_id);
   const skip = (reason, skipped) => {
     supplierHistory.record(o.id, 'skipped', { reason, force }, force ? null : 'manual');
@@ -2158,6 +2182,8 @@ async function supplierFulfill(orderId, { force = false, only = null } = {}) {
 
   supBusy.add(o.id);
   try {
+    // Админ повторяет закупку с теми же данными — у покупателя их пока не спрашиваем.
+    if (login && actRow(o.id)?.state === 'wait') actSave(o.id, { state: 'queued', info: {} });
     // Сначала проверяем уже оплаченные коды. Прямой выбор поставщика
     // оператором и заказы с начатой закупкой в этот путь не попадают.
     const gift = !force && !only && specs.find(s=>s.supplier==='resellcodes' && s.kind==='giftcards');
@@ -2231,11 +2257,14 @@ async function supplierFulfill(orderId, { force = false, only = null } = {}) {
       if (q.error) why.push(`${nm}: ${q.error.transient ? 'не удалось узнать цену — ' : ''}${q.error.message}`);
       else if (offer.reason === 'loss') why.push(`${nm}: закупка в убыток — ${q.costText}, после комиссии остаётся ${rubText(snapshot.net)}, убыток ${rubText(-offer.profit)}`);
     }
+    let refused = false;
     for (let i = 0; i < go.length; i++) {
       const r = await supplierStart(o.id, go[i], i < go.length - 1 || !!waiting);
       if (!r.fallback) return r;
+      refused ||= r.login;
       why.push(`${supplierName(go[i].sid)}: ${r.fallback}`);
     }
+    if (refused) return loginRefused(o, why.join('; '));
     if (waiting) return supplierFunds(o, waiting);
     const exhausted = !go.length && snapshot.offers[0]?.reason === 'loss' ? 'loss' : 'exhausted';
     const failure = supplierFail(o, why.join('; ') || 'нет подходящего поставщика', { exhausted });
@@ -2288,11 +2317,16 @@ async function supplierCreate(orderId, { inPlan = false, more = false } = {}) {
 
 // Bulk Epin: создание заказа сразу списывает деньги.
 async function bulkepinCreate(o, inPlan) {
+  const req = JSON.parse(o.sup_request);
   let r;
-  try { r = await bulkepin('POST', '/orders', JSON.parse(o.sup_request)); } catch (e) {
+  // Повторить тот же запрос не с чем, а заказ мог и создаться: искать его по ключу Bulk Epin не умеет — смотрит админ.
+  if (!loginFill(o, req.params.fields)) {
+    return supplierFail(o, `Bulk Epin: сайт перезапустился во время закупки, почта и пароль покупателя стёрты. Проверьте в кабинете поставщика заказ с ключом ${o.sup_key}`);
+  }
+  try { r = await bulkepin('POST', '/orders', req).catch(loginError(o, true)); } catch (e) {
     if (e.transient) return supplierRetry(o, e.message);
-    // Чёткий отказ (нет денег, неверные данные) — заказ не создан, деньги не списаны.
-    if (e instanceof SupplierError && e.status >= 400 && e.status < 500) {
+    // Отказы из документации (нет денег, неверные данные) — заказ не создан, деньги не списаны. Другой ответ, например 409, этого не обещает.
+    if (e instanceof SupplierError && [400, 401, 402, 403, 404, 422].includes(e.status)) {
       return supplierDeclined(o, inPlan, `отклонил заказ: ${e.message}`, e);
     }
     return supplierFail(o, `Bulk Epin: ${e.message}. Проверьте в кабинете поставщика заказ с ключом ${o.sup_key}`);
@@ -2312,14 +2346,21 @@ async function foxCreate(o, inPlan, more) {
   const giveUp = (msg, error) => supplierDeclined(o, inPlan, msg, error);
   let fo;
   if (!o.sup_order_id) {
-    try { fo = await foxreload('POST', '/api/orders/', { body: req.body, currency: req.cur }); } catch (e) {
+    // Почта и пароль покупателя стёрты (сайт перезапустился во время закупки): создать заказ заново нельзя, но он мог успеть появиться.
+    const lost = !loginFill(o, req.body.items[0].note);
+    let exists = lost;
+    if (!lost) try { fo = await foxreload('POST', '/api/orders/', { body: req.body, currency: req.cur }).catch(loginError(o, true)); } catch (e) {
       if (e.code !== 'ORDER_ALREADY_EXISTS') {
         // До оплаты денег не списано: при отказе — к следующему поставщику; при сбое связи — тоже, если он есть, иначе повторим.
         if (e.transient && !(inPlan && more)) return supplierRetry(o, e.message);
         if (e.transient) await foxDropOrphan(o);
         return giveUp(`не принял заказ: ${e.message}`, e);
       }
-      try { fo = await foxByKey(o.sup_key); } catch (e2) { return supplierRetry(o, e2.message); }
+      exists = true;
+    }
+    if (exists) {
+      try { fo = await foxByKey(o); } catch (e) { return supplierRetry(o, e.message); }
+      if (!fo && lost) return loginRefused(o, 'FoxReload: сайт перезапустился до создания заказа', LOGIN_LOST);
       const it = fo?.items?.[0], want = req.body.items[0];
       if (!fo || it?.product?.id !== want.itemId || Number(it?.quantity) !== want.quantity) {
         return supplierFail(o, `FoxReload: заказ с ключом ${o.sup_key} уже есть, но он не на этот товар — проверьте в кабинете поставщика`);
@@ -2327,25 +2368,32 @@ async function foxCreate(o, inPlan, more) {
     }
     db.prepare(`UPDATE orders SET sup_order_id = ?, sup_updated_at = datetime('now') WHERE id = ?`).run(fo.id, o.id);
   } else {
-    try { fo = await foxGetOrder(o.sup_order_id); } catch (e) { return supplierRetry(o, e.message); }
+    try { fo = await foxGetOrder(o); } catch (e) { return supplierRetry(o, e.message); }
   }
-  if (fo.status === 'cancelled') return giveUp(`заказ отменён: ${foxNorm(fo).error || 'не оплачен'}`);
+  if (fo.status === 'cancelled') return giveUp(`заказ отменён: ${(viaLogin(o) ? '' : foxNorm(fo).error) || 'не оплачен'}`);
+  const cancel = () => foxreload('POST', `/api/orders/${encodeURIComponent(fo.id)}/cancel`).catch(() => {});
   if (fo.status === 'active') {
-    try { await foxreload('POST', `/api/orders/${encodeURIComponent(fo.id)}/pay`); } catch (e) {
+    // Пока FoxReload создавал закупку, покупателю могли вернуть деньги. За закрытый заказ не платим.
+    const { status } = db.prepare('SELECT status FROM orders WHERE id = ?').get(o.id);
+    if (!['paid', 'processing'].includes(status)) {
+      await cancel();
+      return supplierFail(o, `FoxReload: заказ уже в статусе «${ORDER_STATUS_RU[status] || status}» — закупку не оплатили`, { alert: false, sure: true });
+    }
+    try { await foxreload('POST', `/api/orders/${encodeURIComponent(fo.id)}/pay`).catch(loginError(o)); } catch (e) {
       // Обрыв связи: неизвестно, прошла ли оплата. Следующая проверка посмотрит заказ и, если он не оплачен, оплатит.
       if (e.transient) return supplierRetry(o, e.message);
       if (e.code !== 'ORDER_PAYMENT_ALREADY_CREATED') {
         let now;
-        try { now = await foxGetOrder(fo.id); } catch (e2) { return supplierRetry(o, e2.message); }
+        try { now = await foxGetOrder(o, fo.id); } catch (e2) { return supplierRetry(o, e2.message); }
         if (now.status === 'active' || now.status === 'cancelled') {
           // Оплата не прошла (например, не хватило баланса) — деньги не списаны. Неоплаченный заказ отменяем.
-          if (now.status === 'active') await foxreload('POST', `/api/orders/${encodeURIComponent(fo.id)}/cancel`).catch(() => {});
+          if (now.status === 'active') await cancel();
           return giveUp(e.message, e);
         }
         fo = now;
       }
     }
-    try { fo = await foxGetOrder(fo.id); } catch { /* статус узнаем при следующей проверке */ }
+    try { fo = await foxGetOrder(o, fo.id); } catch { /* статус узнаем при следующей проверке */ }
   }
   // Оплата прошла: дальше — как с любым принятым заказом.
   db.prepare(`UPDATE orders SET sup_error = NULL WHERE id = ?`).run(o.id);
@@ -2358,7 +2406,7 @@ async function foxCreate(o, inPlan, more) {
 
 // Отменить у FoxReload наш неоплаченный заказ этой попытки (если он есть). Оплаченный не трогаем.
 async function foxDrop(o) {
-  const fo = o.sup_order_id ? await foxGetOrder(o.sup_order_id) : await foxByKey(o.sup_key);
+  const fo = o.sup_order_id ? await foxGetOrder(o) : await foxByKey(o);
   if (fo?.status === 'active') await foxreload('POST', `/api/orders/${encodeURIComponent(fo.id)}/cancel`);
 }
 // Связь оборвалась на создании заказа: он мог у FoxReload создаться (неоплаченным — денег это не стоит).
@@ -2539,7 +2587,7 @@ async function rsAccept(o, ro, inPlan) {
 // покупателю напишем, когда придёт код: тогда уже можно активировать.
 function supplierAccepted(o, supOrderId) {
   supplierHistory.record(o.id, 'accepted', { sid: o.sup_supplier, attempt: o.sup_attempts, supplierOrderId: String(supOrderId) });
-  if (moveStatus(o.id, ['paid'], 'processing') && !actKindOf(o.game_id, o.package_id)) notifyCustomerOrderStatus(o, 'processing').catch(() => {});
+  if (moveStatus(o.id, ['paid'], 'processing') && (viaLogin(o) || !actKindOf(o.game_id, o.package_id))) notifyCustomerOrderStatus(o, 'processing').catch(() => {});
   const now = db.prepare('SELECT status FROM orders WHERE id = ?').get(o.id)?.status;
   if (!['paid', 'processing'].includes(now)) {
     alertAdmin(`Заказ ${o.id} (${o.title}) перевели в «${ORDER_STATUS_RU[now] || now}», пока ${supplierName(o.sup_supplier)} создавал закупку ${supOrderId}. Если товар придёт, он останется у заказа для вас — покупателю код не откроется. При необходимости отмените закупку в кабинете поставщика.`);
@@ -2637,12 +2685,13 @@ function rsNorm(ro) {
   return { sid:'resellcodes', id: String(ro.number), status, raw: ro.status, codes, codeDelivery: want > 0, error, costUsd: usd > 0 ? usd : null };
 }
 // prio — для ReSellCodes: фоновая проверка не ждёт места в лимите запросов, проверка по кнопке в админке ждёт.
-async function supplierGet(o, prio = 'poll') {
+const supplierGet = async (o, prio = 'poll') => { const so = await supplierAsk(o, prio); return viaLogin(o) ? loginOrder(o, so) : so; };
+async function supplierAsk(o, prio) {
   if (o.sup_supplier === 'resellcodes') return rsNorm(await resell('GET', `/orders/${encodeURIComponent(o.sup_order_id)}`, { prio }));
   if (o.sup_supplier === 'byprice') return bpState((await byprice('GET', `/orders/${encodeURIComponent(o.sup_order_id)}`))?.data || {});
-  if (o.sup_supplier === 'foxreload') return foxNorm(await foxGetOrder(o.sup_order_id));
+  if (o.sup_supplier === 'foxreload') return foxNorm(await foxGetOrder(o));
   if (o.sup_supplier === 'lootcodes') return lcState({ kind: lcKind(o), ...await lootcodes('GET', `/v1/orders/${encodeURIComponent(o.sup_order_id)}`) });
-  return beNorm((await bulkepin('GET', `/orders/${encodeURIComponent(o.sup_order_id)}`)).order);
+  return beNorm((await bulkepin('GET', `/orders/${encodeURIComponent(o.sup_order_id)}`).catch(loginError(o))).order);
 }
 
 // Применить состояние заказа поставщика (в общем виде) к нашему заказу.
@@ -2651,7 +2700,8 @@ async function applySupplierOrder(orderId, so) {
   if (!o || !so) return;
   // Не применять запоздавший ответ к заказу, который уже передали другому поставщику.
   if (so.sid==='resellcodes' && (o.sup_supplier!==so.sid || o.sup_order_id!==so.id || codeStock.reservedForAnother(so.id,o.id))) return;
-  const spec = supplierSpec(o.game_id, o.package_id, o.sup_supplier);
+  const spec = supplierSpec(o.game_id, o.package_id, o.sup_supplier), login = viaLogin(o);
+  if (login) so = loginOrder(o, so);
   // Товар активируется у нас на сайте (ByPrice): код покупателю не выдаём, а кладём в активацию — с ним сервер и активирует.
   const act = o.sup_supplier === 'byprice' ? actKindOf(o.game_id, o.package_id) : null;
   const hasCode = act ? !!actRow(o.id) : !!o.code;
@@ -2688,7 +2738,7 @@ async function applySupplierOrder(orderId, so) {
       costUsd: Number(so.costUsd) || null, costRub: Number(so.costRub) || null,
       missingCode,
       reason: so.error ? supplierReason(so.error) : null,
-    }, missingCode && !again ? 'missing' : ['failed', 'cancelled', 'refunded'].includes(so.status) ? 'failed' : null);
+    }, missingCode && !again ? 'missing' : !login && ['failed', 'cancelled', 'refunded'].includes(so.status) ? 'failed' : null);
     db.exec('COMMIT');
   } catch (e) { db.exec('ROLLBACK'); throw e; }
   if (!SUP_ACTIVE.includes(so.status)) for (const k of [o.id, 'slow:' + o.id, 'act:' + o.id, 'stuck:' + o.id, 'err:' + o.id]) supLastTry.delete(k);
@@ -2708,11 +2758,15 @@ async function applySupplierOrder(orderId, so) {
       if (actNew) notifyCustomerOrderStatus(o, 'processing').catch(() => {});
       return;
     }
+    if (login && actRow(o.id)) actSave(o.id, { state: 'done', info: {} });
+    gameLogins.delete(o.id);
     if (moveStatus(o.id, ['paid', 'processing'], 'done')) notifyCustomerOrderStatus(db.prepare('SELECT * FROM orders WHERE id = ?').get(o.id), 'done').catch(() => {});
   } else if (['failed', 'cancelled', 'refunded'].includes(so.status)) {
     db.prepare('UPDATE orders SET sup_error = ? WHERE id = ?').run(String(so.error || `статус у поставщика: ${so.status}`).slice(0, 500), o.id);
     moveStatus(o.id, ['processing'], 'paid');
-    alertAdmin(`Автозакуп ${o.id} (${o.title}) не прошёл у ${nm}: ${so.error || so.status}. Деньги поставщик вернёт на баланс. Выдайте вручную, повторите закупку или верните деньги покупателю.`);
+    // Причину поставщики не называют, а чаще всего дело в данных для входа — просим покупателя их проверить.
+    const asked = login && loginAsk(o, LOGIN_FAILED, 'login');
+    alertAdmin(`Автозакуп ${o.id} (${o.title}) не прошёл у ${nm}: ${so.error || so.status}. Деньги поставщик вернёт на баланс. ${asked ? LOGIN_ASKED : 'Выдайте вручную, повторите закупку или верните деньги покупателю.'}`);
   }
 }
 
@@ -3254,12 +3308,15 @@ async function supplierTick() {
   supTickBusy = true;
   if (RESELL_KEY) codeStock.poll().catch(e=>console.warn('supplier stock poll:',e.status || e.code || 'network'));
   try {
-    const rows = db.prepare(`SELECT * FROM orders WHERE sup_status IN ('creating', 'pending', 'processing') ORDER BY sup_updated_at LIMIT 200`).all();
+    const rows = db.prepare(`SELECT id FROM orders WHERE sup_status IN ('creating', 'pending', 'processing') ORDER BY sup_updated_at LIMIT 200`).all();
     // Не больше 10 запросов к поставщикам за проход (у них лимиты на частоту) и 5 — к одному: его сбои не задерживают заказы у других.
     let calls = 0;
     const per = {};
-    for (const o of rows) {
+    for (const { id } of rows) {
       if (calls >= 10) break;
+      // Пока ждали ответа по прошлым заказам, этот могли проверить кнопкой и купить заново: берём его, каким он стал.
+      const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(id);
+      if (!SUP_ACTIVE.includes(o?.sup_status)) continue;
       const sid = o.sup_supplier || 'bulkepin';
       if (!supplierReady(sid) || supBusy.has(o.id) || (per[sid] || 0) >= 5) continue;
       const spend = n => { calls += n; per[sid] = (per[sid] || 0) + n; };
@@ -3346,7 +3403,7 @@ function actSave(orderId, { state, ref, token, info, tries }) {
 function actChanged(orderId, to) {
   const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
   const a = actRow(orderId), i = actInfo(a), who = actWho(a, i);
-  if (!o) return;
+  if (!o || a.kind === 'login') return; // пополнением через вход в аккаунт управляет закупка
   if (to === 'done') {
     logAdmin({ name: 'Активация' }, 'act.done', o.id, `${o.title}: готово${who ? ` — ${who}` : ''}`);
     if (moveStatus(o.id, ['paid', 'processing'], 'done')) notifyCustomerOrderStatus(o, 'done').catch(() => {});
@@ -3651,12 +3708,113 @@ const FN_ACTIONS = {
   },
 };
 
+// ── Пополнение через вход в аккаунт (товары с act: 'login'): поставщик входит в игру под почтой и паролем покупателя.
+// Спрашиваем их после оплаты, в «Моих покупках», и держим только в памяти сервера, пока идёт пополнение: в базе, журналах,
+// админке и Telegram их нет, а в сохранённом теле закупки вместо них стоят «$login» и «$password».
+// Состояния: wait — ждём почту и пароль; queued — они есть, закупка идёт или ждёт админа; done — зачислено.
+// Просим данные ещё раз, только когда закупка точно не состоялась. Исход неизвестен (info.unsure) или дело в балансе, цене,
+// наличии — остаёмся в queued: новые данные запустили бы вторую закупку.
+const LOGIN_SRC = { $login: 'login', $password: 'password' }; // источники в suppliers.json
+const LOGIN_TRIES = 5; // сколько раз покупатель может прислать данные; дальше — через поддержку
+const LOGIN_KEEP_MS = 24 * 3600e3;
+const LOGIN_FAILED = 'Пополнить не получилось. Проверьте почту и пароль: вход через Google, Apple и соцсети не подходит. Если всё верно, напишите в поддержку — поможем или вернём деньги.';
+const LOGIN_LOST = 'Введите почту и пароль ещё раз: мы их не храним, а пополнение не успело начаться.';
+const LOGIN_ASKED = 'Покупателя попросили проверить почту и пароль.';
+const gameLogins = new Map(); // заказ → { login, password, at }
+const viaLogin = o => actKindOf(o.game_id, o.package_id) === 'login';
+
+// Подставить почту и пароль в запрос перед самой отправкой. false — их уже нет: сайт перезапускался.
+function loginFill(o, to) {
+  const spec = supplierSpec(o.game_id, o.package_id, o.sup_supplier), c = gameLogins.get(o.id);
+  for (const [key, src] of Object.entries(spec?.fields || spec?.note || {})) {
+    if (!LOGIN_SRC[src]) continue;
+    if (!c) return false;
+    to[key] = c[LOGIN_SRC[src]];
+  }
+  return true;
+}
+// Слова поставщика о таком заказе не записываем и не показываем: в них могли вернуться почта и пароль — частями, в любой
+// кодировке. Остаются наша формулировка, номер ошибки и догадка, о чём он пишет.
+const LOGIN_HINTS = [
+  [/captcha|verification|2fa|two[ _-]?factor|\botp\b|(?:confirm\w*|security)[ _-]code|код подтверждения/i, 'похоже, нужен код подтверждения'],
+  [/passw|credential|log[ _-]?in\b|sign[ _-]?in\b|e-?mail|парол|логин|почт/i, 'похоже, не подошли почта или пароль'],
+];
+const loginHint = (o, text) => {
+  const c = gameLogins.get(o.id);
+  let t = String(text ?? '');
+  for (const v of c ? [c.password, c.login] : []) t = t.replaceAll(v, ' ');
+  return LOGIN_HINTS.find(([re]) => re.test(t))?.[1] || '';
+};
+// Отказ или сбой поставщика. blame — отвечал на запрос с почтой и паролем: причина могла быть в них (withLogin).
+const loginError = (o, blame = false) => e => {
+  if (!viaLogin(o) || !(e instanceof SupplierError)) throw e;
+  const reason = supplierReason(e), known = Object.hasOwn(FOX_ERR, e.code), hint = [400, 422].includes(e.status) && loginHint(o, e.message);
+  const withLogin = blame && [400, 422].includes(e.status) && (known ? /NOTE_FIELD_(INVALID|REJECTED)$/.test(e.code) : ['details', 'error'].includes(reason));
+  throw Object.assign(new SupplierError(e.own + (hint ? `, ${hint}` : ''), { status: e.status, code: known ? e.code : '', transient: e.transient }), { reason, withLogin });
+};
+// Заказ у поставщика: номер, статус и цена. Коды и «дополнительные данные» в нём — не товар, а данные аккаунта.
+const loginOrder = (o, so) => ({ id: so.id, status: [...SUP_ACTIVE, 'completed', 'failed', 'cancelled', 'refunded'].includes(so.status) ? so.status : 'processing',
+  raw: Object.hasOwn(FOX_STATUS, so.raw) ? so.raw : null, codes: [], costUsd: so.costUsd, costRub: so.costRub,
+  error: so.error ? loginHint(o, so.error) || 'причину смотрите в кабинете поставщика' : null });
+// Прошлая закупка могла пройти: без проверки в кабинете поставщика новую не начинаем.
+const loginUnsure = o => o.sup_status === 'error' && !!actInfo(actRow(o.id)).unsure;
+// Попросить у покупателя почту и пароль. error — почему просим ещё раз. Заказ уже закрыт — не просим (false).
+function loginAsk(o, error, notice = null) {
+  if (!['paid', 'processing'].includes(db.prepare('SELECT status FROM orders WHERE id = ?').get(o.id).status)) return false;
+  if (db.prepare(`INSERT OR IGNORE INTO activations (order_id, kind, code) VALUES (?, 'login', '')`).run(o.id).changes) supplierHistory.record(o.id, 'login_wait');
+  else if (actRow(o.id).state !== 'wait') {
+    actSave(o.id, { state: 'wait', info: { error } });
+    supplierHistory.record(o.id, 'login_again', {}, notice);
+    notifyCustomerOrderStatus(o, 'login').catch(() => {});
+  }
+  return true;
+}
+// Закупка точно не состоялась: освобождаем заказ и просим данные ещё раз.
+function loginRefused(o, msg, ask = LOGIN_FAILED) {
+  db.prepare(`UPDATE orders SET sup_status = 'error', sup_error = ?, sup_updated_at = datetime('now') WHERE id = ?`).run(String(msg).slice(0, 500), o.id);
+  supLastTry.delete(o.id);
+  const text = loginAsk(o, ask, ask === LOGIN_FAILED ? 'login' : null) ? `${msg}. ${LOGIN_ASKED}` : msg;
+  alertAdmin(`Автозакуп ${o.id} (${o.title}): ${text}`);
+  return { error: text };
+}
+// Данных больше нет: сайт перезапускался или прошли сутки. Закупка точно не прошла — просим их ещё раз.
+function loginLost(o) {
+  if (actRow(o.id)?.state !== 'queued' || [...SUP_ACTIVE, 'completed'].includes(o.sup_status) || supBusy.has(o.id) || adjustments.locked(o.id) || loginUnsure(o)) return;
+  loginAsk(o, LOGIN_LOST);
+}
+// Заказ закрыт или данные лежат дольше суток — стираем.
+function loginSweep() {
+  for (const [id, c] of gameLogins) {
+    const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(id), open = ['paid', 'processing'].includes(o?.status);
+    if (open && Date.now() - c.at <= LOGIN_KEEP_MS) continue;
+    gameLogins.delete(id);
+    if (open) loginLost(o);
+  }
+}
+// Покупатель прислал почту и пароль — сразу начинаем закупку.
+function loginStep(o, b) {
+  if (b?.action !== 'start') throw httpError(400, 'Неизвестное действие.');
+  if (!actRow(o.id)) loginAsk(o); // заказ отметили оплаченным в админке — о данных ещё не спрашивали
+  const a = actRow(o.id);
+  if (a.state !== 'wait') throw httpError(409, 'Данные уже получили. После пополнения заказ станет «Выполнен».');
+  if (supBusy.has(o.id) || SUP_ACTIVE.includes(o.sup_status)) throw httpError(409, 'Подождите несколько секунд и отправьте ещё раз.');
+  const login = String(b.login ?? '').trim(), password = typeof b.password === 'string' ? b.password : '';
+  if (login.length > 254 || !login.isWellFormed() || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(login)) throw httpError(400, 'Проверьте почту — похоже, в ней ошибка.');
+  if (!password.trim() || password.length > 256 || !password.isWellFormed()) throw httpError(400, 'Введите пароль от аккаунта.');
+  if (a.tries >= LOGIN_TRIES) throw httpError(429, `Слишком много попыток. Напишите в поддержку — номер заказа ${o.id}.`);
+  gameLogins.set(o.id, { login, password, at: Date.now() });
+  actSave(o.id, { state: 'queued', tries: a.tries + 1, info: {} });
+  supplierHistory.record(o.id, 'login_sent');
+  void startFulfill(o.id);
+}
+
 // Шаг покупателя. Долгий шаг (проверка Roblox бывает дольше минуты) доделывается в фоне: ответим через 25 секунд
 // с busy, итог страница узнает опросом. Ошибку такого шага покупатель увидит в info.error.
 async function actStep(o, body) {
   const kind = actKindOf(o.game_id, o.package_id);
   if (!kind) throw httpError(400, 'Этот товар не активируется на сайте.');
   if (!['paid', 'processing'].includes(o.status)) throw httpError(400, o.status === 'done' ? 'Заказ уже выполнен.' : 'Заказ не в работе — активировать его нельзя.');
+  if (kind === 'login') return loginStep(o, body);
   const acts = kind === 'roblox' ? RB_ACTIONS : FN_ACTIONS, name = String(body?.action || '');
   if (!Object.hasOwn(acts, name)) throw httpError(400, 'Неизвестное действие.');
   const cur = actBusy.get(o.id);
@@ -3746,6 +3904,10 @@ function publicAct(o) {
   if (!kind) return undefined;
   if (lab) return lab.activation(o,kind);
   const a = actRow(o.id);
+  if (kind === 'login') {
+    const g = gamesById.get(o.game_id);
+    return { kind, service: g.login, warn: g.loginNote, state: a?.state || 'wait', error: actInfo(a).error, tries: a?.tries || 0, maxTries: LOGIN_TRIES };
+  }
   if (!a) return { kind, state: 'prep' };
   const i = actInfo(a), cur = actBusy.get(o.id);
   return { kind, state: a.state, busy: !!cur && !cur.poll, ...Object.fromEntries(ACT_PUBLIC.filter(k => i[k] != null && i[k] !== '').map(k => [k, i[k]])),
@@ -3755,6 +3917,8 @@ function publicAct(o) {
 function adminOrderAct(o) {
   const act = publicAct(o);
   if (!act) return {};
+  // Самих данных нет и здесь: только есть ли они у сервера — без них повторить закупку нельзя.
+  if (act.kind === 'login') return { act: { ...act, hasLogin: gameLogins.has(o.id) } };
   const a = actRow(o.id), i = actInfo(a);
   return { act: a ? { ...act, code: a.code, porder: i.porder || null, tries: a.tries, canRetry: !!i.canRetry && !!a.token, retries: i.retries || 0,
     who: actWho(a, i) || null, updatedAt: a.updated_at, doneAt: a.done_at } : act };
@@ -3818,7 +3982,7 @@ function winterAvailability(item) {
   return null;
 }
 const lab = LAB_SOCKET && (await import('./lab/shop.mjs')).createShop({db,inTx,httpError,snapshot,publicUser,onOrderPaid,
-  createSession,setCookie,SID,moveStatus,changeOrderStatus,balanceMove,refTouch,publicOrder,actKindOf});
+  createSession,setCookie,SID,moveStatus,changeOrderStatus,balanceMove,refTouch,publicOrder,actKindOf,loginFailed:LOGIN_FAILED});
 const winterContext = (req,res,user) => lab ? null : user && !user.isAdmin ? { dev:devOf(req,res), ip:clientIp(req) } : null;
 const winter = createWinter({ db, inTx, httpError, start:process.env.NY_EVENT_START, availability:winterAvailability,
   ...(lab ? {clock:lab.clock,simulation:lab} : {}),
@@ -4225,10 +4389,15 @@ async function notifyCustomerOrderStatus(o, status) {
   if (!tgIdent) return;
   const toBalance = o.pay_method === 'BALANCE' ? `${Number(o.amount).toLocaleString('ru-RU')} ₽` : '';
   // Активация на сайте: «в работе» — значит, код куплен и покупателю осталось войти в свой аккаунт.
-  const act = actKindOf(o.game_id, o.package_id), who = act ? actWho(actRow(o.id)) : '';
+  const login = viaLogin(o), act = login ? null : actKindOf(o.game_id, o.package_id), who = act ? actWho(actRow(o.id)) : '';
   const actAcc = act === 'roblox' ? 'Roblox' : 'Epic Games';
+  // Пополнение через вход в аккаунт: что сделать, где форма и что в чат данные не присылают.
+  const ask = text => `<blockquote>${escHtml(o.title)} → <code>${escHtml(o.account)}</code>\n${escHtml(text)}\n${escHtml(`${PUBLIC_URL}/#/account?order=${o.id}`)}\nСюда, в чат, почту и пароль не присылайте.</blockquote>`;
   const msgs = {
-    paid: `${tgEmoji('done')} <b>Оплата по заказу ${escHtml(o.id)} получена</b>\n<blockquote>${escHtml(o.title)} → <code>${escHtml(o.account)}</code>\nЗаказ передан в выдачу.</blockquote>`,
+    paid: login
+      ? `${tgEmoji('done')} <b>Заказ ${escHtml(o.id)} оплачен: осталось ввести почту и пароль</b>\n${ask(`Откройте заказ на сайте и введите почту и пароль от аккаунта ${gamesById.get(o.game_id).login} — после этого начнём пополнение.`)}`
+      : `${tgEmoji('done')} <b>Оплата по заказу ${escHtml(o.id)} получена</b>\n<blockquote>${escHtml(o.title)} → <code>${escHtml(o.account)}</code>\nЗаказ передан в выдачу.</blockquote>`,
+    login: login && `${tgEmoji('work')} <b>Заказ ${escHtml(o.id)}: введите почту и пароль ещё раз</b>\n${ask(actInfo(actRow(o.id)).error || '')}`,
     processing: act
       ? `${tgEmoji('work')} <b>Заказ ${escHtml(o.id)}: осталось активировать</b>\n<blockquote>${escHtml(o.title)}\nОткройте «Мои покупки» и войдите в свой аккаунт ${actAcc} — подключим сразу: ${escHtml(PUBLIC_URL)}/#/account</blockquote>`
       : `${tgEmoji('work')} <b>Заказ ${escHtml(o.id)} взят в работу</b>\n<blockquote>${escHtml(o.title)} скоро будет зачислен на <code>${escHtml(o.account)}</code>.</blockquote>`,
@@ -4236,7 +4405,7 @@ async function notifyCustomerOrderStatus(o, status) {
       ? `${tgEmoji('vaigame')} <b>Заказ ${escHtml(o.id)} выполнен!</b>\n<blockquote>${escHtml(o.title)} — подключено${who ? ` на аккаунт ${escHtml(who)}` : ''}.\nСпасибо за покупку в Vaigame!</blockquote>`
       : o.code
       ? `${tgEmoji('vaigame')} <b>Код по заказу ${escHtml(o.id)} готов!</b>\n<blockquote>${escHtml(o.title)}\nОткройте код на сайте в разделе «Мои покупки»: ${escHtml(PUBLIC_URL)}/#/account${recordWarningFor(o.game_id) ? "\n⚠️ Перед открытием кода включите запись экрана." : ""}</blockquote>`
-      : `${tgEmoji('vaigame')} <b>Заказ ${escHtml(o.id)} выполнен!</b>\n<blockquote>${escHtml(o.title)} зачислен на <code>${escHtml(o.account)}</code>.\nСпасибо за покупку в Vaigame!</blockquote>`,
+      : `${tgEmoji('vaigame')} <b>Заказ ${escHtml(o.id)} выполнен!</b>\n<blockquote>${escHtml(o.title)} зачислен на <code>${escHtml(o.account)}</code>.\n${login ? 'Теперь лучше сменить пароль от аккаунта игры.\n' : ''}Спасибо за покупку в Vaigame!</blockquote>`,
     canceled: `${tgEmoji('cancel')} <b>Заказ ${escHtml(o.id)} отменён</b>\n<blockquote>${toBalance ? `${toBalance} вернулись на ваш баланс Vaigame.\n` : ''}Если есть вопросы — напишите прямо в этот чат.</blockquote>`,
     refunded: `${tgEmoji('refund')} <b>Возврат по заказу ${escHtml(o.id)}</b>\n<blockquote>${toBalance ? `${toBalance} вернулись на ваш баланс Vaigame.` : 'Средства возвращены тем же способом оплаты.'}</blockquote>`,
   };
@@ -4308,7 +4477,7 @@ async function handleTelegramUpdate(u) {
     const FAQ_ANSWERS = {
       delivery: `${tgEmoji('delivery')} <b>Сроки выдачи</b>\n<blockquote>Обычно 1–5 минут после оплаты (максимум до 24 часов). Статус заказа всегда виден в разделе «Мои покупки» на сайте.</blockquote>`,
       pay: `${tgEmoji('pay')} <b>Способы оплаты</b>\n<blockquote>СБП, банковские карты РФ и криптовалюта (USDT) через защищённую платёжную страницу.</blockquote>`,
-      safety: `${tgEmoji('safety')} <b>Безопасность аккаунта</b>\n<blockquote>Пополняем только официальными способами — по ID, нику, логину или официальным кодом. Пароль от аккаунта никогда не спрашиваем.</blockquote>`,
+      safety: `${tgEmoji('safety')} <b>Безопасность аккаунта</b>\n<blockquote>Обычно пополняем по ID, нику, логину или кодом: пароль от аккаунта не нужен. Он нужен только для товаров «через вход в аккаунт», и вводят его на сайте, в «Моих покупках». Сюда, в чат, пароли и коды входа не присылайте.</blockquote>`,
       refund: `${tgEmoji('refund')} <b>Возврат средств</b>\n<blockquote>Если товар не был зачислен — вернём полную сумму. Напишите номер заказа (например, <code>VG-...</code>) оператору.</blockquote>`,
     };
     if (data === 'faq:operator') {
@@ -4945,7 +5114,7 @@ function lotWeights(games) {
       return;
     }
     const ps = RANK.sortPackages(g.id, (g.packages || []).filter(p => !p.hidden));
-    RANK.lotWeights(month, ps.length).forEach((x, j) => w.set(`${g.id}|${ps[j].id}|`, x));
+    RANK.pkgWeights(month, ps).forEach((x, j) => w.set(`${g.id}|${ps[j].id}|`, x));
   });
   return w;
 }
@@ -5037,11 +5206,13 @@ function healthScan() {
 function healthOrders() {
   const cols = `o.id, o.title, o.game_id gameId, o.package_id packageId, o.sup_supplier supplier, o.sup_error error, o.created_at createdAt`;
   const q = (where, order = 'o.created_at') => db.prepare(`SELECT ${cols} FROM orders o WHERE o.status IN ('paid', 'processing') AND ${where} ORDER BY ${order} LIMIT 50`).all();
+  // Пополнение через вход в аккаунт: пока ждём почту и пароль, ход за покупателем; данные пришли — это обычная закупка.
+  const act = where => `EXISTS (SELECT 1 FROM activations a WHERE a.order_id = o.id AND ${where})`;
   return {
-    failed: q(`o.sup_status IN ('error', 'failed', 'cancelled', 'refunded')`),
+    failed: q(`o.sup_status IN ('error', 'failed', 'cancelled', 'refunded') AND NOT ${act(`a.kind = 'login' AND a.state = 'wait'`)}`),
     stuck: q(`o.sup_status IN ('creating', 'pending', 'processing') AND o.sup_started_at < datetime('now', '-2 hours')`),
-    manual: q(`o.sup_status IS NULL AND o.created_at < datetime('now', '-30 minutes') AND NOT EXISTS (SELECT 1 FROM activations a WHERE a.order_id = o.id)`),
-    actfail: q(`EXISTS (SELECT 1 FROM activations a WHERE a.order_id = o.id AND a.state = 'failed')`),
+    manual: q(`o.sup_status IS NULL AND o.created_at < datetime('now', '-30 minutes') AND NOT ${act(`(a.kind <> 'login' OR a.state = 'wait')`)}`),
+    actfail: q(act(`a.state = 'failed'`)),
   };
 }
 // Для значка на вкладке: сколько открытых (не скрытых) проблем и заказов, из них срочных.
@@ -6016,6 +6187,7 @@ const routes = {
       .run(id, targetUser.id, game.id, packageId, title, account, amount, status, 'manual-' + user.id);
     logAdmin(user, 'order.create', id, `${targetUser.name} · ${title} · ${amount} ₽ (${status})`);
     const created = db.prepare('SELECT * FROM orders WHERE id = ?').get(id);
+    if (status === 'paid' && viaLogin(created)) loginAsk(created);
     if (status === 'paid' || status === 'done') notifyCustomerOrderStatus(created, status).catch(() => {});
     return { order: publicOrder(created) };
   },
@@ -6034,11 +6206,12 @@ const routes = {
       const act = actRow(o.id);
       const why = SUP_ACTIVE.includes(o.sup_status) ? `Закупка у поставщика ещё идёт (${o.sup_status}): товар может прийти уже после отмены, а деньги поставщику не вернутся сами.`
         : o.code_revealed_at ? 'Покупатель уже открыл код.'
-        : act && ['queued', 'review', 'done'].includes(act.state) ? 'Код уже потрачен на аккаунт покупателя: активация идёт у ByPrice или прошла.' : '';
+        : act && act.kind !== 'login' && ['queued', 'review', 'done'].includes(act.state) ? 'Код уже потрачен на аккаунт покупателя: активация идёт у ByPrice или прошла.' : '';
       if (why) throw httpError(409, why + (o.pay_method === 'BALANCE' ? ' Деньги вернутся на баланс покупателя.' : ''), 'CONFIRM');
     }
     const refunded = changeOrderStatus(o, body.status);
     if (o.status !== body.status) {
+      if (body.status === 'paid' && viaLogin(o) && !actRow(o.id)) loginAsk(o);
       logAdmin(user, 'order.status', params.id, `${o.status} → ${body.status}${refunded ? ` · ${refunded} ₽ вернулись на баланс` : ''}`);
       notifyCustomerOrderStatus(o, body.status).catch(e => console.error('tg status notify:', e.message));
     }
@@ -6572,6 +6745,21 @@ const routes = {
     if (!o) throw httpError(404, 'Заказ не найден.');
     const a = actRow(o.id);
     if (!a) throw httpError(400, 'Активации по этому заказу нет — код ещё не куплен.');
+    // Пополнение через вход в аккаунт: попросить у покупателя почту и пароль ещё раз (и дать новый запас попыток).
+    if (a.kind === 'login') {
+      if (body.action !== 'reset') throw httpError(400, 'Неизвестное действие.');
+      if (!['paid', 'processing'].includes(o.status)) throw httpError(400, 'Заказ не в работе — сначала верните его в «Выдаётся».');
+      if (adjustments.locked(o.id)) throw httpError(409, 'По заказу предложена доплата или запрошен возврат. Сначала завершите этот шаг.');
+      if ([...SUP_ACTIVE, 'completed'].includes(o.sup_status) || supBusy.has(o.id)) throw httpError(409, 'Поставщик сейчас пополняет аккаунт — дождитесь результата.');
+      if (loginUnsure(o) && body.force !== true) {
+        throw httpError(409, 'Когда покупатель пришлёт данные, закупка начнётся заново. Если прошлая попытка всё же прошла, пополнение придёт дважды — сначала проверьте кабинет поставщика.', 'CONFIRM');
+      }
+      gameLogins.delete(o.id);
+      actSave(o.id, { state: 'queued', tries: 0 }); // даже если уже ждали: покупателю снова напишем
+      loginAsk(o, LOGIN_FAILED);
+      logAdmin(user, 'act.reset', o.id, 'покупатель пришлёт почту и пароль ещё раз');
+      return { ok: true, state: 'wait' };
+    }
     const cur = actBusy.get(o.id);
     if (cur && !cur.poll) throw httpError(409, 'Покупатель как раз выполняет шаг — попробуйте через несколько секунд.');
     if (body.action === 'refresh') {
@@ -7969,6 +8157,10 @@ if (lab) {
     setInterval(() => { refreshSupplierCache().catch(() => {}); refreshFoxCache().catch(() => {}); refreshLcCache().catch(() => {}); refreshBpCache().catch(() => {}); refreshRsCache().catch(() => {}); }, 30 * 60e3).unref();
     setInterval(() => supplierTick().catch(e => console.error('supplier tick:', e.message)), 10e3).unref();
   }
+  // Почта и пароль покупателя жили только в памяти — просим их ещё раз. Стираем ненужные раз в 10 секунд.
+  for (const o of db.prepare(`SELECT o.* FROM orders o JOIN activations a ON a.order_id = o.id WHERE a.kind = 'login' AND a.state = 'queued'
+    AND o.status IN ('paid', 'processing')`).all()) loginLost(o);
+  setInterval(loginSweep, 10e3).unref();
   // Активация на сайте (ByPrice): опрос заявок раз в 15 с; наличие активаций — с их открытого сайта раз в 5 минут.
   setInterval(() => actTick().catch(e => console.error('act tick:', e.message)), 15e3).unref();
   if (SUPPLIERS.byprice) {
