@@ -99,7 +99,7 @@
 .cart-goals .met{background:#45bf7128;color:#8feaaf}
 .cart-event p{font-size:14px;margin-bottom:5px}
 .cart-event small{color:var(--panel-ink-2)}
-@media(min-height:930px){.cart-summary{position:sticky;top:100px}}
+@media(min-height:930px){.cart-summary{position:sticky;top:calc(100px + var(--lab-height,0px))}}
 @container(max-width:780px){
   .cart-grid{grid-template-columns:minmax(0,1fr)}
   .cart-summary{position:static}
@@ -116,31 +116,16 @@
   .cart-event{padding:12px}
 }
 @media(max-width:600px){
-  .top{gap:8px}
-  .top-actions{gap:6px}
-  .top :is(.mobile-menu,.sq){width:44px;height:46px;border-radius:14px}
-  .top :is(.bal,.search){height:46px;border-radius:14px}
-  .top .bal{padding-inline:10px;gap:6px}
-  .top .search{padding-right:7px;gap:5px}
-  .top .catalog-btn{height:34px;padding-inline:8px;border-radius:10px}
-  .top .search>svg.i{display:none}
-  .top .search:focus-within+.top-actions{display:none}
   .cart-notice{gap:9px;top:74px;font-size:13px;padding:9px}
   .cart-notice a{padding:9px}
   .m-buy{gap:7px}
   .m-buy .cta{padding-inline:12px}
 }
 @media(max-width:400px){
-  .top .catalog-btn{padding-inline:7px}
-  .top .search{padding-left:5px}
-  .top .search input::placeholder{font-size:13px}
-  .top .bal{max-width:96px;font-size:13px}
   #mCart{padding-inline:10px}
   #mBuyGo .i{display:none}
 }
 @media(max-width:350px){
-  .top .catalog-btn{display:none}
-  .top .search{padding-left:11px}
   .cart-head span{display:none}
   .cart-notice{gap:6px;right:10px;max-width:calc(100vw - 20px)}
   .cart-notice span .i{display:none}

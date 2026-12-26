@@ -20,13 +20,11 @@
 <body>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></symbol>
+  <symbol id="i-support" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 1-13 8l-5 1 1-5a9 9 0 1 1 17-4Z"/><path d="M8 10h8m-8 4h5"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
-  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></symbol>
   <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></symbol>
   <symbol id="i-cart" viewBox="0 0 24 24"><path d="M2 3h2.5l2.8 12H19l2.5-9H5.4M9 10.5h8"/><circle cx="9" cy="19.5" r="1.25"/><circle cx="18" cy="19.5" r="1.25"/></symbol>
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3m-10 0 1.4 14a1 1 0 0 0 1 1h9.2a1 1 0 0 0 1-1L19 6M10 10v7m4-7v7"/></symbol>
-  <symbol id="i-bag" viewBox="0 0 24 24"><path d="M5 8h14l-1 12H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></symbol>
   <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M19 7V5.5A1.5 1.5 0 0 0 17.5 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2H5"/><path d="M16.5 14h.01"/></symbol>
   <symbol id="i-gift" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="5" rx="1"/><path d="M5 13v8h14v-8M12 8v13M12 8S10.5 3 8 4s0 4 4 4zm0 0s1.5-5 4-4 0 4-4 4z"/></symbol>
   <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></symbol>
@@ -48,62 +46,37 @@
 
 <div class="demo-bar" id="demoBar" hidden>Демо-режим: аккаунты и заказы хранятся только в этом браузере, оплата тестовая.</div>
 
-<!-- ───────── Сайдбар ───────── -->
-<aside class="side" id="side">
-  <div class="side-head">
-    <a class="brand" href="#/"><img src="assets/icon.svg" alt=""><span class="stk" aria-label="Vaigame"><b>VAI</b><b>GAME</b></span></a>
-    <button class="icon-btn collapse-btn" id="collapse" title="Свернуть панель" aria-label="Свернуть панель"><svg class="i"><use href="#i-panel"/></svg></button>
-  </div>
-  <div class="side-sep" aria-hidden="true"></div>
-  <nav class="nav" id="nav">
-    <a href="#/" data-nav="home"><svg class="i"><use href="#i-home"/></svg><span class="lbl">Главная</span></a>
-    <a href="#/" data-scroll="games"><svg class="i"><use href="#i-grid"/></svg><span class="lbl">Каталог игр</span></a>
-    <a href="#/account" data-nav="account"><svg class="i"><use href="#i-bag"/></svg><span class="lbl">Мои покупки</span></a>
-    <a href="#/reviews" data-nav="reviews"><svg class="i"><use href="#i-star"/></svg><span class="lbl">Отзывы</span></a>
-    <a href="#/invite" data-nav="invite" data-ref-link><svg class="i"><use href="#i-gift"/></svg><span class="lbl">Пригласи друга</span></a>
-  </nav>
-  <div class="side-label">Недавние</div>
-  <div class="recent"><div id="recent"></div></div>
-  <a class="side-promo" href="https://gptsubs.com" target="_blank" rel="noopener" title="GPT Subs — подписки на ChatGPT, Claude и Gemini">
-    <div class="sp-icons" aria-hidden="true">
-      <img src="assets/games/chatgpt.webp" alt="" width="24" height="24">
-      <img src="assets/games/claude.webp" alt="" width="24" height="24">
-      <img src="assets/games/gemini.svg" alt="" width="24" height="24">
-    </div>
-    <div class="sp-txt">
-      <b>GPT Subs <span>↗</span></b>
-      <small>ChatGPT, Claude, Gemini</small>
-    </div>
-  </a>
-  <div class="side-foot">
-    <nav class="nav" style="margin-bottom:4px">
-      <a href="admin.html" id="adminLink" hidden><svg class="i"><use href="#i-grid"/></svg><span class="lbl">Админка</span></a>
-      <a href="#support" data-chat-link><svg class="i"><use href="#i-help"/></svg><span class="lbl">Поддержка 24/7</span><span class="chat-count" hidden></span></a>
-    </nav>
-    <button class="me" id="meBtn" type="button">
-      <span class="ava" id="meAva">?</span>
-      <div><b id="meName" class="ym-hide-content">Гость</b><small id="meSub" class="ym-hide-content">Войти или создать аккаунт</small></div>
-    </button>
-  </div>
-</aside>
-<div class="scrim" id="scrim"></div>
-
 <main class="main">
 <div class="wrap">
 
-  <header class="top">
-    <button class="mobile-menu" id="openMenu" aria-label="Открыть меню"><svg class="i"><use href="#i-menu"/></svg></button>
-    <div class="search">
-      <a class="catalog-btn" aria-label="Каталог" href="#/" data-scroll="games"><svg class="i"><use href="#i-grid"/></svg><span class="lbl">Каталог</span></a>
-      <input id="q" type="search" placeholder="Найти игру или товар" autocomplete="off" aria-label="Поиск по играм и товарам">
-      <span class="kbd">/</span>
-      <svg class="i" style="width:22px;height:22px"><use href="#i-search"/></svg>
+  <header class="top" id="nav">
+    <a class="brand" href="#/" data-nav="home" aria-label="Vaigame — на главную"><img src="assets/icon.svg" alt="" width="38" height="38"><span class="stk"><b>VAI</b><b>GAME</b></span></a>
+    <a class="catalog-btn" href="/#games" data-scroll="games" aria-label="Каталог игр" title="Каталог игр"><svg class="i"><use href="#i-grid"/></svg><span>Каталог</span></a>
+    <div class="search" role="search">
+      <svg class="i"><use href="#i-search"/></svg>
+      <button id="qBack" type="button" aria-label="Закрыть поиск"><svg class="i"><use href="#i-arrow"/></svg></button>
+      <input id="q" type="search" placeholder="Найти игру или товар" autocomplete="off" aria-label="Поиск по играм и товарам" aria-controls="suggest">
+      <span class="kbd" aria-hidden="true">/</span>
       <div class="suggest" id="suggest" hidden></div>
     </div>
     <div class="top-actions">
-      <button class="bal" id="balBtn" type="button" title="Баланс: пополнить и посмотреть историю" aria-label="Баланс"><svg class="i"><use href="#i-wallet"/></svg><b id="balAmt">Баланс</b><span class="bal-plus" aria-hidden="true"><svg class="i"><use href="#i-plus"/></svg></span></button>
+      <div class="shop-tools" id="shopTools">
+        <!--winter-nav-->
+        <button class="bal" id="balBtn" type="button" title="Баланс и пополнение" aria-label="Баланс" hidden><svg class="i"><use href="#i-wallet"/></svg><span class="bal-label">Баланс</span><b id="balAmt"></b><span class="bal-plus" aria-hidden="true"><svg class="i"><use href="#i-plus"/></svg></span></button>
+      </div>
       <a class="sq" id="cartBtn" href="#/cart" title="Корзина" aria-label="Корзина" hidden><svg class="i"><use href="#i-cart"/></svg><span id="cartCount" hidden></span></a>
-      <button class="sq" id="userBtn" title="Аккаунт" aria-label="Аккаунт"><svg class="i"><use href="#i-user"/></svg><span class="n" id="ordersDot" hidden></span></button>
+      <a class="profile-link" id="userBtn" href="#/account" data-nav="account" title="Войти в профиль" aria-label="Войти в профиль">
+        <svg class="i"><use href="#i-user"/></svg><span class="ava ym-hide-content" id="meAva" hidden></span><span id="accountLabel">Войти</span><span class="n" id="ordersDot" hidden></span>
+      </a>
+      <button class="sq" id="moreBtn" type="button" aria-label="Меню" aria-controls="moreNav" aria-expanded="false" title="Меню"><svg class="i"><use href="#i-menu"/></svg><span class="chat-count" hidden></span></button>
+      <nav id="moreNav" aria-label="Дополнительные разделы" hidden>
+        <a href="#support" data-chat-link><svg class="i"><use href="#i-support"/></svg>Поддержка 24/7<span class="chat-count" hidden></span></a>
+        <a href="#/reviews" data-nav="reviews"><svg class="i"><use href="#i-star"/></svg>Отзывы</a>
+        <a href="#/invite" data-nav="invite" data-ref-link hidden><svg class="i"><use href="#i-gift"/></svg>Пригласить друга</a>
+        <a href="/#faq" data-scroll="faq"><svg class="i"><use href="#i-help"/></svg>Частые вопросы</a>
+        <a href="admin.html" id="adminLink" hidden><svg class="i"><use href="#i-grid"/></svg>Админка</a>
+        <a class="project-link" href="https://gptsubs.com" target="_blank" rel="noopener"><img src="assets/games/chatgpt.webp" width="21" height="21" alt="">GPT Subs<span>↗</span></a>
+      </nav>
     </div>
   </header>
 
@@ -257,13 +230,13 @@
 <footer>
   <div class="f-top">
     <div class="f-brand">
-      <a class="brand" href="#/"><img src="assets/icon.svg" alt=""><span class="stk" aria-label="Vaigame"><b>VAI</b><b>GAME</b></span></a>
+      <span class="brand" role="img" aria-label="Vaigame"><img src="assets/icon.svg" alt=""><span class="stk"><b>VAI</b><b>GAME</b></span></span>
       <p>Донат в игры и сервисы: пополнение по ID, подарочные коды и подписки.</p>
       <div class="pays" id="pays"><span>СБП</span></div>
     </div>
-    <div><h4>Магазин</h4><a href="#/" data-scroll="games">Каталог игр</a><a href="#/game/steam">Пополнение Steam</a><a href="#/account">Мои покупки</a><a href="#/invite" data-ref-link>Пригласи друга</a><a href="https://gptsubs.com" target="_blank" rel="noopener">GPT Subs (нейросети) ↗</a></div>
+    <div><h4>Магазин</h4><a href="/#games" data-scroll="games">Каталог игр</a><a href="#/game/steam">Пополнение Steam</a><a href="#/invite" data-ref-link>Пригласи друга</a><a href="https://gptsubs.com" target="_blank" rel="noopener">GPT Subs (нейросети) ↗</a></div>
     <div><h4>Документы</h4><a href="legal.html#offer">Публичная оферта</a><a href="legal.html#privacy">Политика конфиденциальности</a><a href="legal.html#cookies">Политика cookie</a><a href="legal.html#refund">Возврат средств</a></div>
-    <div><h4>Поддержка</h4><a href="#support" data-chat-link>Чат на сайте</a><a href="https://t.me/vaigame_bot?start=support" target="_blank" rel="noopener" data-support-link>Бот поддержки в Telegram</a><a href="mailto:support@vaigame.com">support@vaigame.com</a><a href="#/" data-scroll="faq">Частые вопросы</a><a href="https://gptsubs.com" target="_blank" rel="noopener">Наш проект: gptsubs.com ↗</a></div>
+    <div><h4>Поддержка</h4><a href="#support" data-chat-link>Чат на сайте</a><a href="https://t.me/vaigame_bot?start=support" target="_blank" rel="noopener" data-support-link>Бот поддержки в Telegram</a><a href="mailto:support@vaigame.com">support@vaigame.com</a><a href="/#faq" data-scroll="faq">Частые вопросы</a></div>
   </div>
   <!--seo-games-->
   <div class="f-big" aria-hidden="true">vaigame<em>.</em></div>

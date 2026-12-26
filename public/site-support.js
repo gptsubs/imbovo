@@ -271,7 +271,7 @@ window.createSiteSupport = function({API,supportUrl}) {
   doc.addEventListener('click',e=>{
     const a=e.target.closest('[data-chat-link]');
     if(!a||e.defaultPrevented)return;
-    e.preventDefault();doc.body.classList.remove('menu-open');
+    e.preventDefault();
     open(a.dataset.chatOrder||unreadOrder||'');
   });
   doc.addEventListener('visibilitychange',()=>{if(doc.hidden)clearTimeout(timer);else poll({force:true});});

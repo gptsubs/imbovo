@@ -180,6 +180,28 @@ async function fixture(t) {
 const lab='/api/lab', me='/api/me',reset='/api/lab/reset';
 const setting=(delivery='auto',decline=false,delay=0)=>({action:'settings',delivery,decline,delay});
 
+test('В шапке одна ссылка на главную и одна на профиль с покупками на всех страницах магазина',async t=>{
+  const api=await fixture(t),read=api(37);
+  for (const url of ['/','/genshin-impact','/new-year']) {
+    const page=await read(url);
+    const header=page.match(/<header class="top"[^>]*>[\s\S]*?<\/header>/)?.[0];
+    assert.ok(header,url);
+    assert.doesNotMatch(page,/id="(?:side|meBtn|openMenu|scrim|collapse)"/);
+    assert.equal(page.match(/data-nav="home"/g)?.length,1);
+    assert.equal(page.match(/data-nav="account"/g)?.length,1);
+    assert.equal(header.match(/href="(?:\/|#\/)"/g)?.length,1);
+    assert.equal(header.match(/href="\/?#\/account"/g)?.length,1);
+    assert.match(header,/<a class="brand"[^>]+data-nav="home"/);
+    assert.match(header,/id="userBtn"[^>]+data-nav="account"/);
+    assert.match(header,/href="\/#games" data-scroll="games"/);
+    for (const id of ['q','cartBtn','ordersDot','balBtn','moreNav','adminLink']) {
+      assert.equal(header.split(`id="${id}"`).length,2,`${url} #${id}`);
+    }
+    assert.match(header,/data-chat-link/);
+    assert.match(header,/href="\/#faq" data-scroll="faq"/);
+  }
+});
+
 test('Ссылки витрины ведут на страницы игр, выбор пакета не создаёт вторую страницу для поиска',async t=>{
   const api=await fixture(t),read=api(37);
   const home=await read('/');

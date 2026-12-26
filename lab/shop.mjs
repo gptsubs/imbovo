@@ -335,7 +335,7 @@ export function createShop({db,inTx,httpError,snapshot,publicUser,onOrderPaid,cr
     if (!source.includes('src="app.js')) return source;
     return source.replace('<title>','<title>Тест · ')
       .replace('</head>',`<meta name="robots" content="noindex,nofollow"><meta name="lab-scope" content="${get('scope')}">
-        <style>body{padding-top:var(--lab-height,46px)}.side,.top,#tgModal{top:var(--lab-height,46px)}.toast{top:calc(var(--lab-height,46px) + 12px)}#tgModal .dialog{max-height:calc(100dvh - var(--lab-height,46px) - 32px)}
+        <style>body{padding-top:var(--lab-height,46px)}.top,#tgModal{top:var(--lab-height,46px)}.toast{top:calc(var(--lab-height,46px) + 12px)}#tgModal .dialog{max-height:calc(100dvh - var(--lab-height,46px) - 32px)}
         #tgQr{position:relative}#tgQr svg{opacity:.12}#tgQr::after{content:"В тесте код не работает. Нажмите «Открыть бота»";position:absolute;inset:0;display:grid;place-items:center;padding:10px;text-align:center;color:#111;font-size:13px;font-weight:600;line-height:1.35}</style></head>`)
       .replace('<script src="app.js','<script src="/lab.js"></script><script src="app.js');
   }

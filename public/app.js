@@ -19,24 +19,34 @@
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
   };
 
-  // Боковое меню инициализируется до сетевых запросов.
-  const body = document.body;
-  const syncCollapseLabel = () => {
-    const collapsed = body.classList.contains('collapsed');
-    const lbl = collapsed ? 'Развернуть панель' : 'Свернуть панель';
-    $('#collapse').title = lbl;
-    $('#collapse').setAttribute('aria-label', lbl);
+  // На телефоне баланс и акция переезжают в раскрывающееся меню.
+  // Один экземпляр каждого элемента сохраняет обработчики и счётчики.
+  const more = $('#moreBtn'), menu = $('#moreNav'), tools = $('#shopTools');
+  const compact = matchMedia('(max-width:760px)');
+  function setMenu(open) {
+    menu.hidden = !open;
+    more.setAttribute('aria-expanded', String(open));
+  }
+  function placeTools() {
+    if (tools.contains(document.activeElement)) more.focus();
+    setMenu(false);
+    (compact.matches ? menu : $('.top-actions')).prepend(tools);
+  }
+  placeTools();
+  compact.addEventListener('change', placeTools);
+  more.onclick = () => setMenu(menu.hidden);
+  menu.addEventListener('click', e => {
+    if (e.target.closest('a,button')) setMenu(false);
+  });
+  const closeOutside = e => {
+    if (!menu.hidden && !menu.contains(e.target) && !more.contains(e.target)) setMenu(false);
   };
-  if (store.get('vaigame-collapsed', false)) body.classList.add('collapsed');
-  syncCollapseLabel();
-  $('#collapse').onclick = () => {
-    body.classList.toggle('collapsed');
-    store.set('vaigame-collapsed', body.classList.contains('collapsed'));
-    syncCollapseLabel();
-  };
-  $('#openMenu').onclick = () => body.classList.add('menu-open');
-  $('#scrim').onclick = () => body.classList.remove('menu-open');
-  $('#side').addEventListener('click', e => { if (e.target.closest('a')) body.classList.remove('menu-open'); });
+  document.addEventListener('click', closeOutside);
+  document.addEventListener('focusin', closeOutside);
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !menu.hidden) { setMenu(false); more.focus(); }
+  });
+  window.addEventListener('pagehide', () => setMenu(false));
 
   // ───────── Тосты ─────────
   let toastT;
@@ -205,16 +215,7 @@
   // Нейросети продаёт партнёр GPTSubs: такие позиции ведут в его Telegram-бот.
   const priceOf = g => g.partner ? 'в GPTSubs ↗' : minPrice(g);
   // Витрина в стиле Playerok (po.js): иконки игр, быстрый виджет пополнения и «Популярное».
-  const popular = games.filter(g => g.popular);
   if (!LAND) PO.home($('#games')); // на странице игры главной нет: туда ведёт отдельный адрес
-
-  // Недавние в сайдбаре.
-  function renderRecent() {
-    const ids = store.get('vaigame-recent', []).filter(id => byId[id]);
-    const list = (ids.length ? ids.map(id => byId[id]) : popular.slice(0, 6)).slice(0, 8);
-    $('#recent').innerHTML = list.map(g => `<a ${PO.gameLink(g)}><img src="${icon(g)}" alt="" width="22" height="22"><span class="lbl">${esc(g.name)}</span></a>`).join('');
-  }
-  renderRecent();
 
   // ───────── Поиск ─────────
   // Порядок «Популярные игры и сервисы» — тот же рейтинг, что у каталога (po.js, GAME_ORDER); остальные — после, в порядке каталога.
@@ -319,16 +320,25 @@
   const gameRow = g => `<a ${PO.gameLink(g)}><img src="${icon(g)}" alt="" width="36" height="36"><span class="sug-t"><b>${esc(g.name)}</b><small>${esc(groupOf(g))} · ${priceOf(g)}</small></span><em><svg class="i"><use href="#i-arrow"/></svg></em></a>`;
   // Товар открывает страницу игры, где он уже выбран.
   const lotRow = ({ g, p }) => `<a href="${esc(PO.gameUrl(g, p.id))}"><img src="${icon(g)}" alt="" width="36" height="36"><span class="sug-t"><b>${esc(p.title)}</b><small>${esc(g.name)}</small></span><em>${rub(p.price)}</em></a>`;
+  function recentIds() {
+    const list = store.get('vaigame-recent', []);
+    if (!Array.isArray(list)) return [];
+    return [...new Set(list)].filter(id => typeof id === 'string' && Object.hasOwn(byId, id)).slice(0, 8);
+  }
   const q = $('#q'), sug = $('#suggest');
-  // На узком экране длинная подсказка обрезается посреди слова («Найти игр…»).
-  const qShort = matchMedia('(max-width:420px)'), qPh = () => { q.placeholder = qShort.matches ? 'Поиск игр' : 'Найти игру или товар'; };
-  qPh(); qShort.addEventListener?.('change', qPh);
+  // Доступная ширина зависит ещё и от суммы на балансе и счётчика баллов.
+  const fitSearch = () => { q.placeholder = q.clientWidth < 184 ? 'Поиск' : 'Найти игру или товар'; };
+  fitSearch();
+  if (window.ResizeObserver) new ResizeObserver(fitSearch).observe(q);
   let hl = -1;
   function search() {
     const v = q.value.trim();
     hl = -1;
     if (!v) {
-      sug.innerHTML = `<div class="sug-h">Популярные игры и сервисы</div>${ranked.slice(0, 6).map(gameRow).join('')}
+      const recent = recentIds().map(id => byId[id]);
+      const popular = ranked.filter(g => !recent.includes(g)).slice(0, 6);
+      sug.innerHTML = `${recent.length ? '<div class="sug-h">Недавние</div>' + recent.map(gameRow).join('') : ''}
+        ${popular.length ? '<div class="sug-h">Популярные игры и сервисы</div>' + popular.map(gameRow).join('') : ''}
         <div class="sug-foot">Всего ${ranked.length} ${plural(ranked.length, 'игра', 'игры', 'игр')} и сервисов, ${lots.length} ${plural(lots.length, 'товар', 'товара', 'товаров')} — начните вводить название</div>`;
     } else {
       const { gs, ps } = find(v);
@@ -342,6 +352,17 @@
   }
   q.addEventListener('input', search);
   q.addEventListener('focus', search);
+  document.addEventListener('focusin', e => {
+    if (!e.target.closest('.search')) sug.hidden = true;
+  });
+  const closeSearch = () => {
+    sug.hidden = true;
+    if (document.activeElement?.closest('.search')) document.activeElement.blur();
+  };
+  $('#qBack').onclick = closeSearch;
+  q.closest('.search').addEventListener('keydown', e => {
+    if (e.key === 'Escape') { e.preventDefault(); closeSearch(); }
+  });
   q.addEventListener('keydown', e => {
     const items = sug.hidden ? [] : [...sug.querySelectorAll('a')];
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -355,10 +376,10 @@
       // В пустом поиске Enter без выбора стрелками ничего не открывает.
       const a = items[hl] || (q.value.trim() ? items[0] : null);
       if (a) { e.preventDefault(); a.click(); }
-    } else if (e.key === 'Escape') { q.blur(); sug.hidden = true; }
+    }
   });
   // Выбор в списке закрывает его, даже если это открытая сейчас страница.
-  sug.addEventListener('click', e => { if (e.target.closest('a')) { sug.hidden = true; q.value = ''; q.blur(); } });
+  sug.addEventListener('click', e => { if (e.target.closest('a')) { q.value = ''; closeSearch(); } });
   document.addEventListener('click', e => { if (!e.target.closest('.search')) sug.hidden = true; });
   document.addEventListener('keydown', e => {
     if (e.key === '/' && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); q.focus(); }
@@ -470,7 +491,13 @@
 
   // Ссылки «к разделу на главной»; «Каталог» раскрывает все игры, возврат на главную — сворачивает.
   document.addEventListener('click', e => {
-    if (e.target.closest('[data-nav="home"], .brand')) PO.showAll(false);
+    if (e.target.closest('[data-nav="home"]')) {
+      PO.showAll(false);
+      if (curHash() === '#/' && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        window.scrollTo(0, 0);
+      }
+    }
     const a = e.target.closest('[data-scroll]'); if (!a) return;
     if ((NY || LAND) && a.pathname === '/') return;
     e.preventDefault();
@@ -488,9 +515,13 @@
     customerChat.user(user?.id||null);
     winterUI?.user(user?.id || null);
     cart?.syncUser();
-    $('#meAva').innerHTML = avaHtml(user);
-    $('#meName').textContent = user ? user.name : 'Гость';
-    $('#meSub').textContent = user ? (user.email || 'Аккаунт Vaigame') : 'Войти или создать аккаунт';
+    const profile = $('#userBtn');
+    $('#meAva').hidden = !user;
+    $('#meAva').innerHTML = user ? avaHtml(user) : '';
+    $('#accountLabel').textContent = user ? 'Профиль' : 'Войти';
+    profile.title = user ? 'Профиль и мои покупки' : 'Войти в профиль';
+    profile.setAttribute('aria-label', profile.title);
+    $('#balBtn').hidden = !user;
     $('#adminLink').hidden = !(user && user.isAdmin);
     $('#balAmt').textContent = user ? rub(user.balance || 0) : 'Баланс';
     $('#balBtn').setAttribute('aria-label', user ? `Баланс: ${rub(user.balance || 0)}. Пополнить` : 'Баланс');
@@ -501,9 +532,9 @@
     const key = user ? user.id : 0;
     if (key !== refUserKey) { refUserKey = key; refReady = loadRefOffer(); }
   }
-  const openAccount = () => (user ? (location.hash = '#/account') : openAuth());
-  $('#meBtn').onclick = openAccount;
-  $('#userBtn').onclick = openAccount;
+  $('#userBtn').onclick = e => {
+    if (!user) { e.preventDefault(); openAuth(); }
+  };
   $('#balBtn').onclick = () => showBalance();
 
   // ───────── Вход и регистрация одним окном ─────────
@@ -1468,8 +1499,8 @@
 
   // ───────── Страница игры ─────────
   function renderGame(g) {
-    const recent = [g.id, ...store.get('vaigame-recent', []).filter(x => x !== g.id)].slice(0, 8);
-    store.set('vaigame-recent', recent); renderRecent();
+    const recent = [g.id, ...recentIds().filter(x => x !== g.id)].slice(0, 8);
+    store.set('vaigame-recent', recent);
     ymEcom({ detail: { products: (g.packages.length ? g.packages.slice(0, 30) : [{ id: 'topup', title: 'пополнение' }])
       .map(p => ({ id: `${g.id}/${p.id}`, name: `${g.name}: ${p.title}`, brand: g.name, ...(p.price ? { price: p.price } : {}) })) } });
     const cat = catalog.categories.find(c => c.id === g.cat);
@@ -2895,13 +2926,18 @@
     showDue();
     if (view === 'reviews') renderReviews();
     if (view === 'invite') renderInvite();
-    $$('#nav a[data-nav]').forEach(a => a.classList.toggle('active', a.dataset.nav === view));
+    setMenu(false);
+    $$('#nav a[data-nav]').forEach(a => {
+      a.classList.toggle('active', a.dataset.nav === view);
+      if (a.dataset.nav === view) a.setAttribute('aria-current', 'page');
+      else a.removeAttribute('aria-current');
+    });
     if (view !== 'account') clearTimeout(accPoll);
     if (view === 'game' && WAITING) StockWatch.waiting(LAND, user, toast);
     else if (view === 'game') renderGame(byId[m[1]]);
     if (view === 'account') renderAccount();
     if (!keep) {
-      sug.hidden = true; q.blur();
+      closeSearch();
       if (view !== 'home' || h === '#/') window.scrollTo(0, 0);
     }
     keep = false;

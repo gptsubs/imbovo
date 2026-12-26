@@ -9,8 +9,10 @@ const ru = options => new Intl.DateTimeFormat('ru-RU', { timeZone:'Europe/Moscow
 const day = ru({ day:'numeric', month:'long' });
 const time = ru({ hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23' });
 const short = ru({ day:'2-digit', month:'2-digit' });
-const nav = `<a href="/new-year" data-nav="winter"><svg class="i"><use href="#i-flake"/></svg><span class="lbl">Новый год</span></a>`;
-const counter = `<a class="ny-points ym-hide-content" id="nyPoints" href="/new-year" hidden><svg viewBox="0 0 64 64" aria-hidden="true"><use href="#ic-pt"/></svg><b></b></a>`;
+const nav = `<a href="/new-year" data-nav="winter" title="Новый год" aria-label="Новый год">
+  <svg class="i"><use href="#i-flake"/></svg><span class="winter-label">Новый год</span>
+  <span class="ny-points ym-hide-content" id="nyPoints" hidden><svg viewBox="0 0 64 64" aria-hidden="true"><use href="#ic-pt"/></svg><b></b></span>
+</a>`;
 const pause = 'Акция приостановлена. Новые оплаты не участвуют. Ранее открытые подарки и полученные призы сохранены.';
 // Решение принимает сервер до первого кадра. При отключении браузер полностью
 // исключает дополнительную таблицу стилей из каскада.
@@ -26,11 +28,10 @@ export function winterPage(html, s, direct = false) {
   if (!direct && !s.keepWallet && !s.paused && s.now >= Math.max(s.bonusEnd, s.claimEnd) + 10 * DAY) return s.festive ? holidayPage(html,s) : html;
   html = html.replace('<body>', '<body>'+symbols)
     .replace('</head>', '<link rel="stylesheet" href="winter.css?v=1">\n</head>')
-    .replace('<script src="app.js', '<script src="winter.js?v=1"></script>\n<script src="app.js')
-    .replace('<button class="bal" id="balBtn"', counter+'\n      <button class="bal" id="balBtn"');
+    .replace('<script src="app.js', '<script src="winter.js?v=1"></script>\n<script src="app.js');
   html = holidayPage(html,s);
   const menu = s.now<s.start ? nav.replace('data-nav="winter"', 'data-nav="winter" hidden') : nav;
-  html = html.replace('<a href="#/" data-scroll="games">', menu+'\n    <a href="#/" data-scroll="games">');
+  html = html.replace('<!--winter-nav-->', menu);
   if (s.now<s.end) {
     // Оставляем знакомую приложению карусель в DOM для бесшовного завершения акции.
     const info = s.paused ? pause : s.remaining===0 ? 'Свободные подарки закончились. Обмен баллов закрыт. Ранее открытые подарки сохранены.' : '';

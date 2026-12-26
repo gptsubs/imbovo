@@ -431,15 +431,15 @@ window.createWinterUI = function({ byId, toast, login, telegram, wallet, onAward
     const value = data.wallet?.amount || 0;
     chip.querySelector('b').textContent = num(data.points ?? data.pts ?? 0);
     chip.title = 'Новогодние баллы · бонусы ' + rub(value);
-    chip.setAttribute('aria-label','Перейти к наградам. Баллы ' + chip.textContent + '. Бонусы ' + rub(value));
+    if (menu) menu.setAttribute('aria-label', chip.hidden ? 'Новый год' : 'Новый год. Баллы ' + chip.textContent + '. Бонусы ' + rub(value));
     let balance = $('#nyBonus');
     if (!balance) {
       balance = document.createElement('a');
       balance.id = 'nyBonus'; balance.className = 'ny-bonus ym-hide-content'; balance.href = '/new-year#nyHistory';
-      chip.after(balance);
+      $('#moreNav').prepend(balance);
     }
     balance.hidden = !value;
-    balance.textContent = rub(value);
+    balance.textContent = 'Бонусы акции · ' + rub(value);
     balance.title = value ? 'Бонусы · ближайшее списание по сроку ' + until(data.wallet.expires) : '';
     if (promo) {
       const show = data.now >= data.start && data.now < data.end;
@@ -847,6 +847,7 @@ window.createWinterUI = function({ byId, toast, login, telegram, wallet, onAward
       dismissed=null;
       renderReceipts(null);
       chip.hidden=true; chip.querySelector('b').textContent='';
+      chip.closest('a').setAttribute('aria-label','Новый год');
       if ($('#nyBonus')) { $('#nyBonus').hidden=true; $('#nyBonus').textContent=''; }
       wallet(empty());
       if (root) {

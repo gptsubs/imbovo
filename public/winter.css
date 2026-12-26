@@ -544,9 +544,19 @@
 }
 
 /* Состояние участия, подтверждения и история */
-.ny-points,.ny-bonus{display:inline-flex;align-items:center;justify-content:center;flex:none;gap:6px;min-height:44px;padding:0 12px;font-weight:700;font-size:14px;letter-spacing:-.02em;border-radius:14px;background:var(--surface);color:var(--ink);border:1px solid var(--line);white-space:nowrap}
-.ny-points svg{width:24px;height:24px}
-.ny-bonus{color:#5c3500;background:#ffcb52;border-color:transparent}
+.top [data-nav=winter]{background:linear-gradient(110deg,#7b3cff30,#9f80ff14);padding:0 15px;color:#ded6ff}
+.top [data-nav=winter] svg.i{color:#bbadff}
+.top [data-nav=winter]:is(:hover,.active){background:#7b3cff45;color:#fff}
+.ny-points{display:inline-flex;align-items:center;gap:4px;color:#ffda80;font-weight:700;font-size:14px}
+.ny-points svg{width:20px;height:20px}
+#moreNav .ny-bonus{background:#ffcb5214;color:#ffda80;margin-bottom:5px}
+@media(min-width:761px) and (max-width:1239px){
+  .top [data-nav=winter]{padding:0 12px}
+  .top [data-nav=winter]:has(.ny-points:not([hidden])) .winter-label{display:none}
+}
+@media(min-width:761px) and (max-width:900px){
+  .top [data-nav=winter] .winter-label{display:none}
+}
 .ny-wrap :is(#tabs,#fair,#nyHistory,#nyPanels,.rules-more,.rules-doc h3){scroll-margin-top:calc(100px + var(--lab-height,0px))}
 .ny-wrap :is(.ny-notice,.ny-loading,.ny-history){margin-top:14px;padding:16px 18px;font-size:14px;border:1px solid var(--line);border-radius:18px;background:var(--surface);overflow-wrap:anywhere}
 .ny-wrap .ny-notice{background:color-mix(in srgb,#ffcb52 12%,var(--surface));border-color:#ffcb5266}
@@ -586,8 +596,7 @@
 .ny-wrap #nyFundLog .tw{margin:8px 0 14px}
 .ny-wrap #nyFundLog table{min-width:0;width:100%}
 .ny-wrap[aria-busy=true] #nyPanels{pointer-events:none}
-@media(max-width:920px){.top-actions .ny-bonus{display:none}.ny-points{gap:4px;padding:0 8px;font-size:13px}}
-@media(max-width:660px){.top-actions .ny-points{display:none}.ny-wrap .ny-dialog{padding:18px}.ny-wrap .ny-action .ny-cta{padding:12px;font-size:14px}.ny-wrap #nyFundLog{padding:10px}.ny-wrap #nyFundLog table :is(th,td){font-size:12px;padding:8px 4px}}
+@media(max-width:660px){.ny-wrap .ny-dialog{padding:18px}.ny-wrap .ny-action .ny-cta{padding:12px;font-size:14px}.ny-wrap #nyFundLog{padding:10px}.ny-wrap #nyFundLog table :is(th,td){font-size:12px;padding:8px 4px}}
 .ny-wallet{padding:10px 14px;border:1px solid #ffcb525c;border-radius:14px;background:#ffcb5214;margin:12px 0;font-size:14px;line-height:1.42}
 .ny-wallet a{font-weight:700;text-decoration:underline;text-underline-offset:3px}
 .ny-use{display:flex;align-items:center;gap:10px;cursor:pointer;margin-top:12px;padding:12px;border-radius:14px;background:#ffcb521c;font-size:14px;font-weight:600;line-height:1.4}

@@ -1,7 +1,6 @@
 /* Отключается целиком через #holidayStyle. Цвета магазина остаются базовыми. */
 :root {
   --mist:url('assets/holiday/flurry.svg');
-  --ice-tint:#7b3cff2e; --veil:#9f80ff14; --icy:#b09aff;
 }
 body:not(.adm) {isolation:isolate; min-height:100vh}
 body:not(.adm)::after {
@@ -17,64 +16,15 @@ body:not(.adm)::after {
   .ny-wrap :is(.ny-slide,.evh-tx)::after {animation:vg-snow 14s linear infinite}
 }
 
-/* Боковое меню и шапка */
-.side-head {overflow:visible}
-/* Если под списком нет места для всего пейзажа, его высота округляется до нуля. */
-.recent::after {
-  content:""; flex:0 1 96px; min-height:0; margin-top:auto; pointer-events:none;
-  background:url('assets/holiday/woods.svg') center bottom / auto round(down, 100%, 96px) no-repeat;
-}
-.side-head .brand {position:relative}
-.side-head .brand::after,.mobile-menu::after {
-  content:""; position:absolute; width:31px; height:23px; left:0; top:-11px;
+/* Сезонные детали шапки */
+.top .brand {position:relative}
+.top .brand::after {
+  content:""; position:absolute; width:30px; height:22px; left:0; top:-11px;
   pointer-events:none; background:url('assets/holiday/hat.svg') center/contain no-repeat;
   filter:drop-shadow(0 1px 2px #14255b47);
 }
-.mobile-menu {position:relative}
-.mobile-menu::after {left:-4px; top:-9px; transform:rotate(-12deg)}
-.side-sep {
-  height:31px; margin:-11px -12px 6px; border-radius:0;
-  background:url('assets/holiday/lights.svg?v=3') center top/100% 100% no-repeat;
-}
-.nav a[data-nav="winter"] {
-  background:linear-gradient(110deg,var(--ice-tint),var(--veil));
-  color:var(--ink); font-weight:650;
-}
-.nav a[data-nav="winter"] svg.i {color:var(--icy)}
-.nav a[data-nav="winter"]:is(.active,:hover) {
-  background:var(--lime); color:#fff; box-shadow:0 6px 15px -10px #7243fd;
-}
-.nav a[data-nav="winter"]:is(.active,:hover) svg.i {color:#b4efff}
-.nav a[data-nav="winter"]::after {
-  content:""; margin-left:auto; width:24px; height:19px;
-  background:linear-gradient(145deg,#fff1ad,#f7ab39);
-  clip-path:polygon(35% 12%,43% 42%,68% 53%,43% 62%,35% 97%,27% 62%,1% 53%,27% 42%,35% 12%,77% 1%,83% 18%,98% 24%,83% 29%,77% 50%,72% 29%,56% 24%,72% 18%,77% 1%);
-}
-@media(min-width:901px){
-  body.collapsed .side-sep {height:20px; margin:-9px -12px 4px; background-size:150px auto}
-  body.collapsed .nav a[data-nav="winter"]::after {display:none}
-}
-
-.side-promo {
-  flex-direction:column; align-items:stretch; gap:9px; border-radius:16px;
-  background:radial-gradient(120% 100% at 100% 0,rgba(123,60,255,.26),transparent 65%),var(--panel);
-  border:1px solid var(--panel-line);
-}
-.side-promo:hover {border-color:var(--lime-hi); box-shadow:0 12px 24px -14px #7b3cffa6}
-.side-promo .sp-icons::after {
-  content:"Наш проект"; margin-left:auto; padding:2px 7px; border-radius:99px;
-  white-space:nowrap; font-size:10.5px; font-weight:700; letter-spacing:.02em;
-  color:var(--lime-hi); background:#7b3cff2e; border:1px solid #a98bff47;
-}
-@media(min-width:901px) {
-  body.collapsed .side-promo .sp-icons::after {display:none}
-}
-@media(min-height:701px) and (max-height:900px) {
-  .recent {--row:31px}
-  .side-label {padding-top:12px}
-}
-@media(max-height:700px) {
-  .recent::after {display:none}
+@media(max-width:560px) {
+  .top .brand::after {width:24px; height:18px; top:-8px}
 }
 
 .catalog-btn,.po-g .po-gi {position:relative}
@@ -83,7 +33,7 @@ body:not(.adm)::after {
   background:url('assets/holiday/snowcap.svg') center/100% 100% no-repeat;
   filter:drop-shadow(0 1px 1.5px #578ada45);
 }
-.catalog-btn::before {top:-8px; left:0; width:64px; height:15px}
+.catalog-btn::before {top:-8px; left:0; width:min(64px,100%); height:15px}
 .po-g .po-gi::before {left:0; top:-6px; width:45px; height:12px}
 .po-g:nth-child(3n+2) .po-gi::before {display:none}
 .po-g:nth-child(3n) .po-gi::before {transform:scaleX(-1); right:0; left:auto; width:35px}
@@ -94,7 +44,7 @@ body:not(.adm)::after {
   margin-left:.4em; background:var(--mist) 85.6% 12.9%/2200% auto no-repeat;
 }
 @media(max-width:900px) {
-  .catalog-btn::before {top:-8px; width:44px; height:12px}
+  .catalog-btn::before {width:100%; height:12px}
 }
 
 /* Иллюстрации и декор не перехватывают клики и не перекрывают текст. */

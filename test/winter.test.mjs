@@ -326,11 +326,15 @@ test('Публичная страница и баннер зависят от д
   set(origin); assert.match(home(),/id="hero" hidden/);
   assert.match(home(),/id="nyGo" href="\/new-year"/);
   assert.match(page(),/href="\/" data-nav="home"/);
-  assert.equal(page().match(/class="brand" href="\/"/g)?.length,2);
+  assert.equal(page().match(/class="brand" href="\/"/g)?.length,1);
   assert.doesNotMatch(page(),/href="#\/"/);
   assert.match(page(),/href="\/#games" data-scroll="games"/);
   assert.match(page(),/href="\/#faq" data-scroll="faq"/);
-  assert.match(page(),/href="\/new-year" data-nav="winter"/);
+  for (const html of [home(),page()]) {
+    const header=html.match(/<header class="top"[^>]*>[\s\S]*?<\/header>/)[0];
+    assert.equal(header.match(/href="\/new-year"/g)?.length,1);
+    assert.match(header,/<a href="\/new-year" data-nav="winter"[^>]*>[^]*?<span [^>]+id="nyPoints"[^>]*>[^]*?<\/span>\s*<\/a>/);
+  }
   assert.doesNotMatch(home(),/ny-brief|promo-info|Организатор, правила, количество и получение призов/);
   assert.doesNotMatch(page(),/id="(?:limitInfo|nyStatus)"|class="terms-links"/);
   assert.match(page(),/id="nyNotice" hidden role="status"/);
