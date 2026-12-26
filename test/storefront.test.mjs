@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import vm from 'node:vm';
 import { DatabaseSync } from 'node:sqlite';
 import { createStorefront, withBoot } from '../storefront.mjs';
 
@@ -33,6 +34,22 @@ const json=url=>fetch(base+url).then(r=>r.json());
 const boot=html=>JSON.parse(html.match(/<script type="application\/json" id="boot">(.*?)<\/script>/s)[1]);
 const view=html=>html.slice(html.indexOf('<div id="view-game">'),html.indexOf('<section class="sec seo"'));
 const cards=html=>[...html.matchAll(/<button type="button" class="po-card([^"]*)" data-id="([^"]+)"[^>]*?( data-po-rest hidden)?>/g)].map(m=>({on:/\bon\b/.test(m[1]),id:m[2],rest:!!m[3]}));
+
+test('GPT Subs открывается в новой вкладке и не входит в число игр в каталоге',()=>{
+  const none=()=>null,document={getElementById:none,querySelector:none,addEventListener:none};
+  const ctx=vm.createContext({window:{},document});
+  for (const file of ['rank.js','po.js']) vm.runInContext(fs.readFileSync(path.join(ROOT,'public',file),'utf8'),ctx);
+  const {PO}=ctx.window, home={};
+  PO.prepare([{id:'roblox',name:'Roblox',icon:'roblox.webp'},{id:'hidden',hidden:true}]);
+  PO.home(home);
+  const [promo,...games]=home.innerHTML.match(/<a\b[^>]*>[\s\S]*?<\/a>/g);
+  assert.match(promo,/href="https:\/\/gptsubs\.com" target="_blank" rel="noopener"/);
+  assert.match(promo,/>gptsubs\.com</);
+  for (const icon of ['chatgpt.webp','claude.webp','gemini.svg']) assert.ok(promo.includes('assets/games/'+icon));
+  assert.equal(games.length,1);
+  assert.match(games[0],/href="#\/game\/roblox"/);
+  assert.match(home.innerHTML,/<span class="po-plus">1<\/span>/);
+});
 
 test('Страница игры приходит с товарами и ценами, выбран товар из ссылки',async()=>{
   const {games}=await json('/api/catalog'), g=games.find(x=>x.id==='roblox');

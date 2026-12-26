@@ -442,7 +442,7 @@
   // Кошельки из быстрого пополнения (Steam, PlayStation, App Store) в «Популярное → Все» не дублируем — они сбоку.
   // В фильтре «Кошельки» они есть.
   const inQuickWallets = g => QUICK.includes(g.id) && groupOf(g) === 'wallets';
-  const ICONS = 12, CARDS = 8, MORE = 20; // «Популярное»: 2 ряда по 4 рядом с виджетом, ниже — ещё 4 ряда по 5
+  const CARDS = 8, MORE = 20; // «Популярное»: 2 ряда по 4 рядом с виджетом, ниже — ещё 4 ряда по 5
   const MORE_MOBILE = 8; // на телефоне из нижних сначала видно 4 ряда по 2, остальное — по «Показать ещё»
   const st = { feed: 'all', q: null, reg: null, amount: 0, pack: {}, acc: {}, all: false };
   const allBtn = () => st.all
@@ -454,7 +454,19 @@
     const gi = g => `<a class="po-g" ${PO.gameLink(g)}>
       <span class="po-gi"><img src="${esc(icon(g))}" alt="" loading="lazy" width="58" height="58">${g.fresh ? '<i class="po-new">new</i>' : ''}</span><span class="po-gn">${esc(g.name)}</span></a>`;
     el.innerHTML = `
-      <div class="po-games" id="poGames">${list.map(gi).join('')}<button type="button" class="po-g po-g-all" data-po-all aria-expanded="false">${allBtn()}</button></div>
+      <div class="po-games" id="poGames">
+        <a class="po-subs" href="https://gptsubs.com" target="_blank" rel="noopener"
+           aria-label="Подписки на нейросети ChatGPT, Claude и Gemini на gptsubs.com, откроется в новой вкладке">
+          <span class="po-subs-icons" aria-hidden="true">
+            <img src="assets/games/chatgpt.webp" alt="" width="33" height="33">
+            <img src="assets/games/claude.webp" alt="" width="33" height="33">
+            <img src="assets/games/gemini.svg" alt="" width="33" height="33">
+          </span>
+          <b>Подписки на нейросети</b>
+          <span class="po-subs-site">gptsubs.com<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6m0-6L10 14M10 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-4"/></svg></span>
+        </a>
+        <div class="po-icons">${list.map(gi).join('')}<button type="button" class="po-g po-g-all" data-po-all aria-expanded="false">${allBtn()}</button></div>
+      </div>
       <div class="po-row">
         <div class="po-quick" id="poQuick"></div>
         <div class="po-feed">

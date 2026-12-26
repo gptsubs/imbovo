@@ -6,7 +6,19 @@
 .po-games,.po-quick,.po-fh,.po-more-m{grid-column:1/-1}
 #view-home .hero+.po{margin-top:26px}
 /* ───────── Иконки игр ───────── */
-.po-games{--icons:13;--icon-size:clamp(58px,4cqw,76px);display:grid;grid-template-columns:repeat(var(--icons),minmax(0,1fr));gap:6px}
+.po-games{display:grid;grid-template-columns:clamp(250px,17.4cqw,278px) minmax(0,1fr);gap:clamp(10px,1cqw,18px)}
+.po-icons{container:shortcuts / inline-size;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px;--icon-size:clamp(58px,4.9cqw,76px)}
+/* GPT Subs — одна внешняя ссылка, отдельно от списка игр и его счётчика. */
+.po-subs{position:relative;isolation:isolate;overflow:hidden;align-self:center;display:grid;align-items:center;justify-content:space-between;grid-template-areas:"icons site" "title title";row-gap:12px;padding:14px;border:1px solid #695391;border-radius:20px;
+  background:radial-gradient(95% 145% at 0% 5%,#7248ca55,transparent 90%),linear-gradient(112deg,#261940,#1b1b32);box-shadow:inset 0 1px #ffffff0a;transition:border-color .18s,box-shadow .18s}
+.po-subs::before{content:"";position:absolute;z-index:-1;right:-68px;bottom:-112px;width:175px;height:175px;border-radius:50%;border:1px solid #bba7ff21;box-shadow:0 0 0 17px #9370ff0c,0 0 0 36px #9370ff0a}
+.po-subs:is(:hover,:focus-visible){border-color:var(--lime-hi);box-shadow:0 4px 18px #7b3cff28,inset 0 0 28px #8552ff26}
+.po-subs-icons{grid-area:icons;display:flex;gap:4px}
+.po-subs-icons img{display:block;width:33px;height:33px;border-radius:10px;box-shadow:0 0 0 1px #ded2fc22,0 3px 8px #0003}
+.po-subs b{grid-area:title;font-size:clamp(17px,1.15cqw,18px);font-weight:700;letter-spacing:-.02em;line-height:1.2;color:#fff}
+.po-subs-site{grid-area:site;display:flex;align-items:center;gap:5px;font-size:13px;font-weight:600;line-height:1.2;color:#d2c2ff}
+.po-subs-site svg.i{width:17px;height:17px;stroke-width:2}
+.po-subs:is(:hover,:focus-visible) .po-subs-site{color:white}
 .po-g{display:flex;flex-direction:column;align-items:center;gap:7px;padding:10px 2px 8px;border-radius:18px;text-align:center;font-size:12.5px;font-weight:600;line-height:1.2;min-width:0;transition:background .15s}
 .po-g:hover{background:var(--chip)}
 .po-gi{position:relative;flex:none}
@@ -16,38 +28,21 @@
 .po-gn{max-width:100%;overflow-wrap:anywhere;text-wrap:balance}
 .po-plus{background:var(--chip);display:grid;place-items:center;font:700 15px var(--display);flex:none}
 .po-g:hover .po-plus{background:var(--chip-hover)}
-/* В свёрнутом ряду последнее место всегда занимает «Все игры». */
+/* В свёрнутом ряду число игр зависит от ширины, оставшейся справа от GPT Subs.
+   Последнее место всегда занимает кнопка «Все игры». */
+.po-games.all{display:block}
+.po-games.all .po-subs{display:none}
+.po-games.all .po-icons{grid-auto-flow:row;grid-template-columns:repeat(auto-fill,minmax(86px,1fr));--icon-size:clamp(58px,4cqw,76px)}
 @supports not (container-type:inline-size){
-  .po-games{--icon-size:58px;grid-template-columns:repeat(auto-fill,minmax(80px,1fr))}
-  .po-games:not(.all) a:nth-child(n+13){display:none}
+  .po-games{grid-template-columns:250px minmax(0,1fr);gap:12px}
+  .po-icons{--icon-size:58px;grid-auto-flow:row;grid-template-columns:repeat(auto-fill,minmax(80px,1fr))}
+  .po-games:not(.all) .po-icons a:nth-child(n+13){display:none}
 }
-@container store (width < 720px){
-  .po-games{--icons:7}
-  .po-games:not(.all) a:nth-child(n+7){display:none}
-}
-@container store (720px <= width < 890px){
-  .po-games{--icons:9}
-  .po-games:not(.all) a:nth-child(n+9){display:none}
-}
-@container store (890px <= width < 1060px){
-  .po-games{--icons:11}
-  .po-games:not(.all) a:nth-child(n+11){display:none}
-}
-@container store (1060px <= width < 1440px){
-  .po-games:not(.all) a:nth-child(n+13){display:none}
-}
-@container store (1440px <= width < 1880px){
-  .po-games{--icons:16}
-  .po-games:not(.all) a:nth-child(n+16){display:none}
-}
-@container store (1880px <= width < 2460px){
-  .po-games{--icons:20}
-  .po-games:not(.all) a:nth-child(n+20){display:none}
-}
-@container store (width >= 2460px){
-  .po-games{--icons:24}
-  .po-games:not(.all) a:nth-child(n+24){display:none}
-}
+@container shortcuts (width < 700px){.po-games:not(.all) .po-icons a:nth-child(n+7){display:none}}
+@container shortcuts (700px <= width < 865px){.po-games:not(.all) .po-icons a:nth-child(n+9){display:none}}
+@container shortcuts (865px <= width < 1020px){.po-games:not(.all) .po-icons a:nth-child(n+11){display:none}}
+@container shortcuts (1020px <= width < 1260px){.po-games:not(.all) .po-icons a:nth-child(n+13){display:none}}
+@container shortcuts (width >= 1260px){.po-games:not(.all) .po-icons a:nth-child(n+16){display:none}}
 
 /* ───────── Виджет пополнения и «Популярное» ───────── */
 .po-quick{display:grid;grid-template-columns:66px minmax(0,1fr);background:var(--panel);color:var(--panel-ink);border-radius:26px;overflow:hidden}
@@ -224,12 +219,14 @@ select.po-in option{background:var(--panel-2);color:var(--panel-ink)}
   #view-home .hero+.po{margin-top:14px}
   .po-qf{gap:9px;padding-block:16px}
   .po-in{font-size:16px}
-  .po-games{display:flex;overflow-x:auto;scrollbar-width:none;margin-right:calc(-1 * var(--gutter,16px));padding-right:var(--gutter,16px)}
-  .po-games::-webkit-scrollbar{display:none}
+  .po-games{grid-template-columns:minmax(0,1fr);gap:9px}
+  .po-subs{grid-template-areas:"icons title site";grid-template-columns:auto 1fr auto;column-gap:13px;padding:11px 15px;border-radius:17px}
+  .po-games:not(.all) .po-icons{display:flex;overflow-x:auto;scrollbar-width:none;margin-right:calc(-1 * var(--gutter,16px));padding-right:var(--gutter,16px)}
+  .po-icons::-webkit-scrollbar{display:none}
   .po-games .po-g{flex:0 0 76px;padding-block:7px 5px}
-  .po-games:not(.all) a:nth-child(-n+12){display:flex}
-  .po-games:not(.all) a:nth-child(n+13){display:none}
-  .po-games.all{display:grid;grid-template-columns:repeat(auto-fill,minmax(80px,1fr));overflow:visible;margin-right:0;padding-right:0}
+  .po-games:not(.all) .po-icons a:nth-child(-n+12){display:flex}
+  .po-games:not(.all) .po-icons a:nth-child(n+13){display:none}
+  .po-games.all .po-icons{grid-template-columns:repeat(auto-fill,minmax(80px,1fr))}
   .po-cards-more:not(.open) .po-c:nth-child(n+9){display:none} /* MORE_MOBILE в po.js */
   .po-more-m{display:flex}
 }
@@ -245,4 +242,20 @@ select.po-in option{background:var(--panel-2);color:var(--panel-ink)}
   .po-amt{height:68px;padding-left:18px}
   .po-amt input{font-size:28px}
   .po-amt-s{min-width:48px;height:48px;font-size:21px}
+}
+
+@media(max-width:500px){
+  .po-subs{grid-template-areas:"icons title" "icons site";grid-template-columns:auto minmax(0,1fr);gap:4px 12px;padding:10px 41px 10px 13px}
+  .po-subs-icons{gap:3px}
+  .po-subs-icons img{width:30px;height:30px}
+  .po-subs b{font-size:15px}
+  .po-subs-site{font-size:12px}
+  .po-subs-site svg.i{position:absolute;right:15px;top:50%;transform:translateY(-50%);width:20px;height:20px}
+}
+@media(max-width:365px){
+  .po-subs{column-gap:9px;padding-inline:10px 34px}
+  .po-subs-icons{gap:2px}
+  .po-subs-icons img{width:25px;height:25px;border-radius:8px}
+  .po-subs b{font-size:14px}
+  .po-subs-site svg.i{right:11px;width:18px;height:18px}
 }
