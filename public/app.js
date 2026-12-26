@@ -287,7 +287,7 @@
     kingshot: 'кингшот',
   };
   const AI_QUERY_RE = /(gpt|гпт|чатгпт|chatgpt|openai|опенэй|claude|клод|клауд|anthropic|gemini|гемини|джемини|нейросет|нейронк|\bии\b|\bai\b|midjourney|миджорни|sora|perplexity|cursor|курсор|elevenlabs|gptsubs)/i;
-  const AI_SUGGEST_HTML = `<a class="sug-promo" href="https://gptsubs.com" target="_blank" rel="noopener">
+  const AI_SUGGEST_HTML = `<a class="sug-promo" href="https://gptsubs.com/?utm_source=vaigame&amp;utm_medium=referral&amp;utm_campaign=ai_subscriptions&amp;utm_content=search_suggestion" target="_blank" rel="noopener">
     <span class="sug-icons" aria-hidden="true">
       <img src="assets/games/chatgpt.webp" alt="" width="26" height="26">
       <img src="assets/games/claude.webp" alt="" width="26" height="26">

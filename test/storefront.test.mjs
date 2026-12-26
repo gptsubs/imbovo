@@ -35,6 +35,30 @@ const boot=html=>JSON.parse(html.match(/<script type="application\/json" id="boo
 const view=html=>html.slice(html.indexOf('<div id="view-game">'),html.indexOf('<section class="sec seo"'));
 const cards=html=>[...html.matchAll(/<button type="button" class="po-card([^"]*)" data-id="([^"]+)"[^>]*?( data-po-rest hidden)?>/g)].map(m=>({on:/\bon\b/.test(m[1]),id:m[2],rest:!!m[3]}));
 
+function gptSubsPlacements(html){
+  return [...html.matchAll(/<a\b[^>]*\bhref="(https:\/\/gptsubs\.com[^"]*)"[^>]*>/g)].map(([tag,href])=>{
+    const url=new URL(href.replaceAll('&amp;','&'));
+    assert.equal(url.origin,'https://gptsubs.com');
+    assert.match(tag,/target="_blank"/);
+    assert.match(tag,/rel="noopener"/);
+    const placement=url.searchParams.get('utm_content');
+    assert.deepEqual([...url.searchParams].sort(),[
+      ['utm_campaign','ai_subscriptions'],['utm_content',placement],['utm_medium','referral'],['utm_source','vaigame']
+    ]);
+    return placement;
+  });
+}
+
+test('Ссылки на GPT Subs сохраняют источник Vaigame и различают место перехода',async()=>{
+  assert.deepEqual(gptSubsPlacements(await page('/')),[
+    'header_menu','hero_banner','subscriptions_cta','subscriptions_chatgpt','subscriptions_claude','subscriptions_gemini','footer'
+  ]);
+  const game=await page('/roblox');
+  assert.deepEqual(gptSubsPlacements(game.match(/<header class="top"[\s\S]*?<\/header>/)[0]),['header_menu']);
+  assert.deepEqual(gptSubsPlacements(game.match(/<footer>[\s\S]*?<\/footer>/)[0]),['footer']);
+  assert.deepEqual(gptSubsPlacements(fs.readFileSync(path.join(ROOT,'public/app.js'),'utf8')),['search_suggestion']);
+});
+
 test('GPT Subs открывается в новой вкладке и не входит в число игр в каталоге',()=>{
   const none=()=>null,document={getElementById:none,querySelector:none,addEventListener:none};
   const ctx=vm.createContext({window:{},document});
@@ -43,7 +67,7 @@ test('GPT Subs открывается в новой вкладке и не вх�
   PO.prepare([{id:'roblox',name:'Roblox',icon:'roblox.webp'},{id:'hidden',hidden:true}]);
   PO.home(home);
   const [promo,...games]=home.innerHTML.match(/<a\b[^>]*>[\s\S]*?<\/a>/g);
-  assert.match(promo,/href="https:\/\/gptsubs\.com" target="_blank" rel="noopener"/);
+  assert.deepEqual(gptSubsPlacements(promo),['catalog_banner']);
   assert.match(promo,/>gptsubs\.com</);
   for (const icon of ['chatgpt.webp','claude.webp','gemini.svg']) assert.ok(promo.includes('assets/games/'+icon));
   assert.equal(games.length,1);

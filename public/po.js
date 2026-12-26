@@ -455,7 +455,7 @@
       <span class="po-gi"><img src="${esc(icon(g))}" alt="" loading="lazy" width="58" height="58">${g.fresh ? '<i class="po-new">new</i>' : ''}</span><span class="po-gn">${esc(g.name)}</span></a>`;
     el.innerHTML = `
       <div class="po-games" id="poGames">
-        <a class="po-subs" href="https://gptsubs.com" target="_blank" rel="noopener"
+        <a class="po-subs" href="https://gptsubs.com/?utm_source=vaigame&amp;utm_medium=referral&amp;utm_campaign=ai_subscriptions&amp;utm_content=catalog_banner" target="_blank" rel="noopener"
            aria-label="Подписки на нейросети ChatGPT, Claude и Gemini на gptsubs.com, откроется в новой вкладке">
           <span class="po-subs-icons" aria-hidden="true">
             <img src="assets/games/chatgpt.webp" alt="" width="33" height="33">
