@@ -56,6 +56,13 @@ test('На телефоне сразу видно 6 карточек, на ко�
   assert.equal(await shown('Mozilla/5.0 (Windows NT 10.0; Win64; x64)'),12);
 });
 
+test('Товары через вход в аккаунт — отдельной вкладкой, а если вход нужен всем, вкладки обычные',()=>{
+  const front=createStorefront(new URL('../public/',import.meta.url)), catalog=JSON.parse(fs.readFileSync(path.join(ROOT,'public/catalog.json'),'utf8'));
+  const tabs=id=>[...front.game(catalog,id).matchAll(/data-po-tab="[^"]*">([^<]+) <span>(\d+)/g)].map(m=>m[1]+' '+m[2]);
+  assert.deepEqual(tabs('genshin'),['Все товары 19','Кристаллы 6','Подписки 1','Через вход в аккаунт 12']);
+  assert.deepEqual(tabs('arknights-endfield'),['Все товары 16','Ориджеметрий 7','Наборы 7','Пропуски 2']);
+});
+
 test('Данные витрины в странице — те же, что отдаёт API; гость — только без сеанса',async()=>{
   for (const url of ['/','/roblox']) {
     const b=boot(await page(url));

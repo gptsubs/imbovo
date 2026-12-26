@@ -1212,6 +1212,7 @@
       if (a.state !== 'wait') return head + wait(`Данные получили, пополняем ${uid}.`)
         + `<p class="note">Окно можно закрыть: после пополнения заказ станет «Выполнен». Не получится войти — попросим здесь проверить почту и пароль. Может прийти письмо о новом входе: это поставщик. Пароль меняйте уже после пополнения.</p>${help}`;
       return head + `<p class="act-lead">Введите почту и пароль от аккаунта ${acc} с ${uid}.</p>
+        ${a.tip ? `<p class="rec-note"><svg class="i"><use href="#i-lock"/></svg><span>${esc(a.tip)}</span></p>` : ''}
         <label class="field"><span>Почта ${acc}</span><input id="actLogin" class="ym-hide-content ym-disable-keys" type="email" inputmode="email" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="254" placeholder="mail@example.ru"></label>
         <div class="field pw"><span><label for="actPass">Пароль ${acc}</label></span><input id="actPass" class="ym-hide-content ym-disable-keys" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" maxlength="256"><button type="button" class="pw-show" data-pw-show aria-label="Показать пароль">Показать</button></div>
         ${errP(a)}

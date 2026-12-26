@@ -51,7 +51,7 @@ test('У каждого такого товара есть поставщик, �
     n++;
     assert.ok(g.login && sent.length && sent.every(secret), `${g.id}/${p.id}`);
   }
-  assert.ok(n >= 9);
+  assert.equal(n, 28); // Genshin 12, Endfield 16 — всё, что есть у поставщиков
 });
 
 test('На сайте это отдельный товар со своей ценой, лишних полей не спрашивает', async () => {
@@ -143,7 +143,9 @@ test('Нет денег у самого дешёвого: заказ ждёт п
 test('Поставщик подорожал: предлагаем доплату, после неё покупаем с теми же данными', async () => {
   // Заодно Endfield: он есть только у Bulk Epin, и вместо UID поставщику нужен сервер.
   const id = await buy('o6', { gameId: 'arknights-endfield', extra: { server: 'Europe' } }), at = `orders/${id}/adjustment`;
-  assert.deepEqual([(await act(id)).service, (await act(id)).warn], ['Gryphline', 'Правила Gryphline запрещают давать доступ к аккаунту другим.']);
+  const a = await act(id);
+  assert.deepEqual([a.service, a.warn], ['Gryphline', 'Правила Gryphline запрещают давать доступ к аккаунту другим.']);
+  assert.match(a.tip, /выключите в игре проверку входа с нового устройства/);
   shop.times = 1.5;
   await give(id);
   await is(id, 'error', 'sup_status');

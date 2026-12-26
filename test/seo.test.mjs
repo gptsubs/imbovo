@@ -117,7 +117,8 @@ test('Товары через вход в аккаунт: цена «от» и �
   // Остались только такие товары: пополнения по UID и «без пароля» не обещаем.
   const only = { ...g, packages: g.packages.slice(2) };
   assert.match(copyOf(only).title, /вход в аккаунт/);
-  assert.doesNotMatch(JSON.stringify([copyOf(only), moreOf(only)]), /по UID|пароль не нужен|без пароля/i);
+  assert.doesNotMatch(JSON.stringify([copyOf(only), moreOf(only)]), /по UID|пароль не нужен|без пароля|перед пополнением/i);
+  assert.match(JSON.stringify(moreOf({ ...only, loginTip: 'Подсказка.' })), /Что сделать перед пополнением\?","Подсказка\./);
   const none = { ...g, packages: g.packages.slice(0, 2) };
   assert.doesNotMatch(JSON.stringify([copyOf(none), moreOf(none)]), /вход в аккаунт|нужен ли пароль/i);
 });

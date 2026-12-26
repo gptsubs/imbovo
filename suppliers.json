@@ -214,6 +214,33 @@
        "password": "$password",
        "genshin_uid": "account"
       }
+     },
+     "loginnotes": {
+      "category_id": "genshin_impact_login",
+      "offer_id": "travel_notes",
+      "fields": {
+       "email": "$login",
+       "password": "$password",
+       "genshin_uid": "account"
+      }
+     },
+     "loginchron": {
+      "category_id": "genshin_impact_login",
+      "offer_id": "chronicles_of_the_realms",
+      "fields": {
+       "email": "$login",
+       "password": "$password",
+       "genshin_uid": "account"
+      }
+     },
+     "loginepic": {
+      "category_id": "genshin_impact_login",
+      "offer_id": "epic_of_the_realms",
+      "fields": {
+       "email": "$login",
+       "password": "$password",
+       "genshin_uid": "account"
+      }
      }
     }
    },
@@ -1748,6 +1775,39 @@
      },
      "o68": {
       "offer_id": "57_11_origeometry"
+     },
+     "o112": {
+      "offer_id": "92_20_origeometry"
+     },
+     "o242": {
+      "offer_id": "194_48_origeometry"
+     },
+     "o400": {
+      "offer_id": "320_80_origeometry"
+     },
+     "proto": {
+      "offer_id": "protocol_customized"
+     },
+     "vision": {
+      "offer_id": "grand_vision_arsenal_bundle"
+     },
+     "weekly": {
+      "offer_id": "weekly_materials_bundle"
+     },
+     "monthly": {
+      "offer_id": "monthly_materials_bundle"
+     },
+     "tickets": {
+      "offer_id": "value_arsenal_ticket_pack"
+     },
+     "hr": {
+      "offer_id": "hr_support_bundle"
+     },
+     "allround": {
+      "offer_id": "all_rounder_bundle"
+     },
+     "flow": {
+      "offer_id": "protocol_flow_bundle"
      }
     }
    }
@@ -2051,6 +2111,33 @@
      "loginchorus": {
       "product": "product_01kz591qqqe78a0k1t8jscjr72",
       "name": "Gnostic Chorus (Auto Via Login)",
+      "note": {
+       "login": "$login",
+       "password": "$password",
+       "genshin_uid": "account"
+      }
+     },
+     "loginnotes": {
+      "product": "product_01kz591ng1f19tstyz1b7bh70m",
+      "name": "Travel Notes (Auto Via Login)",
+      "note": {
+       "login": "$login",
+       "password": "$password",
+       "genshin_uid": "account"
+      }
+     },
+     "loginchron": {
+      "product": "product_01kz591jg8e5188n43x25h999c",
+      "name": "Chronicles of the Realms (Auto Via Login)",
+      "note": {
+       "login": "$login",
+       "password": "$password",
+       "genshin_uid": "account"
+      }
+     },
+     "loginepic": {
+      "product": "product_01kz591pz2ev9s5wmrwry24x4g",
+      "name": "Epic of the Realms (Auto Via Login)",
       "note": {
        "login": "$login",
        "password": "$password",

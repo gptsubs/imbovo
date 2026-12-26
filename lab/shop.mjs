@@ -172,7 +172,8 @@ export function createShop({db,inTx,httpError,snapshot,publicUser,onOrderPaid,cr
   }
   function activation(o,kind) {
     const state=job(o.id)?.state;
-    if (kind==='login') return {kind,service:snapshot.catalog.games.find(g=>g.id===o.game_id)?.login,warn:'Это тест: настоящие почту и пароль не вводите.',
+    const game=kind==='login' && snapshot.catalog.games.find(g=>g.id===o.game_id);
+    if (kind==='login') return {kind,service:game?.login,warn:'Это тест: настоящие почту и пароль не вводите.',tip:game?.loginTip,
       state:o.status==='done' ? 'done' : ['confirm','error'].includes(state) ? 'wait' : 'queued',error:state==='error' ? loginFailed : undefined,tries:0,maxTries:5};
     return {kind,state:o.status==='done' ? 'done' : state==='error' ? 'failed' : state==='confirm' ? 'confirm' : 'prep',
       account:{name:'Vaigame_Test',displayName:'Тестовый игрок'},epicName:'Vaigame_Test',busy:false};

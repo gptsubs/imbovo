@@ -102,7 +102,7 @@ window.createStoreCart = function ({ byId,gameUrl,icon,rub,esc,toast,newReqKey,g
             value="${esc(val)}" spellcheck="false" autocomplete="off" placeholder="${esc(f.placeholder||f.label)}">`}</label>`;
     }).join('')}</div>
     ${prev>=0 ? `<button type="button" class="cart-text" data-copy="${prev}">Взять данные из товара №${prev+1}</button>` : ''}
-    ${pack?.act==='login' ? '<small>'+esc(PO.accNote(g,pack))+'</small>'
+    ${pack?.act==='login' ? '<small>'+esc((pack.desc ? pack.desc+' ' : '')+PO.accNote(g,pack))+'</small>'
       : g.field.format==='steam' ? '<small>Укажите логин для входа в Steam. Пополнение кошелька не участвует в акции.</small>'
       : isEmail(g) ? '<small>Статус и инструкции появятся в «Моих покупках».</small>' : ''}
     ${g.recordWarning ? '<small>Перед открытием кода включите запись экрана.</small>' : ''}`;

@@ -18,10 +18,11 @@ export const UID = '712345678';
 // Как поставщик мог бы вернуть присланное в тексте ошибки: как есть, частями, в другой кодировке.
 const forms = v => [v, JSON.stringify(v).slice(1, -1), encodeURIComponent(v), Buffer.from(v).toString('hex'), Buffer.from(v).toString('base64'), [...v].join(' '), v.slice(0, 7)];
 export const echo = (...sent) => sent.flatMap(forms).join(' | ');
-// Цены из прайсов: у Bulk Epin через вход дешевле всех.
-const BULK_UID = 0.9898, BULK = { genshin_impact_global: { '60_genesis_crystals': BULK_UID },
-  genshin_impact_login: { 60: 0.7947, 330: 4.0474, blessing_of_the_welkin_moon: 4.0474 }, arknight_endfield_login: { '4_2_origeometry': 1.7656 } };
-const FOX = { login60: 0.8261, login330: 4.2077, loginmoon: 4.2077 };
+// Цены выдуманные, важен порядок: у Bulk Epin через вход дешевле всех. Остальные товары Endfield есть, но здесь их не покупают.
+const BULK_UID = 1, BULK = { genshin_impact_global: { '60_genesis_crystals': BULK_UID },
+  genshin_impact_login: { 60: 0.8, 330: 4, blessing_of_the_welkin_moon: 4 },
+  arknight_endfield_login: { ...Object.fromEntries(Object.values(SUP.bulkepin.games['arknights-endfield'].packages).map(x => [x.offer_id, 0.5])), '4_2_origeometry': 1.8 } };
+const FOX = { login60: 0.85, login330: 4.2, loginmoon: 4.2 };
 
 export async function loginShop(env = {}) {
   // bulk/fox.create — что ответить на создание заказа: null — «принят»; { code, out(присланное) } — отказ; 'drop' — обрыв после того, как запрос дошёл.
@@ -136,7 +137,7 @@ export async function loginShop(env = {}) {
 
   async function enter(email) {
     const ask = (sid, url, body) => fetch(base + '/api/' + url, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body),
-      headers: { 'Content-Type': 'application/json', 'X-Vaigame': '1', 'User-Agent': UA, ...(sid && { Cookie: sid }) } });
+      headers: { 'Content-Type': 'application/json', 'X-Vaigame': '1', 'User-Agent': UA, Connection: 'close', ...(sid && { Cookie: sid }) } }); // сервер перезапускаем: старое соединение могло уже закрыться
     const sid = (await ask('', 'auth/enter', { email, password: 'надёжный-пароль', create: true, consent: true })).headers.getSetCookie().find(c => c.startsWith('sid=')).split(';')[0];
     // status: чего ждём; текст — код ошибки.
     const call = async (url, body, want = 200) => {

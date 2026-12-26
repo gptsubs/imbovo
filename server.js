@@ -3906,7 +3906,7 @@ function publicAct(o) {
   const a = actRow(o.id);
   if (kind === 'login') {
     const g = gamesById.get(o.game_id);
-    return { kind, service: g.login, warn: g.loginNote, state: a?.state || 'wait', error: actInfo(a).error, tries: a?.tries || 0, maxTries: LOGIN_TRIES };
+    return { kind, service: g.login, warn: g.loginNote, tip: g.loginTip, state: a?.state || 'wait', error: actInfo(a).error, tries: a?.tries || 0, maxTries: LOGIN_TRIES };
   }
   if (!a) return { kind, state: 'prep' };
   const i = actInfo(a), cur = actBusy.get(o.id);

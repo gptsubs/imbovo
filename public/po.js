@@ -44,6 +44,7 @@
 
   // Товар «через вход в аккаунт»: поставщик пополняет, войдя в игру под почтой и паролем покупателя. Их спрашиваем после оплаты.
   const viaLogin = p => !!p && p.act === 'login';
+  const noLogin = g => (g.packages || []).some(p => !viaLogin(p)); // у игры есть и товары, которым пароль не нужен
   // Какие поля получателя нужны именно этому товару: для входа в аккаунт сервер Genshin, например, не нужен.
   const skipExtra = (f, pkg) => viaLogin(pkg) && f.login === false;
   PO.extraFor = (g, pkg) => (g.extra || []).filter(f => !skipExtra(f, pkg));
@@ -52,7 +53,7 @@
     if (viaLogin(pkg)) {
       return `После оплаты попросим почту и пароль от аккаунта ${g.login}: поставщик войдёт в него и пополнит. Вход через Google, Apple и соцсети не подойдёт.`
         + (g.loginNote ? ` ${g.loginNote}` : '')
-        + (g.packages.some(p => !viaLogin(p)) ? ` Сомневаетесь — выберите пополнение по ${g.field.label}.` : '');
+        + (noLogin(g) ? ` Сомневаетесь — выберите пополнение по ${g.field.label}.` : '');
     }
     const code = /email|почт/i.test(g.field.label || '');
     return `${g.field.format === 'steam' ? 'Нужен логин для входа в Steam, а не ник из профиля. ' : ''}${code ? 'Код появится в «Моих покупках».' : 'Проверьте данные перед оплатой.'} ${
@@ -121,10 +122,11 @@
   function subOf(g, p) {
     const t = p.title, id = g.id;
     if (p._sub) return p._sub;
-    if (viaLogin(p)) return ['login', 'Через вход в аккаунт'];
+    if (viaLogin(p) && noLogin(g)) return ['login', 'Через вход в аккаунт']; // а если вход нужен всем — делим как обычно
     if (id === 'xbox-game-pass') { const tier = t.split(/\s/)[0]; return [tier.toLowerCase(), tier]; }
     if (id === 'discord-nitro') return /basic/i.test(t) ? ['basic', 'Nitro Basic'] : ['nitro', 'Nitro'];
     if (SUB_GAMES.includes(id)) return ['main', g.cur];
+    if (id === 'arknights-endfield') return /набор/i.test(t) ? ['packs', 'Наборы'] : /пропуск|протокол/i.test(t) ? ['pass', 'Пропуски'] : ['main', g.cur];
     if (isPass(t)) return ['pass', 'Пропуски'];
     if (id === 'fortnite') return /карта/i.test(t) ? ['cards', 'Подарочные карты'] : /набор/i.test(t) ? ['packs', 'Наборы'] : ['vb', 'V-Bucks'];
     if (id === 'roblox') return /gift card/i.test(t) ? ['cards', 'Подарочные карты'] : ['robux', 'Робуксы'];
@@ -217,7 +219,7 @@
         const pt = parseTitle(p.title);
         const [sub, subName] = subOf(g, p);
         const it = { id: p.id, g, title: p.title, price: p.price, sub, subName, big: pt.big, unit: pt.unit, note: pt.note,
-          w: lw[i], steam: p.steam, out: !!p.soldOut }; // out — нет ни у одного поставщика: видно, но не купить
+          w: lw[i], steam: p.steam, login: viaLogin(p), out: !!p.soldOut }; // out — нет ни у одного поставщика: видно, но не купить
         if (p.steam) { it.big = money(p.steam.amount, p.steam.sign); it.unit = 'на баланс Steam'; it.note = subName.split(' · ')[0]; }
         return it;
       });
@@ -233,7 +235,7 @@
       D[g.id] = { g, group: groupOf(g), items, byId: Object.fromEntries(items.map(p => [p.id, p])), subs };
       // Steam в «Популярном» — одна карточка без суммы: «Пополнение Steam» и регионы. Чего нет в наличии — не советуем;
       // товар, для которого нужен пароль от аккаунта, тоже: его выбирают на странице игры, где это объяснено.
-      if (!g.partner) all.push(...(g.custom ? items.slice(0, 1) : items.filter(p => !p.out && p.sub !== 'login')));
+      if (!g.partner) all.push(...(g.custom ? items.slice(0, 1) : items.filter(p => !p.out && !p.login)));
     });
     all.sort((a, b) => b.w - a.w);
   };

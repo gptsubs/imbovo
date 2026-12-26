@@ -609,11 +609,12 @@ function loginMore(g) {
   const lots = offered(g).filter(viaLogin), by = g.field?.label || 'ID', mixed = !loginOnly(g);
   if (!lots.length) return null;
   const pair = lots.map(p => [p, inStock(g).find(x => mixed && x.title === p.title.replace(/,? ?вход в аккаунт/, '').replace(/ ?\(\)/, ''))]).findLast(x => x[1]?.price > x[0].price);
-  const only = listRu(['Благословение полой луны', 'Жемчужный гимн', 'Жемчужный хор'].filter(n => lots.some(p => p.title.startsWith(n)) && !(mixed && inStock(g).some(p => p.title.startsWith(n)))));
+  const only = listRu(['Благословение полой луны', 'Жемчужный гимн', 'Жемчужный хор', 'Летопись сфер', 'Эпос сфер'].filter(n => lots.some(p => p.title.startsWith(n)) && !(mixed && inStock(g).some(p => p.title.startsWith(n)))));
   return {
     p: `${mixed ? 'Товары с пометкой «вход в аккаунт»' : g.name} пополняем через вход в аккаунт ${g.login}: после оплаты вы вводите почту и пароль в «Моих покупках», а поставщик входит в аккаунт и зачисляет покупку.${
       pair ? ` Так «${pair[1].title}» стоит ${rub(pair[0].price)}, а по ${by} — ${rub(pair[1].price)}.` : ''}${mixed && only ? ` Только так можно купить ${only}.` : ''}`,
-    qa: [['Нужен ли пароль от аккаунта?', `${mixed ? `Для пополнения по ${by} — нет. Для товаров с пометкой «вход в аккаунт» — да` : 'Да'}: поставщик входит в аккаунт под вашей почтой и паролем. Вход через Google, Apple и соцсети не подходит. В базе пароль мы не сохраняем, а после пополнения его лучше сменить.${g.loginNote ? ' ' + g.loginNote : ''}`]],
+    qa: [['Нужен ли пароль от аккаунта?', `${mixed ? `Для пополнения по ${by} — нет. Для товаров с пометкой «вход в аккаунт» — да` : 'Да'}: поставщик входит в аккаунт под вашей почтой и паролем. Вход через Google, Apple и соцсети не подходит. В базе пароль мы не сохраняем, а после пополнения его лучше сменить.${g.loginNote ? ' ' + g.loginNote : ''}`],
+      ...(g.loginTip ? [['Что сделать перед пополнением?', g.loginTip]] : [])],
   };
 }
 

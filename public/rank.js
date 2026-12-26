@@ -24,7 +24,7 @@
     valorant: ['vp475_ru', 'vp1000_ru', 'vp1000_eu', 'vp2050_ru', 'vp240_ru', 'vp10_us', 'vp500_tr', 'vp3650_ru'],
     minecraft: ['java_pc', 'm1720', 'm330', 'm3500'],
     'telegram-premium': ['m3', 'm6', 'm12'],
-    'arknights-endfield': ['mpass', 'o6', 'o26', 'o40', 'o68'],
+    'arknights-endfield': ['o6', 'mpass', 'o26', 'proto', 'o40', 'weekly', 'o68', 'monthly', 'o112', 'tickets', 'flow', 'allround', 'hr', 'vision', 'o242', 'o400'],
     'delta-force': ['c320', 'c60', 'c460', 'c750', 'c1480'],
     zzz: ['interknot', 'm60', 'm330', 'm1090', 'm2240', 'm3880'],
     'wuthering-waves': ['sub', 'l60', 'l330', 'l1090', 'l2240'],
